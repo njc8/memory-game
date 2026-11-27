@@ -265,3 +265,42 @@
   .lh-slot, .lh-toast, .lh-held, .lh-context { transition: none; }
   .lh-toast, .lh-goal.is-new, .lh-menu, .lh-menu .lh-card, .lh-lantern::before, .lh-lantern .l-flame, .lh-hearts.is-low .lh-heart { animation: none !important; }
 }
+
+/* ================================================================ lantern memories */
+#ui > .lh-notes { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.lh-note {
+  position: absolute; left: 0; top: 0; width: 300px; display: grid; justify-items: center; text-align: center;
+  color: var(--ink); font: 500 34px/1.02 var(--font-hand); text-wrap: balance;
+  text-shadow: 0 0 12px var(--paper), 0 0 4px var(--paper), 0 0 1px var(--paper);
+  transform-origin: 50% 100%; will-change: transform, opacity; opacity: 0;
+}
+/* the soft paper halo the words sit in */
+.lh-note::before {
+  content: ""; position: absolute; inset: -14px -10px -8px; z-index: -1; border-radius: 50%;
+  background: radial-gradient(ellipse closest-side, rgba(var(--paper-rgb), 0.62) 0%, rgba(var(--paper-rgb), 0.32) 60%, rgba(var(--paper-rgb), 0) 100%);
+}
+.lh-note-by { display: block; font: 600 10px var(--font-body); letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.62; margin-top: 7px; }
+
+#ui > .lh-editor {
+  position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; box-sizing: border-box; padding: 16px;
+  background: radial-gradient(ellipse at center, rgba(var(--paper-rgb), 0.3) 0%, rgba(var(--paper-rgb), 0.1) 75%);
+  animation: lh-fade 0.25s ease-out both;
+}
+.lh-card--note { width: min(460px, 100%); gap: 12px; animation: lh-rise 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+.lh-note-heading { font-size: 35px; white-space: nowrap; }
+@media (max-width: 480px) { .lh-note-heading { white-space: normal; } }
+.lh-text {
+  display: block; width: 100%; box-sizing: border-box; resize: none; margin: 0;
+  font: 500 28px/34px var(--font-hand); color: var(--ink); caret-color: var(--ink);
+  padding: 6px 12px 6px; min-height: calc(3 * 34px + 14px);
+  border: 1.5px solid rgba(var(--ink-rgb), 0.5); border-radius: 12px 9px 13px 10px / 10px 13px 9px 12px;
+  /* ruled like a notebook page: faint lines every 34px */
+  background: rgba(var(--paper-rgb), 0.6) repeating-linear-gradient(transparent 0 33px, rgba(var(--ink-rgb), 0.14) 33px 34px) 0 5px / 100% 34px local;
+  -webkit-user-select: text; user-select: text;
+}
+.lh-text::placeholder { color: var(--ink); opacity: 0.4; }
+.lh-note-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 12px; }
+.lh-keys-hint { opacity: 0.68; }
+.lh-count { font: 700 18px/1 var(--font-hand); opacity: 0.75; white-space: nowrap; }
+.lh-count.is-near { color: var(--hurt); opacity: 1; }
+@media (prefers-reduced-motion: reduce) { #ui > .lh-editor, .lh-card--note { animation: none; } }
