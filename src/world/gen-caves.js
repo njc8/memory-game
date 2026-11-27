@@ -178,7 +178,7 @@ function carveEntrances(ctx, caverns) {
   for (const e of ENTRANCES) {
     let site = null;
     for (let t = 0; t < 24 && !site; t++) {
-      const j = t === 0 ? 0 : 2 + (t >> 2);
+      const j = 2 + (t >> 2);
       const x = spx + e.dx + Math.round(rand.range(-j, j)), z = spz + e.dz + Math.round(rand.range(-j, j));
       if (ok(x, z)) site = { x, z };
     }
