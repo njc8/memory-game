@@ -23,7 +23,7 @@ export function createRenderer(game, canvas) {
   const R = config.render;
   const gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   if (!gl.capabilities.isWebGL2) { gl.dispose(); throw new Error('the memory renderer needs WebGL 2'); }
-  const dpr = Math.min(window.devicePixelRatio || 1, R.pixelRatioMax);
+  let dpr = Math.min(window.devicePixelRatio || 1, R.pixelRatioMax);
   gl.setPixelRatio(dpr);
   gl.shadowMap.enabled = true;
   gl.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -178,7 +178,7 @@ export function createRenderer(game, canvas) {
   let query = null, queryOpen = false;
 
   // ---------------------------------------------------------------- frame
-  const stats = { updateMs: 0, gpuMs: 0, calls: 0, triangles: 0, chunks: chunks.stats };
+  const stats = { updateMs: 0, gpuMs: 0, gpuLast: 0, gpuFrames: 0, calls: 0, triangles: 0, chunks: chunks.stats };
   let clock = 0, camDark = 0;
   const tmpP = new THREE.Vector3();
 
@@ -219,7 +219,7 @@ export function createRenderer(game, canvas) {
       if (query) {
         const ready = ctx.getQueryParameter(query, ctx.QUERY_RESULT_AVAILABLE), disjoint = ctx.getParameter(timer.GPU_DISJOINT_EXT);
         if (ready) {
-          if (!disjoint) stats.gpuMs = stats.gpuMs * 0.9 + (ctx.getQueryParameter(query, ctx.QUERY_RESULT) / 1e6) * 0.1;
+          if (!disjoint) { stats.gpuLast = ctx.getQueryParameter(query, ctx.QUERY_RESULT) / 1e6; stats.gpuMs = stats.gpuMs * 0.9 + stats.gpuLast * 0.1; stats.gpuFrames++; }
           ctx.deleteQuery(query); query = null;
         }
       }
@@ -238,6 +238,9 @@ export function createRenderer(game, canvas) {
     if (queryOpen) { ctx.endQuery(timer.TIME_ELAPSED_EXT); queryOpen = false; }
   }
 
+  // Render resolution as a multiple of CSS pixels (a quality setting; tests use it to emulate a Retina screen).
+  function setPixelRatio(r) { dpr = r; gl.setPixelRatio(r); resize(); }
+
   function onBlockChanged(x, y, z, lightChunkKeys) { chunks.markDirty(x, y, z, lightChunkKeys); }
 
   function project(v) {
@@ -247,7 +250,7 @@ export function createRenderer(game, canvas) {
 
   return {
     scene, camera, handScene, handCamera, gl, stats, chunks,
-    resize, update, render, onBlockChanged, project, lightAt,
+    resize, update, render, onBlockChanged, project, lightAt, setPixelRatio,
     effects: { burst: effects.burst, setBreaking: effects.setBreaking, popBlock: effects.popBlock, setHighlight: effects.setHighlight },
     memory: { stamp: memory.stamp, toBytes: memory.toBytes, fromBytes: b => { memory.fromBytes(b); memTex.needsUpdate = true; }, at: memory.at },
     sunDirection: sunDir,
