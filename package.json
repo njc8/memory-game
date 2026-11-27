@@ -5,11 +5,15 @@
   "type": "module",
   "scripts": {
     "start": "python3 -m http.server 8000",
+    "serve": "node relay/server.js",
     "test": "node --test 'tests/*.test.js'",
     "smoke": "node tests/smoke.mjs --lane local --port 8130",
     "e2e": "node tests/smoke.mjs --lane local --port 8130 --eval tests/e2e.eval.js"
   },
   "devDependencies": {
     "puppeteer-core": "24.43.1"
+  },
+  "dependencies": {
+    "ws": "8.22.2"
   }
 }

@@ -1,0 +1,254 @@
+// The Memory Game relay: one Node process that serves the game's static files and a WebSocket at /relay
+// that forwards messages between a host and the clients in its room. It has no game logic, so it never
+// needs updating when the game changes, and it runs the same on a laptop, on the LAN or on a small VM.
+//
+//   npm run serve                          http://0.0.0.0:8080, rooms at ws://<host>:8080/relay
+//   node relay/server.js --port 8205 --host 127.0.0.1 [--root <dir>] [--quiet]
+//   PORT=8080 HOST=0.0.0.0 node relay/server.js
+//
+// Wire format (both directions, every frame). The route says where a frame goes or where it came from:
+//   text frame    "<route>\n<body>"
+//   binary frame  [route length: 1 byte][route: ASCII][body bytes]
+// Connect as  /relay?role=host[&room=ABCD]  (asks for that code back when it is free)
+//         or  /relay?role=client&room=ABCD
+//
+//   host -> relay     "*" every client, "*!c3" every client but c3, "c3" one client, "@" a relay command
+//   relay -> host     "c3" from client c3, "@" a relay notice
+//   client -> relay   any route; it always goes to the host
+//   relay -> client   "h" from the host, "@" a relay notice
+//
+// Relay notices (JSON bodies on route "@"):
+//   to the host     {t:'room', room}  {t:'open', peer}  {t:'close', peer}
+//   to a client     {t:'joined', room, peer}  {t:'error', reason: 'no-room'|'full'|'bad-request'}  {t:'host-left'}
+// Relay commands from the host: {t:'kick', peer, reason?} closes that client (code 4001).
+// Close codes: 4001 kicked (replaced by a newer tab), 4002 the host left, 4003 room full, 4400 bad request,
+// 4404 no such room.
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { WebSocketServer } from 'ws';
+
+export const RELAY_PATH = '/relay';
+export const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';    // no I, L or O: easy to read aloud and to type
+export const CLOSE = { kicked: 4001, hostLeft: 4002, full: 4003, badRequest: 4400, noRoom: 4404 };
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.map': 'application/json', '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff',
+  '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary',
+};
+
+export function isRoomCode(s) { return typeof s === 'string' && s.length === 4 && [...s].every(c => CODE_LETTERS.includes(c)); }
+
+// Splits a frame into its route and body. Text: the route ends at the first newline. Binary: length-prefixed.
+export function splitFrame(data, isBinary) {
+  if (!isBinary) {
+    const s = typeof data === 'string' ? data : data.toString('utf8');
+    const nl = s.indexOf('\n');
+    return nl < 0 ? null : { route: s.slice(0, nl), body: s.slice(nl + 1), binary: false };
+  }
+  const buf = Buffer.isBuffer(data) ? data : Buffer.concat(data);
+  if (buf.length < 1 || buf.length < 1 + buf[0]) return null;
+  return { route: buf.toString('latin1', 1, 1 + buf[0]), body: buf.subarray(1 + buf[0]), binary: true };
+}
+
+export function joinFrame(route, body, binary) {
+  if (!binary) return route + '\n' + body;
+  const head = Buffer.from(route, 'latin1');
+  return Buffer.concat([Buffer.from([head.length]), head, body]);
+}
+
+export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve(HERE, '..'), maxClients = 40, maxRooms = 500,
+  maxPayload = 16 * 1024 * 1024, heartbeatMs = 20000, log = console.log } = {}) {
+  root = path.resolve(root);
+  const rooms = new Map();          // code -> { code, host: ws, peers: Map<peerId, ws>, next }
+  const say = (...a) => { if (log) log('[relay]', ...a); };
+
+  // ------------------------------------------------------------------ static files
+  function serveStatic(req, res) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return; }
+    let url;
+    try { url = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (e) { res.writeHead(400); res.end(); return; }
+    if (url === RELAY_PATH + '/health') {
+      let peers = 0;
+      for (const r of rooms.values()) peers += r.peers.size;
+      const body = JSON.stringify({ ok: true, rooms: rooms.size, peers });
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return;
+    }
+    // No dotfiles or dot-folders (.git, .claude, .env) and nothing outside the root.
+    if (url.split('/').some(seg => seg.startsWith('.') || seg === 'node_modules')) { res.writeHead(404); res.end('not found'); return; }
+    let file = path.resolve(root, '.' + url);
+    if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403); res.end(); return; }
+    fs.stat(file, (err, st) => {
+      if (!err && st.isDirectory()) file = path.join(file, 'index.html');
+      fs.readFile(file, (err2, buf) => {
+        if (err2) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found'); return; }
+        res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'Content-Length': buf.length });
+        res.end(req.method === 'HEAD' ? undefined : buf);
+      });
+    });
+  }
+
+  // ------------------------------------------------------------------ rooms
+  function newCode() {
+    for (let i = 0; i < 1000; i++) {
+      let c = '';
+      for (let k = 0; k < 4; k++) c += CODE_LETTERS[(Math.random() * CODE_LETTERS.length) | 0];
+      if (!rooms.has(c)) return c;
+    }
+    return null;
+  }
+
+  const notice = (ws, obj) => send(ws, '@', JSON.stringify(obj), false);
+  function send(ws, route, body, binary) {
+    if (!ws || ws.readyState !== 1) return;
+    if (ws.bufferedAmount > 32 * 1024 * 1024) { ws.terminate(); return; }      // a reader that stopped reading
+    ws.send(joinFrame(route, body, binary), { binary });
+  }
+
+  function openHost(ws, wanted) {
+    if (rooms.size >= maxRooms) { notice(ws, { t: 'error', reason: 'full' }); ws.close(CLOSE.full, 'full'); return; }
+    const code = isRoomCode(wanted) && !rooms.has(wanted) ? wanted : newCode();
+    if (!code) { notice(ws, { t: 'error', reason: 'full' }); ws.close(CLOSE.full, 'full'); return; }
+    const room = { code, host: ws, peers: new Map(), next: 1 };
+    rooms.set(code, room);
+    say('room', code, 'opened');
+    notice(ws, { t: 'room', room: code });
+
+    ws.on('message', (data, isBinary) => {
+      const f = splitFrame(data, isBinary);
+      if (!f) return;
+      if (f.route === '@') {
+        let cmd = null;
+        try { cmd = JSON.parse(f.body); } catch (e) { return; }
+        if (cmd && cmd.t === 'kick') {
+          const peer = room.peers.get(cmd.peer);
+          if (peer) peer.close(CLOSE.kicked, String(cmd.reason || 'kicked').slice(0, 60));
+        }
+        return;
+      }
+      if (f.route === '*' || f.route.startsWith('*!')) {
+        const skip = f.route.length > 2 ? f.route.slice(2) : null;
+        const out = joinFrame('h', f.body, f.binary);
+        for (const [id, peer] of room.peers) {
+          if (id === skip || peer.readyState !== 1) continue;
+          if (peer.bufferedAmount > 32 * 1024 * 1024) { peer.terminate(); continue; }
+          peer.send(out, { binary: f.binary });
+        }
+        return;
+      }
+      send(room.peers.get(f.route), 'h', f.body, f.binary);
+    });
+
+    ws.on('close', () => {
+      if (rooms.get(code) !== room) return;
+      rooms.delete(code);
+      for (const peer of room.peers.values()) { notice(peer, { t: 'host-left' }); peer.close(CLOSE.hostLeft, 'host-left'); }
+      say('room', code, 'closed');
+    });
+  }
+
+  function openClient(ws, code) {
+    const room = rooms.get(code);
+    if (!room) { notice(ws, { t: 'error', reason: 'no-room' }); ws.close(CLOSE.noRoom, 'no-room'); return; }
+    if (room.peers.size >= maxClients) { notice(ws, { t: 'error', reason: 'full' }); ws.close(CLOSE.full, 'full'); return; }
+    const id = 'c' + room.next++;
+    room.peers.set(id, ws);
+    notice(ws, { t: 'joined', room: code, peer: id });
+    notice(room.host, { t: 'open', peer: id });
+
+    ws.on('message', (data, isBinary) => {
+      const f = splitFrame(data, isBinary);
+      if (f) send(room.host, id, f.body, f.binary);
+    });
+    ws.on('close', () => {
+      if (room.peers.get(id) !== ws) return;
+      room.peers.delete(id);
+      if (rooms.get(code) === room) notice(room.host, { t: 'close', peer: id });
+    });
+  }
+
+  // ------------------------------------------------------------------ server
+  const server = http.createServer(serveStatic);
+  const wss = new WebSocketServer({ noServer: true, maxPayload, perMessageDeflate: false });
+  server.on('upgrade', (req, socket, head) => {
+    let url;
+    try { url = new URL(req.url, 'http://x'); } catch (e) { socket.destroy(); return; }
+    if (url.pathname !== RELAY_PATH) { socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, ws => {
+      ws.isAlive = true;
+      ws.on('pong', () => { ws.isAlive = true; });
+      ws.on('error', () => {});
+      const role = url.searchParams.get('role');
+      const room = String(url.searchParams.get('room') || '').trim().toUpperCase();
+      if (role === 'host') openHost(ws, room);
+      else if (role === 'client') openClient(ws, room);
+      else { notice(ws, { t: 'error', reason: 'bad-request' }); ws.close(CLOSE.badRequest, 'bad-request'); }
+    });
+  });
+
+  // Ping every socket; one that missed the last ping is gone (sleeping laptop, dropped Wi-Fi).
+  const beat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.isAlive) { ws.terminate(); continue; }
+      ws.isAlive = false;
+      try { ws.ping(); } catch (e) { /* closing */ }
+    }
+  }, heartbeatMs);
+  beat.unref();
+
+  const relay = {
+    server, wss, rooms, root,
+    get port() { const a = server.address(); return a && typeof a === 'object' ? a.port : port; },
+    listen() {
+      return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, host, () => { server.off('error', reject); resolve(relay); });
+      });
+    },
+    close() {
+      clearInterval(beat);
+      for (const ws of wss.clients) ws.terminate();
+      return new Promise(resolve => { wss.close(() => server.close(() => resolve())); });
+    },
+  };
+  return relay;
+}
+
+// ---------------------------------------------------------------------- command line
+function cliArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    if (!argv[i].startsWith('--')) continue;
+    const k = argv[i].slice(2), v = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
+    out[k] = v;
+  }
+  return out;
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isMain) {
+  const a = cliArgs(process.argv.slice(2));
+  const port = Number(a.port || process.env.PORT || 8080);
+  const host = String(a.host || process.env.HOST || '0.0.0.0');
+  const relay = createRelay({ port, host, root: a.root ? path.resolve(String(a.root)) : undefined, log: a.quiet ? null : console.log });
+  relay.listen().then(() => {
+    const p = relay.port;
+    console.log(`Memory Game on http://${host === '0.0.0.0' ? 'localhost' : host}:${p}/  (relay at ${RELAY_PATH})`);
+    if (host === '0.0.0.0') {
+      for (const list of Object.values(os.networkInterfaces())) {
+        for (const n of list || []) if (n.family === 'IPv4' && !n.internal) console.log(`  on this network: http://${n.address}:${p}/`);
+      }
+    }
+  }).catch(e => { console.error('[relay] could not start:', e.message); process.exit(1); });
+  const stop = () => relay.close().then(() => process.exit(0));
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}
