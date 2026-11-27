@@ -28,6 +28,17 @@ export function carveCaves(ctx) {
   carveSpaghetti(ctx);
   const caverns = carveCaverns(ctx);
   carveEntrances(ctx, caverns);
+  regrass(ctx);
+}
+
+// Where carving bared the soil to the sky, grass grows back, so openings read as holes in a green field.
+function regrass(ctx) {
+  const { plane, data, H, B } = ctx;
+  for (let i = 0; i < plane; i++) {
+    let y = H[i];
+    while (y > 0 && data[y * plane + i] === 0) y--;
+    if (y < H[i] && data[y * plane + i] === B.dirt) data[y * plane + i] = B.grass;
+  }
 }
 
 function computeMaxCarve(ctx) {
@@ -145,7 +156,8 @@ function worm(ctx, sx0, sz0, kind, target, rand) {
   let dx = target.x - px, dz = target.z - pz;
   let dl = Math.sqrt(dx * dx + dz * dz) || 1; dx /= dl; dz /= dl;
   for (let s = 0; s < 120; s++) {
-    const r = clamp(1.6 + 0.25 * s, 1.6, 2.1) + 0.4 * nT.n2(px / 7, pz / 7);
+    const mouth = kind === 'pit' && s < 4;   // open as a wide pit, then slope down at a walkable angle
+    const r = mouth ? 2.3 : clamp(1.6 + 0.25 * s, 1.6, 2.1) + 0.4 * nT.n2(px / 7, pz / 7);
     carveBall(ctx, px, py, pz, r);
     const tx = target.x - px, tz = target.z - pz, hd = Math.sqrt(tx * tx + tz * tz);
     if (hd < 3 && Math.abs(target.y - py) < 2.5) break;
@@ -157,6 +169,7 @@ function worm(ctx, sx0, sz0, kind, target, rand) {
     dl = Math.sqrt(ndx * ndx + ndz * ndz); dx = ndx / dl; dz = ndz / dl;
     let dy = clamp((target.y - py) / Math.max(2, hd) * 1.3, -0.7, 0.3);
     if (kind === 'hill' && s < 7) dy = -0.1;
+    if (mouth) dy = -0.9;
     px += dx; pz += dz; py += dy;
     if (px < 3 || pz < 3 || px > ctx.sx - 3 || pz > ctx.sz - 3) break;
   }
@@ -177,7 +190,7 @@ function carveEntrances(ctx, caverns) {
   };
   for (const e of ENTRANCES) {
     let site = null;
-    for (let t = 0; t < 24 && !site; t++) {
+    for (let t = 0; t < 40 && !site; t++) {
       const j = 2 + (t >> 2);
       const x = spx + e.dx + Math.round(rand.range(-j, j)), z = spz + e.dz + Math.round(rand.range(-j, j));
       if (ok(x, z)) site = { x, z };
