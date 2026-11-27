@@ -18,11 +18,11 @@
 //   authority   a client's proxy, also put in game.authority
 //   playerStates()  host: every player's state by name, for save.js
 // Bus events: 'net:status' {status, error, message}, 'player:joined' {id, name}, 'player:left' {id, name}.
-import { relayUrl } from './transport.js';
+import { relayUrl, chooseRelay, hasOwnRelay } from './transport.js';
 import { startHost, playerName } from './host.js';
 import { startClient } from './client.js';
 
-export { relayUrl };
+export { relayUrl, chooseRelay, hasOwnRelay };
 
 export const MESSAGES = {
   'no-room': 'No one is sharing a memory with that code. Check the letters with the host.',

@@ -166,3 +166,18 @@ test('serves the game files, never dotfiles or files outside the root, and repor
   const health = await (await fetch(site + '/relay/health')).json();
   assert.deepEqual(health, { ok: true, rooms: 0, peers: 0 });
 }));
+
+test('a page can tell whether its own server carries the relay', async () => {
+  const { hasOwnRelay } = await import('../src/net/transport.js');
+  await withRelay(async (relay, base) => {
+    const href = base.replace(/^ws/, 'http') + '/';
+    assert.equal(await hasOwnRelay(2000, { protocol: 'http:', href }), true, 'relay/server.js answers its health check');
+  });
+  const plain = http.createServer((req, res) => { res.writeHead(404); res.end('not found'); });
+  await new Promise(r => plain.listen(0, '127.0.0.1', r));
+  try {
+    const href = 'http://127.0.0.1:' + plain.address().port + '/game/';
+    assert.equal(await hasOwnRelay(2000, { protocol: 'http:', href }), false, 'a static host (GitHub Pages) has none');
+  } finally { plain.close(); }
+  assert.equal(await hasOwnRelay(2000, { protocol: 'file:', href: 'file:///x/index.html' }), false);
+});

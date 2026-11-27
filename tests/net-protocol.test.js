@@ -57,3 +57,18 @@ test('room codes are four easy letters', () => {
   for (let i = 0; i < 200; i++) assert.ok(isRoomCode(randomRoom()));
   assert.ok(!isRoomCode('ABCO') && !isRoomCode('abcd') && !isRoomCode('ABC'));
 });
+
+test('the relay: the URL first, then this server\'s own, then the configured one for static hosting', async () => {
+  const { chooseRelay } = await import('../src/net/transport.js');
+  const yes = async () => true, no = async () => false, broken = async () => { throw new Error('offline'); };
+  assert.equal(await chooseRelay({ asked: 'wss://vm.example/relay', fallback: 'wss://other/relay', ownRelay: no }), 'wss://vm.example/relay');
+  assert.equal(await chooseRelay({ asked: null, fallback: null, ownRelay: no }), null, 'nothing configured: this server');
+  assert.equal(await chooseRelay({ asked: null, fallback: 'wss://vm.example/relay', ownRelay: yes }), null, 'served by relay/server.js: keep its /relay');
+  assert.equal(await chooseRelay({ asked: null, fallback: 'wss://vm.example/relay', ownRelay: no }), 'wss://vm.example/relay', 'GitHub Pages: the configured relay');
+  assert.equal(await chooseRelay({ asked: null, fallback: 'wss://vm.example/relay', ownRelay: broken }), 'wss://vm.example/relay');
+});
+
+test('config: no relay is configured for static hosting by default', async () => {
+  const { configFor, parseLaunch } = await import('../src/config.js');
+  assert.equal(configFor(parseLaunch('?mode=host')).net.relay, null);
+});

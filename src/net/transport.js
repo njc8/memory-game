@@ -42,6 +42,30 @@ export function relayUrl(relay, loc = typeof location !== 'undefined' ? location
   } catch (e) { return null; }
 }
 
+// The relay for a page whose URL names none (no &relay=): this server's own /relay when it has one
+// (relay/server.js), else `fallback` (config.net.relay: where a page on static hosting such as GitHub
+// Pages, which has no /relay, finds one), else this server's /relay anyway. ownRelay() resolves true when
+// this server has a relay. Returns what to hand createNet as `relay` (null means this server's /relay).
+export async function chooseRelay({ asked = null, fallback = null, ownRelay = async () => true } = {}) {
+  if (asked) return asked;
+  if (!fallback) return null;
+  try { if (await ownRelay()) return null; } catch (e) { /* no relay here */ }
+  return fallback;
+}
+
+// Does this page's own server carry the relay? Asks relay/server.js's health check, giving up after `ms`.
+export async function hasOwnRelay(ms = 2000, loc = typeof location !== 'undefined' ? location : null) {
+  if (typeof fetch !== 'function' || !loc || !/^https?:$/.test(loc.protocol)) return false;
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctl) ctl.abort(); }, ms);
+  try {
+    const res = await fetch(new URL('/relay/health', loc.href), { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+    if (!res.ok) return false;
+    const body = await res.json();
+    return !!(body && body.ok);
+  } catch (e) { return false; } finally { clearTimeout(timer); }
+}
+
 export function connect({ relay, role, room, key }, on) {
   return relay === 'loopback' ? loopback(role, room, key, on) : websocket(relay, role, room, key, on);
 }

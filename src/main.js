@@ -39,11 +39,6 @@ const noNet = (game, { role, room }) => ({ isStub: true, role, room: room || nul
 // A client never loads or writes a save: its world lives with the host.
 const noSave = () => ({ load: () => null, write: () => false, clear() {} });
 
-// The relay a hosted world talks through: the URL's &relay=, else /relay on this server.
-function relayUrl(relay) {
-  if (relay) return relay;
-  return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/relay';
-}
 // This page without its launch mode: the title card, where the mode picker and join form live.
 function titleHref() {
   const u = new URL(location.href);
@@ -192,9 +187,15 @@ async function boot() {
 
   // ---- multiplayer: the net comes last, so a client's authority proxy replaces the real one and every
   // module the host's messages touch already exists.
+  // The relay: the URL's &relay=, else this server's /relay, else config.net.relay (static hosting).
   if (multi) {
+    let relay = launch.relay;
+    if (netM && typeof netM.chooseRelay === 'function') {
+      try { relay = await netM.chooseRelay({ asked: launch.relay, fallback: CONFIG.net && CONFIG.net.relay, ownRelay: () => netM.hasOwnRelay() }); }
+      catch (e) { console.error('[boot] lane M1: chooseRelay() threw, using this server\'s relay.', e); }
+    }
     game.net = make('M1', netM && netM.createNet, noNet, game, {
-      role: join ? 'client' : 'host', room: launch.room, name: me.name, relay: relayUrl(launch.relay),
+      role: join ? 'client' : 'host', room: launch.room, name: me.name, relay,
     });
   }
 

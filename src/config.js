@@ -4,7 +4,8 @@
 //   ?mode=story (default)                     the island, single player, survival rules
 //   ?mode=host                                a flat creative world that others can join
 //   ?mode=join&room=ABCD&name=Sam             join a hosted world
-//   optional &relay=wss://... (default: same origin /relay; 'loopback' for same-page tests)
+//   optional &relay=wss://... (default: same origin /relay, or net.relay below on static hosting; 'loopback'
+//   for same-page tests)
 // CONFIG below is resolved once from that URL; node (no location) always gets story mode.
 const hasLocation = typeof location !== 'undefined';
 
@@ -54,6 +55,10 @@ export function configFor(launch = parseLaunch(''), { debug = false } = {}) {
     // One save per world: the story island and the hosted world never overwrite each other. A client never saves.
     save: { key: launch.mode === 'host' ? 'memory-game-host-v1' : 'memory-game-save-v1', autosaveSeconds: 30 },
     creative: multi ? creativeRules() : null,
+    // net.relay: the relay a page on static hosting (GitHub Pages has no /relay) uses when its URL names none,
+    // e.g. 'wss://memory-relay.example.org/relay' (relay/server.js on a small VM). A page served by
+    // relay/server.js always keeps its own /relay; null means always this server's /relay.
+    net: { relay: null },
     debug,
   };
 }
