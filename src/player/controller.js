@@ -23,6 +23,7 @@ const BANK_CLIMB = 7.2;         // m/s up when swimming at the surface into a ba
 const LAND_SOUND = 9.5;         // landing speed (m/s) that makes a thud; a normal jump lands at ~8.6
 const ACCEL = { ground: 14, air: 4, water: 6, fly: 10 };
 const FLY_LIFT = 12;            // 1/s: how fast the climb or sink speed follows Space and Shift
+const SETTLE_RATE = 3;          // 1/s: how fast the view turns back from the title drift once play starts
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth01 = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -58,6 +59,7 @@ export function createController(game) {
   // Read by the hand (bob in step with the camera, dip on landing). Updated in place.
   const motion = { bobPhase: 0, amount: 0, landKick: 0, crouch: 0, sprint: 0 };
   let fovKick = 0, hurtAge = 9, hurtSide = 1, deathAge = 0, drift = 0, clock = 0;
+  let settle = 0;          // what is left of the title drift to turn back after play starts
   let outOfWater = 9, stepSide = 1;
   let playTime = 0, lastForwardTap = -1e9, sprinting = false;
   let flying = false, lastSpaceTap = -1e9;
@@ -73,10 +75,12 @@ export function createController(game) {
       const side = d ? d.x * Math.cos(p.yaw) - d.z * Math.sin(p.yaw) : (Math.random() < 0.5 ? -1 : 1);
       hurtSide = side >= 0 ? -1 : 1;
     });
-    game.bus.on('player:respawned', e => { if (game.localPlayer && e.id === game.localPlayer.id) { deathAge = 0; setFlying(game.localPlayer, false); } });
-    // The title screen drifts the view; keep that heading when play starts so the camera never snaps.
+    game.bus.on('player:respawned', e => { if (game.localPlayer && e.id === game.localPlayer.id) { deathAge = 0; settle = 0; setFlying(game.localPlayer, false); } });
+    // The title screen drifts the view. When play starts the heading is kept (the camera never snaps),
+    // then eased back over about a second, so the composed spawn view (the story's desk) comes back.
     game.bus.on('mode', ({ mode, prev }) => {
-      if (prev === 'title' && mode !== 'title' && game.localPlayer) { game.localPlayer.yaw += drift; drift = 0; }
+      if (prev === 'title' && mode !== 'title' && game.localPlayer) { game.localPlayer.yaw += drift; settle = drift; drift = 0; }
+      if (mode === 'title') settle = 0;
     });
   }
 
@@ -226,6 +230,10 @@ export function createController(game) {
     motion.crouch += ((p.sneaking ? 1 : 0) - motion.crouch) * (1 - Math.exp(-14 * dt));
     motion.landKick *= Math.exp(-9 * dt);
 
+    if (settle && game.mode !== 'title') {
+      const step = Math.abs(settle) < 1e-4 ? settle : settle * (1 - Math.exp(-SETTLE_RATE * dt));
+      p.yaw -= step; settle -= step;
+    }
     let yaw = p.yaw, roll = 0, pitch = p.pitch, eye = P.eye + b.eyeOffset - CROUCH_DROP * motion.crouch;
     if (!reduceMotion) {
       eye += -BOB * Math.cos(2 * motion.bobPhase) * Math.min(1, motion.amount);
