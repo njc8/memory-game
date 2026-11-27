@@ -9,7 +9,8 @@
 // Exit code 1 when the page logged errors (boot stub fallbacks count as errors).
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
+import http from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const require = createRequire('/Users/nolanconnolly/delve/docs/growth/edits/kit/harness/package.json');
@@ -24,8 +25,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const slot = (cmd) => { try { execFileSync('bash', [process.env.HOME + '/.claude/scripts/heavy-slot.sh', cmd, 'gallery-' + lane, ...(cmd === 'wait' ? ['900'] : [])], { stdio: 'inherit' }); } catch (e) { if (cmd === 'wait') throw e; } };
 
 if (out) fs.mkdirSync(out, { recursive: true });
-const server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
-await sleep(600);
+// A small static server in this process. Python's http.server dropped module requests under the
+// burst of parallel imports at boot, which made lanes randomly fall back to their stubs.
+const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.md': 'text/plain' };
+const server = http.createServer((req, res) => {
+  const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  let file = path.join(root, url.endsWith('/') ? url + 'index.html' : url);
+  if (!file.startsWith(root)) { res.writeHead(403); res.end(); return; }
+  fs.readFile(file, (err, buf) => {
+    if (err) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    res.end(buf);
+  });
+});
+await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
 slot('wait');
 let browser, code = 0;
 try {
@@ -66,6 +79,6 @@ try {
 } finally {
   if (browser) await browser.close();
   slot('give');
-  server.kill();
+  server.close();
 }
 process.exit(code);

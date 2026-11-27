@@ -1,0 +1,589 @@
+// The satchel screen: two tabs over one paper card.
+//   Satchel     the 27 satchel slots, a "Let it go" drop target and the things ready to craft.
+//   Remembered  every item: remembered, craftable (Craft badge, one click) or not remembered yet (lock).
+// The 9 hotbar slots sit at the bottom of both tabs. Every change goes through game.authority
+// (setSlot, selectSlot, craft); the screen re-renders on inventory:changed / item:unlocked.
+// main.js opens it with game.openInventory(tab) and closes it with game.closeOverlay() (E and Esc).
+import { items, CATEGORIES } from '../items/items.js';
+import { iconURL } from '../items/icons.js';
+import { HOTBAR_SIZE, SLOT_COUNT } from '../items/inventory.js';
+
+const ICON_PX = 128;
+const LOCK_SVG = '<svg class="inv-lock" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.6 7.2V5.4a3.4 3.4 0 0 1 6.8 0v1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.2 7.3h9.6l-.3 6.6H3.5z" fill="var(--paper)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="10.4" r="1.1" fill="currentColor"/></svg>';
+const CLOSE_SVG = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.6 4.9 15.2 15.3M15.4 4.6 4.8 15.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const SEARCH_SVG = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.6" cy="8.4" r="5.4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m12.7 12.6 4.4 4.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+const LETGO_SVG = '<svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M39 6C27 8 17.5 17 15.5 32.5 25 30.5 35 21.5 39 6Z" stroke-width="1.9"/><path d="M9 41.5 31 15.5" stroke-width="1.9"/><path d="M22.5 23.5l-4.6.6M26.5 19.5l-3.4-.2M19.5 28l-3.4 1.8" stroke-width="1.4"/><path d="M28 37.5c3-2 7-2 10 0M33 43c2.4-1.4 5.4-1.4 7.8 0" stroke-width="1.6" stroke-dasharray="3 3.2"/></svg>';
+
+const TEMPLATE = `
+<section class="inv-card" role="dialog" aria-modal="true" aria-label="Satchel" tabindex="-1">
+  <header class="inv-head">
+    <div class="inv-tabs" role="tablist" aria-label="Satchel views">
+      <button class="inv-tab" type="button" role="tab" id="inv-tab-satchel" aria-controls="inv-panel-satchel" data-tab="satchel">Satchel</button>
+      <button class="inv-tab" type="button" role="tab" id="inv-tab-remembered" aria-controls="inv-panel-remembered" data-tab="remembered">Remembered</button>
+    </div>
+    <p class="inv-news" aria-live="polite"></p>
+    <button class="inv-close" type="button" aria-label="Close the satchel" title="Close (E)">${CLOSE_SVG}</button>
+  </header>
+  <div class="inv-panel inv-panel--satchel" id="inv-panel-satchel" role="tabpanel" aria-labelledby="inv-tab-satchel">
+    <div class="inv-satchel-row">
+      <div class="inv-grid inv-grid--satchel" role="group" aria-label="Satchel slots"></div>
+      <div class="inv-letgo" data-drop="letgo">
+        ${LETGO_SVG}
+        <strong>Let it go</strong>
+        <span>Drop something here to take it out of your satchel. You will still remember it.</span>
+      </div>
+    </div>
+    <section class="inv-strip">
+      <h3 class="inv-eyebrow" id="inv-lately-title">Remembered lately</h3>
+      <div class="inv-grid inv-grid--strip inv-grid--lately" role="group" aria-labelledby="inv-lately-title"></div>
+      <p class="inv-strip-empty" data-none="Nothing remembered yet. Hold left click on a tree to begin." data-all="Everything you remembered lately is already in your satchel."></p>
+    </section>
+    <section class="inv-strip">
+      <h3 class="inv-eyebrow" id="inv-ready-title">Ready to craft</h3>
+      <div class="inv-grid inv-grid--strip inv-grid--ready" role="group" aria-labelledby="inv-ready-title"></div>
+      <p class="inv-strip-empty">Nothing is waiting to be crafted. Remember more things and they will show up here.</p>
+    </section>
+  </div>
+  <div class="inv-panel inv-panel--remembered" id="inv-panel-remembered" role="tabpanel" aria-labelledby="inv-tab-remembered" hidden>
+    <div class="inv-tools">
+      <label class="inv-search">${SEARCH_SVG}<input type="search" placeholder="Search what you remember" aria-label="Search things to remember" autocomplete="off" spellcheck="false"><kbd>/</kbd></label>
+      <p class="inv-count" aria-live="polite"></p>
+    </div>
+    <div class="inv-chips" role="group" aria-label="Show a kind of thing"></div>
+    <div class="inv-grid inv-grid--catalog" role="group" aria-label="Everything you can remember"></div>
+    <p class="inv-empty" hidden>Nothing by that name yet.</p>
+  </div>
+  <footer class="inv-foot">
+    <div class="inv-grid inv-grid--hotbar" role="group" aria-label="Hotbar"></div>
+    <p class="inv-help">Drag to move things. Hover and press <kbd>1</kbd>-<kbd>9</kbd> to put one in your hotbar. Right click empties a slot.</p>
+  </footer>
+</section>
+<div class="inv-tip" id="inv-tip" role="tooltip" hidden></div>`;
+
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const listWords = w => (w.length < 2 ? w.join('') : w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1]);
+
+export function createInventoryScreen(game) {
+  const host = document.getElementById('ui') || document.body;
+  const root = el('div', 'inv-backdrop', TEMPLATE);
+  root.hidden = true;
+  host.appendChild(root);
+  const $ = s => root.querySelector(s);
+  const card = $('.inv-card'), tip = $('.inv-tip'), news = $('.inv-news'), count = $('.inv-count');
+  const search = $('.inv-search input'), chipsBox = $('.inv-chips'), catalog = $('.inv-grid--catalog'), empty = $('.inv-empty');
+  const readyBox = $('.inv-grid--ready'), latelyBox = $('.inv-grid--lately');
+  const STRIP_MAX = 14;
+  const panels = { satchel: $('#inv-panel-satchel'), remembered: $('#inv-panel-remembered') };
+  const tabs = { satchel: $('#inv-tab-satchel'), remembered: $('#inv-tab-remembered') };
+
+  const me = () => game.localPlayer;
+  const inv = () => me().inventory;
+  const play = name => { try { game.audio.play(name); } catch (e) { /* audio is optional */ } };
+  const mem = game.memories || {};
+  const stateOf = key => (mem.state ? mem.state(me(), key) : me().unlocked.has(key) ? 'unlocked' : 'locked');
+  const setSlot = (i, key) => game.authority.setSlot(me().id, i, key);
+
+  let open = false, tab = 'satchel', category = 'all', query = '', built = false, dirty = true;
+  let hoverEl = null, tipEl = null, newsTimer = 0, suppressClick = false;
+  let press = null, drag = null, overEl = null;     // pointer drag state (see "drag and drop")
+  let downOnBackdrop = false;
+
+  // ------------------------------------------------------------ building
+  const slotEls = [];
+  function makeSlot(i) {
+    const b = el('button', 'inv-slot' + (i < HOTBAR_SIZE ? ' inv-slot--hot' : ''));
+    b.type = 'button';
+    b.dataset.slot = String(i);
+    b.tabIndex = -1;
+    if (i < HOTBAR_SIZE) b.appendChild(el('span', 'inv-num', String(i + 1)));
+    const img = el('img'); img.alt = ''; img.draggable = false; img.hidden = true;
+    b.appendChild(img);
+    slotEls[i] = b;
+    return b;
+  }
+
+  function makeItem(it) {
+    const b = el('button', 'inv-item');
+    b.type = 'button';
+    b.dataset.key = it.key;
+    b.tabIndex = -1;
+    const img = el('img'); img.alt = ''; img.draggable = false; img.src = iconURL(it.key, ICON_PX);
+    b.append(img, el('span', 'inv-badge', 'Craft'));
+    b.insertAdjacentHTML('beforeend', LOCK_SVG);
+    return b;
+  }
+
+  const itemEls = new Map();
+  function build() {
+    const sat = $('.inv-grid--satchel'), hot = $('.inv-grid--hotbar');
+    for (let i = HOTBAR_SIZE; i < SLOT_COUNT; i++) sat.appendChild(makeSlot(i));
+    for (let i = 0; i < HOTBAR_SIZE; i++) hot.appendChild(makeSlot(i));
+    for (const it of items.ITEMS) { const b = makeItem(it); itemEls.set(it.key, b); catalog.appendChild(b); }
+    const cats = [{ key: 'all', name: 'All' }, ...CATEGORIES];
+    for (const c of cats) {
+      const b = el('button', 'inv-chip', c.name);
+      b.type = 'button'; b.dataset.cat = c.key; b.setAttribute('aria-pressed', String(c.key === category));
+      chipsBox.appendChild(b);
+    }
+    for (const g of [sat, hot, catalog]) g.firstElementChild.tabIndex = 0;
+    built = true;
+  }
+
+  // ------------------------------------------------------------ rendering
+  function setIcon(b, key) {
+    const img = b.querySelector('img');
+    if (b.dataset.k === (key || '')) return;
+    b.dataset.k = key || '';
+    if (key) { img.src = iconURL(key, ICON_PX); img.hidden = false; } else { img.removeAttribute('src'); img.hidden = true; }
+  }
+
+  function renderSlots() {
+    const v = inv();
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const b = slotEls[i], key = v.get(i), name = key ? items.nameOf(key) : '';
+      setIcon(b, key);
+      b.classList.toggle('is-filled', !!key);
+      const where = i < HOTBAR_SIZE ? 'Hotbar slot ' + (i + 1) : 'Satchel slot ' + (i - HOTBAR_SIZE + 1);
+      const sel = i === v.selected;
+      b.classList.toggle('is-selected', sel);
+      if (i < HOTBAR_SIZE) b.setAttribute('aria-pressed', String(sel));
+      b.setAttribute('aria-label', where + ': ' + (name || 'empty') + (sel ? ', in hand' : ''));
+    }
+  }
+
+  function describe(key, st) {
+    const name = items.nameOf(key);
+    if (st === 'unlocked') return name + ', remembered';
+    if (st === 'craftable') return name + ', ready to craft from ' + needsText(key);
+    return name + ', not remembered yet';
+  }
+  const needsText = key => listWords((mem.needsFor ? mem.needsFor(key) : []).map(k => items.nameOf(k)));
+
+  function renderCatalog() {
+    let remembered = 0;
+    const ready = [];
+    for (const it of items.ITEMS) {
+      const b = itemEls.get(it.key), st = stateOf(it.key);
+      if (st === 'unlocked') remembered++;
+      if (st === 'craftable') ready.push(it);
+      if (b.dataset.state !== st) {
+        b.dataset.state = st;
+        b.classList.toggle('is-locked', st === 'locked');
+        b.classList.toggle('is-craftable', st === 'craftable');
+      }
+      b.setAttribute('aria-label', describe(it.key, st));
+    }
+    count.textContent = 'Remembered ' + remembered + ' of ' + items.ITEMS.length;
+    // The Satchel tab's strips: what was remembered most recently but is not carried, and what is
+    // ready to craft. player.unlocked keeps insertion order (and saves restore it), newest last.
+    const lately = [...me().unlocked].reverse().filter(k => items.has(k) && !inv().has(k)).slice(0, STRIP_MAX);
+    fillStrip(latelyBox, lately);
+    fillStrip(readyBox, ready.slice(0, STRIP_MAX).map(it => it.key));
+  }
+
+  function fillStrip(box, keys) {
+    const want = keys.join(',');
+    if (box.dataset.keys !== want) {
+      const focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+      box.dataset.keys = want;
+      box.textContent = '';
+      for (const key of keys) box.appendChild(makeItem(items.get(key)));
+      const again = focused && box.querySelector('[data-key="' + focused + '"]');
+      (again || box.firstElementChild || {}).tabIndex = 0;
+      if (again) again.focus({ preventScroll: true });
+    }
+    for (const b of box.children) {
+      const st = stateOf(b.dataset.key);
+      b.dataset.state = st;
+      b.classList.toggle('is-craftable', st === 'craftable');
+      b.setAttribute('aria-label', describe(b.dataset.key, st));
+    }
+    const note = box.nextElementSibling;
+    note.hidden = keys.length > 0;
+    if (note.dataset.none) note.textContent = me().unlocked.size ? note.dataset.all : note.dataset.none;
+  }
+
+  function applyFilter() {
+    if (tipEl && tipEl.parentElement === catalog) hideTip();
+    const q = query.trim().toLowerCase();
+    let shown = 0;
+    for (const it of items.ITEMS) {
+      const ok = (category === 'all' || it.category === category) && (!q || it.name.toLowerCase().includes(q));
+      itemEls.get(it.key).hidden = !ok;
+      if (ok) shown++;
+    }
+    empty.hidden = shown > 0;
+    empty.textContent = category === 'all' || !q ? 'Nothing by that name yet.' : 'Nothing by that name here. Try All.';
+    const first = [...catalog.children].find(c => !c.hidden);
+    if (first && ![...catalog.children].some(c => !c.hidden && c.tabIndex === 0)) {
+      for (const c of catalog.children) c.tabIndex = -1;
+      first.tabIndex = 0;
+    }
+  }
+
+  function render() {
+    if (!built) build();
+    renderSlots();
+    renderCatalog();
+    applyFilter();
+    dirty = false;
+    if (tipEl && tipEl.isConnected) showTip(tipEl); else hideTip();
+  }
+  const refresh = () => { if (open) render(); else dirty = true; };
+
+  // ------------------------------------------------------------ tabs, search, chips
+  function showTab(name, { focus = true } = {}) {
+    tab = name === 'remembered' ? 'remembered' : 'satchel';
+    for (const k of Object.keys(tabs)) {
+      const on = k === tab;
+      tabs[k].setAttribute('aria-selected', String(on));
+      tabs[k].tabIndex = on ? 0 : -1;
+      panels[k].hidden = !on;
+    }
+    hideTip();
+    if (focus && tab === 'remembered') search.focus({ preventScroll: true });
+  }
+
+  function setCategory(cat) {
+    category = cat;
+    for (const c of chipsBox.children) c.setAttribute('aria-pressed', String(c.dataset.cat === cat));
+    applyFilter();
+  }
+
+  search.addEventListener('input', () => { query = search.value; applyFilter(); });
+  catalog.addEventListener('scroll', hideTip, { passive: true });
+  search.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); const f = [...catalog.children].find(c => !c.hidden); if (f) f.focus(); }
+    else if (e.key === 'Enter') {
+      const visible = [...catalog.children].filter(c => !c.hidden);
+      if (visible.length === 1 || (visible.length && query.trim())) { e.preventDefault(); activateItem(visible[0]); }
+    }
+  });
+
+  // ------------------------------------------------------------ actions
+  function nope(b) {
+    if (!b) return;
+    b.classList.remove('is-nope'); void b.offsetWidth; b.classList.add('is-nope');
+  }
+  function pop(i) {
+    const b = slotEls[i]; if (!b) return;
+    b.classList.remove('is-pop'); void b.offsetWidth; b.classList.add('is-pop');
+  }
+
+  // Bring a remembered item into the hotbar: hold it if it is already there; otherwise use the slot in
+  // hand when it is empty, else the first empty hotbar slot; with a full hotbar the thing in hand moves
+  // to the satchel to make room. The item ends up in hand.
+  function toHotbar(key) {
+    const v = inv(), at = v.indexOf(key);
+    if (at >= 0 && at < HOTBAR_SIZE) { game.authority.selectSlot(me().id, at); pop(at); return true; }
+    let target = v.get(v.selected) == null ? v.selected : v.firstEmpty(0, HOTBAR_SIZE);
+    if (target < 0) {
+      target = v.selected;
+      if (at < 0) { const spare = v.firstEmpty(HOTBAR_SIZE, SLOT_COUNT); if (spare >= 0) setSlot(spare, v.get(target)); }
+    }
+    if (!setSlot(target, key)) return false;
+    game.authority.selectSlot(me().id, target);
+    pop(target);
+    return true;
+  }
+
+  function toSatchel(i) {
+    const v = inv(), key = v.get(i), spare = v.firstEmpty(HOTBAR_SIZE, SLOT_COUNT);
+    if (!key || spare < 0) { nope(slotEls[i]); return false; }
+    setSlot(spare, key);
+    pop(spare);
+    return true;
+  }
+
+  function sparkle(b) {
+    const s = el('span', 'inv-sparkle', '<svg viewBox="0 0 60 60" aria-hidden="true">' +
+      [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const a = (i / 8) * Math.PI * 2 + 0.2, r0 = i % 2 ? 19 : 17, r1 = i % 2 ? 25 : 29; return '<path d="M' + (30 + Math.cos(a) * r0).toFixed(1) + ' ' + (30 + Math.sin(a) * r0).toFixed(1) + 'L' + (30 + Math.cos(a) * r1).toFixed(1) + ' ' + (30 + Math.sin(a) * r1).toFixed(1) + '"/>'; }).join('') + '</svg>');
+    b.appendChild(s);
+    setTimeout(() => s.remove(), 800);
+  }
+
+  function activateItem(b) {
+    const key = b.dataset.key, st = stateOf(key);
+    if (st === 'craftable') {
+      if (game.authority.craft(me().id, key)) {
+        const cell = itemEls.get(key), at = inv().indexOf(key);
+        if (tab === 'remembered' && cell && !cell.hidden) sparkle(cell);
+        if (at >= 0 && (at < HOTBAR_SIZE || tab === 'satchel')) { sparkle(slotEls[at]); pop(at); }
+      } else nope(b);
+    } else if (st === 'unlocked') {
+      if (toHotbar(key)) play('ui:click'); else nope(b);
+    } else {
+      nope(b);
+      showTip(b);
+    }
+  }
+
+  function activateSlot(i, shift) {
+    const key = inv().get(i);
+    if (i < HOTBAR_SIZE) {
+      if (shift && key) { if (toSatchel(i)) play('ui:click'); }
+      else { game.authority.selectSlot(me().id, i); play('ui:click'); }
+    } else if (key) { if (toHotbar(key)) play('ui:click'); }
+  }
+
+  // ------------------------------------------------------------ tooltip
+  function keyOf(b) {
+    if (!b) return null;
+    if (b.dataset.key) return b.dataset.key;
+    if (b.dataset.slot != null) return inv().get(+b.dataset.slot);
+    return null;
+  }
+
+  function showTip(b) {
+    const key = keyOf(b);
+    if (!key || !open || drag) { hideTip(); return; }
+    const st = stateOf(key), it = items.get(key);
+    let status, body = '';
+    if (st === 'locked') { status = 'Not remembered yet.'; body = mem.hintFor ? mem.hintFor(key, me()) : ''; }
+    else if (st === 'craftable') { status = 'Ready to craft'; body = 'Made from ' + needsText(key) + '. Click to craft it.'; }
+    else if (b.dataset.key) { status = items.categoryName(it.category); body = inv().has(key) ? 'In your satchel. Click to hold it.' : 'Click to put it in your hotbar.'; }
+    else { status = items.categoryName(it.category); body = ''; }
+    tip.innerHTML = '';
+    tip.append(el('strong', 'inv-tip-name', ''), el('span', 'inv-tip-status', ''));
+    tip.firstChild.textContent = it.name;
+    tip.children[1].textContent = status;
+    if (st === 'locked') tip.children[1].insertAdjacentHTML('afterbegin', LOCK_SVG);
+    if (body) { const p = el('span', 'inv-tip-body'); p.textContent = body; tip.appendChild(p); }
+    tip.dataset.state = st;
+    tip.hidden = false;
+    tipEl = b;
+    b.setAttribute('aria-describedby', 'inv-tip');
+    const r = b.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    let x = r.left + r.width / 2 - t.width / 2, y = r.top - t.height - 8;
+    if (y < 8) y = r.bottom + 8;
+    x = Math.max(8, Math.min(innerWidth - t.width - 8, x));
+    tip.style.transform = 'translate(' + Math.round(x) + 'px, ' + Math.round(y) + 'px)';
+  }
+  function hideTip() {
+    if (tipEl) tipEl.removeAttribute('aria-describedby');
+    tipEl = null;
+    tip.hidden = true;
+  }
+
+  root.addEventListener('pointerover', e => {
+    const b = e.target.closest('.inv-slot, .inv-item');
+    if (b === hoverEl) return;
+    hoverEl = b;
+    if (b && e.pointerType !== 'touch') showTip(b); else if (!b) hideTip();
+  });
+  root.addEventListener('pointerleave', () => { hoverEl = null; hideTip(); });
+  root.addEventListener('focusin', e => {
+    const b = e.target.closest('.inv-slot, .inv-item');
+    if (b) {
+      const grid = b.parentElement;
+      for (const c of grid.children) if (c !== b) c.tabIndex = -1;
+      b.tabIndex = 0;
+      if (b.matches(':focus-visible')) showTip(b);
+    }
+  });
+  root.addEventListener('focusout', e => { if (tipEl && tipEl === e.target && hoverEl !== tipEl) hideTip(); });
+
+  // ------------------------------------------------------------ clicks
+  root.addEventListener('click', e => {
+    if (suppressClick) { suppressClick = false; return; }
+    if (e.target === root) { if (downOnBackdrop) game.closeOverlay(); return; }
+    const t = e.target;
+    const tabBtn = t.closest('.inv-tab');
+    if (tabBtn) { if (tabBtn.dataset.tab !== tab) { showTab(tabBtn.dataset.tab); play('ui:click'); } return; }
+    if (t.closest('.inv-close')) { game.closeOverlay(); return; }
+    const chip = t.closest('.inv-chip');
+    if (chip) { setCategory(chip.dataset.cat); play('ui:click'); return; }
+    const slot = t.closest('.inv-slot');
+    if (slot) { activateSlot(+slot.dataset.slot, e.shiftKey); return; }
+    const item = t.closest('.inv-item');
+    if (item) activateItem(item);
+  });
+
+  root.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const slot = e.target.closest('.inv-slot');
+    if (slot && inv().get(+slot.dataset.slot)) { setSlot(+slot.dataset.slot, null); play('ui:click'); }
+  });
+
+  // ------------------------------------------------------------ keyboard
+  function gridMove(b, key) {
+    const grid = b.parentElement, list = [...grid.children].filter(c => !c.hidden);
+    const i = list.indexOf(b);
+    if (i < 0) return false;
+    const top = list[0].offsetTop;
+    let cols = list.findIndex(c => c.offsetTop !== top);
+    if (cols < 0) cols = list.length;
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols, Home: -i, End: list.length - 1 - i }[key];
+    if (step == null) return false;
+    const next = list[i + step];
+    if (key === 'ArrowUp' && !next && grid === catalog) { search.focus(); return true; }
+    if (next) next.focus();
+    return true;
+  }
+
+  root.addEventListener('keydown', e => {
+    if (!open) return;
+    const inInput = e.target === search;
+    const b = e.target.closest && e.target.closest('.inv-slot, .inv-item');
+    if (e.key === 'Tab') { trapTab(e); return; }
+    if (inInput) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^Digit[1-9]$/.test(e.code)) {
+      const target = (hoverEl && hoverEl.isConnected ? hoverEl : null) || b;
+      const key = keyOf(target);
+      if (key && stateOf(key) === 'unlocked') {
+        e.preventDefault();
+        const to = +e.code.slice(5) - 1;
+        if (setSlot(to, key)) { pop(to); play('ui:click'); }
+      } else if (target) nope(target);
+      return;
+    }
+    if (e.key === '/') { e.preventDefault(); showTab('remembered'); return; }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && b && b.dataset.slot != null) {
+      e.preventDefault();
+      if (inv().get(+b.dataset.slot)) { setSlot(+b.dataset.slot, null); play('ui:click'); }
+      return;
+    }
+    const tabBtn = e.target.closest && e.target.closest('.inv-tab');
+    if (tabBtn && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      const next = tab === 'satchel' ? 'remembered' : 'satchel';
+      showTab(next, { focus: false }); tabs[next].focus(); play('ui:click');
+      return;
+    }
+    if (b && gridMove(b, e.key)) e.preventDefault();
+  });
+
+  function trapTab(e) {
+    const focusables = [...card.querySelectorAll('button, input')].filter(x => x.tabIndex >= 0 && !x.disabled && x.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0], last = focusables[focusables.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === card)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
+  // ------------------------------------------------------------ drag and drop (pointer events: mouse, pen, touch)
+  const ghost = el('div', 'inv-ghost', '<img alt="" draggable="false">');
+  ghost.hidden = true;
+  root.appendChild(ghost);
+
+  root.addEventListener('pointerdown', e => {
+    downOnBackdrop = e.target === root;
+    if (e.button !== 0 || drag) return;
+    const b = e.target.closest('.inv-slot, .inv-item');
+    const key = keyOf(b);
+    if (!key || stateOf(key) !== 'unlocked') return;
+    press = { b, key, from: b.dataset.slot != null ? +b.dataset.slot : -1, x: e.clientX, y: e.clientY, id: e.pointerId };
+  });
+
+  function dropTargetAt(x, y) {
+    const t = document.elementFromPoint(x, y);
+    if (!t || !root.contains(t)) return null;
+    return t.closest('.inv-slot, [data-drop="letgo"], .inv-grid--catalog');
+  }
+
+  function setOver(t) {
+    if (t === overEl) return;
+    if (overEl) overEl.classList.remove('is-over');
+    overEl = t;
+    if (t && !(t.classList.contains('inv-grid--catalog') && drag.from < 0)) t.classList.add('is-over');
+  }
+
+  window.addEventListener('pointermove', e => {
+    if (!press || e.pointerId !== press.id) return;
+    if (!drag) {
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) return;
+      drag = { key: press.key, from: press.from, src: press.b };
+      ghost.firstChild.src = iconURL(drag.key, ICON_PX);
+      ghost.hidden = false;
+      press.b.classList.add('is-lifting');
+      root.classList.add('is-dragging');
+      hideTip();
+    }
+    ghost.style.transform = 'translate(' + (e.clientX - 30) + 'px, ' + (e.clientY - 30) + 'px) rotate(-7deg)';
+    setOver(dropTargetAt(e.clientX, e.clientY));
+  });
+
+  function endDrag(e, commit) {
+    if (!press || (e && e.pointerId !== press.id)) return;
+    if (drag) {
+      const t = commit ? dropTargetAt(e.clientX, e.clientY) : null;
+      if (t && t.classList.contains('inv-slot')) {
+        const to = +t.dataset.slot;
+        if (to !== drag.from && setSlot(to, drag.key)) { pop(to); play('ui:click'); }
+      } else if (t && drag.from >= 0) {
+        setSlot(drag.from, null);                     // let it go (onto the target or back into the catalog)
+        play('ui:click');
+      }
+      setOver(null);
+      drag.src.classList.remove('is-lifting');
+      root.classList.remove('is-dragging');
+      ghost.hidden = true;
+      drag = null;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+    }
+    press = null;
+  }
+  window.addEventListener('pointerup', e => endDrag(e, true));
+  window.addEventListener('pointercancel', e => endDrag(e, false));
+
+  // ------------------------------------------------------------ news ("You remember ...") while open
+  function say(text) {
+    if (!open) return;
+    news.textContent = text;
+    news.classList.add('is-on');
+    clearTimeout(newsTimer);
+    newsTimer = setTimeout(() => news.classList.remove('is-on'), 3800);
+  }
+
+  const mine = e => e && e.id === (me() && me().id);
+  game.bus.on('inventory:changed', e => { if (mine(e)) refresh(); });
+  game.bus.on('inventory:selected', e => { if (mine(e)) refresh(); });
+  game.bus.on('item:unlocked', e => {
+    if (!mine(e)) return;
+    refresh();
+    if (e.source === 'craft') say('You remember ' + items.nameOf(e.key) + '.');
+  });
+  game.bus.on('memory:group', e => { if (mine(e)) say('You remember ' + e.name + '.'); });
+  // Anything that takes the game out of the inventory mode (death, a menu) closes the screen.
+  game.bus.on('mode', ({ mode }) => { if (open && mode !== 'inventory') screen.close(); });
+
+  // Draw every icon in idle time after boot so the first open is instant.
+  const idle = window.requestIdleCallback || (fn => setTimeout(() => fn({ timeRemaining: () => 8 }), 60));
+  let warm = 0;
+  (function prewarm(deadline) {
+    while (warm < items.ITEMS.length && deadline.timeRemaining() > 3) iconURL(items.ITEMS[warm++].key, ICON_PX);
+    if (warm < items.ITEMS.length) idle(prewarm);
+  })({ timeRemaining: () => 0 });
+
+  const screen = {
+    get isOpen() { return open; },
+    open(which) {
+      const wasOpen = open;
+      open = true;
+      if (dirty || !built) render();
+      root.hidden = false;
+      showTab(which || tab, { focus: false });
+      if (!wasOpen) play('ui:open');
+      if (tab === 'remembered') search.focus({ preventScroll: true });
+      else card.focus({ preventScroll: true });
+    },
+    close() {
+      if (!open) return;
+      open = false;
+      if (press) endDrag(null, false);
+      hideTip();
+      news.classList.remove('is-on');
+      root.hidden = true;
+      if (root.contains(document.activeElement)) document.activeElement.blur();
+      play('ui:close');
+    },
+    toggle() {
+      if (open) game.closeOverlay(); else game.openInventory(tab);
+    },
+    // For tests and debugging.
+    root,
+  };
+  return screen;
+}

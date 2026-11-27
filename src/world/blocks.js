@@ -3,10 +3,11 @@
 //
 // Fields
 //   id, key, name
-//   render      'none' | 'cube' | 'glass' | 'water' | 'cross' | 'torch' | 'lantern'
+//   render      'none' | 'cube' | 'glass' | 'water' | 'cross' | 'torch' | 'lantern' | 'sign'
 //               cube = full opaque cube; glass = transparent cube (transparent pass);
 //               water = top surface only, transparent; cross = small decoration (flowers, tall grass);
-//               torch / lantern = small emissive models built by the mesher.
+//               torch / lantern = small emissive models built by the mesher; sign = a post with a
+//               plank board (players write on it; the text is drawn by the notes overlay).
 //   opaque      hides the neighbour's touching face (meshing) - true only for 'cube'
 //   solid       collides with bodies
 //   lightBlock  stops light completely
@@ -17,7 +18,7 @@
 //   kinds       { top, side, bottom } surface pattern ids, see PATTERN below
 //   hardness    seconds to break with the right tool type at tier 0 (bare hand); Infinity = unbreakable
 //   tool        'pickaxe' | 'axe' | 'shovel' | null (null: every tool breaks it at hand speed)
-//   tier        minimum tool tier that HARVESTS it (0 hand, 1 wood, 2 stone, 3 iron, 4 moonstone)
+//   tier        minimum tool tier that HARVESTS it (0 hand, 1 wood or gold, 2 stone, 3 iron, 4 diamond)
 //   drops       item keys remembered when harvested (default [key])
 //   replaceable placing a block into this cell overwrites it (air, water, tall grass)
 //   sound       material sound family for audio: soft sand wood stone clay leaf glass wool metal snow
@@ -110,10 +111,10 @@ def(18, 'snow', 'Snow', { ...soil, hardness: 0.3, colors: '#f3f1ea', kinds: P.SN
 def(19, 'coal_ore', 'Coal Ore', { ...rock, hardness: 2.5, colors: '#aaaba4', accent: '#353434', kinds: P.ORE, category: 'ore', drops: ['coal_ore', 'coal'] });
 def(20, 'iron_ore', 'Iron Ore', { ...rock, tier: 2, hardness: 3.0, colors: '#aaaba4', accent: '#d8a27e', kinds: P.ORE, category: 'ore', drops: ['iron_ore', 'raw_iron'] });
 def(21, 'gold_ore', 'Gold Ore', { ...rock, tier: 3, hardness: 3.0, colors: '#aaaba4', accent: '#f2c94c', kinds: P.ORE, category: 'ore', drops: ['gold_ore', 'raw_gold'] });
-def(22, 'moonstone_ore', 'Moonstone Ore', { ...rock, tier: 3, hardness: 3.5, colors: '#a3a8ad', accent: '#9fd8f0', kinds: P.ORE, emit: 4, category: 'ore', drops: ['moonstone_ore', 'moonstone'] });
+def(22, 'diamond_ore', 'Diamond Ore', { ...rock, tier: 3, hardness: 3.5, colors: '#aaaba4', accent: '#7fe3e6', kinds: P.ORE, category: 'ore', drops: ['diamond_ore', 'diamond'] });
 def(23, 'iron_block', 'Block of Iron', { ...rock, tier: 2, hardness: 3.0, colors: '#d9d6cf', accent: '#b9b4aa', kinds: P.METAL, sound: 'metal', category: 'ore' });
 def(24, 'gold_block', 'Block of Gold', { ...rock, tier: 3, hardness: 3.0, colors: '#f2cd5c', accent: '#d9a93a', kinds: P.METAL, sound: 'metal', category: 'ore' });
-def(25, 'moonstone_block', 'Block of Moonstone', { ...rock, tier: 3, hardness: 3.5, colors: '#b9e3f2', accent: '#8cc9e3', kinds: P.METAL, emit: 6, sound: 'glass', category: 'ore' });
+def(25, 'diamond_block', 'Block of Diamond', { ...rock, tier: 3, hardness: 3.5, colors: '#a8ecec', accent: '#6cc9cc', kinds: P.METAL, sound: 'metal', category: 'ore' });
 def(26, 'coal_block', 'Block of Coal', { ...rock, hardness: 2.5, colors: '#3e3b39', accent: '#2b2927', kinds: P.COAL_BLOCK, category: 'ore' });
 def(27, 'stone_bricks', 'Stone Bricks', { ...rock, hardness: 2.0, colors: '#a4a59f', accent: '#8c8d87', kinds: P.STONE_BRICKS });
 def(28, 'bricks', 'Bricks', { ...rock, hardness: 2.0, colors: '#b5654b', accent: '#e8d8c4', kinds: P.BRICKS, sound: 'clay' });
@@ -142,19 +143,21 @@ def(50, 'wool_pink', 'Pink Wool', { hardness: 0.6, colors: '#f0a3b8', accent: '#
 def(51, 'wool_charcoal', 'Charcoal Wool', { hardness: 0.6, colors: '#4d4a4a', accent: '#363434', kinds: P.WOOL, sound: 'wool', category: 'wool' });
 def(52, 'path', 'Worn Path', { ...soil, hardness: 0.5, colors: { top: '#c9ad7f', side: '#a07a58' }, kinds: { top: P.PATH, side: P.DIRT } });
 def(53, 'deep_stone', 'Deep Stone', { colors: '#6f6f6b', kinds: P.STONE, hardness: Infinity, breakable: false, drops: [], category: 'nature' });
+def(54, 'sign', 'Sign', { render: 'sign', solid: false, hardness: 1.0, tool: 'axe', colors: '#cc9d66', accent: '#8c6a4c', kinds: P.PLANKS, sound: 'wood', category: 'furniture' });
 
 export const AIR = 0;
 export const WATER = BLOCK.water.id;
-export const TOOL_SPEED = [1, 2, 4, 6, 9];   // by tier: hand, wood, stone, iron, moonstone
+export const TOOL_SPEED = [1, 2, 4, 6, 9];   // by tier: hand, wood, stone, iron, diamond (gold tools: tier 1, speed 12)
 
 // How long breaking takes and whether it is harvested (remembered).
-// tool: { type: 'pickaxe'|'axe'|'shovel'|'sword', tier: 1..4 } or null for an empty hand / non-tool item.
+// tool: { type: 'pickaxe'|'axe'|'shovel'|'sword', tier: 1..4, speed? } or null for an empty hand / non-tool item.
+// speed overrides TOOL_SPEED[tier] (gold tools harvest like wood but mine fastest).
 export function breakInfo(block, tool) {
   if (!block || !block.breakable) return { time: Infinity, harvest: false };
   const rightType = !!(tool && block.tool && tool.type === block.tool);
   const tier = rightType ? tool.tier : 0;
   const harvest = block.tier === 0 || (rightType && tier >= block.tier);
-  let time = block.hardness / (rightType ? TOOL_SPEED[tier] : 1);
+  let time = block.hardness / (rightType ? (tool.speed || TOOL_SPEED[tier]) : 1);
   if (!harvest) time *= 3;
   return { time: Math.max(0.05, time), harvest };
 }

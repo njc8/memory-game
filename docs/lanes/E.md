@@ -21,14 +21,14 @@ Designs are our own: chunky, gentle, drawn in the game's watercolour-and-ink sty
 |---|---|---|
 | sheep | 8 | wanders, grazes, flees when hurt. The first hit from a player "shears" it: `collect(attacker, ['wool_white'])` (or its colour's wool for a coloured sheep: about 1 in 6 sheep is red, yellow, blue, pink or charcoal and gives that wool *and* white), the fleece shrinks for 90 s. A shorn sheep takes damage normally. |
 | pig | 10 | wanders, roots, flees when hurt |
-| cow | 10 | wanders slowly, flees when hurt |
+| cow | 10 | wanders slowly, flees when hurt. When a player defeats a cow it leaves leather: `collect(attacker, ['leather'])`. |
 | chicken | 4 | pecks, flutters (falls slowly), flees |
 | zombie | 14 | night only. Shambles at 2.6 m/s toward the nearest player within 20 blocks (line of sight not required), hits for 2 every 1.2 s within 1.2 blocks. Otherwise wanders. |
 | skeleton | 12 | night only. Keeps 6-12 blocks from its target, shoots an arrow every 2.2 s when it has line of sight (`raycastVoxels`), aim with some error. Arrows are projectile entities with gravity, 2 damage, vanish on hitting a block or after 5 s. |
 | player | 20 | model only for now (remote players in multiplayer): a simple painted figure with a knitted scarf and a floating name tag; not spawned in single player. |
 
 Movement: steer toward a goal, jump when blocked by a 1-block step (`body.stepUp` handles most), avoid walking into water deeper than 1 and off drops higher than 3 (probe ahead with `hitsWorld`). No pathfinding beyond that.
-Deaths: animals and monsters vanish in a puff of paper scraps (`game.renderer.effects.burst` with a fitting block colour, or your own particles) and a soft sound. Nothing drops.
+Deaths: animals and monsters vanish in a puff of paper scraps (only cows give anything, leather) (`game.renderer.effects.burst` with a fitting block colour, or your own particles) and a soft sound. Nothing drops.
 
 ## Night monsters are nightmares
 

@@ -48,7 +48,7 @@ async function boot() {
   if (CONFIG.debug) window.__game = game;
 
   // Player settings (menus lane writes them, everyone reads them). Persisted separately from the world.
-  const SETTINGS_KEY = 'lantern-hour-settings';
+  const SETTINGS_KEY = 'memory-game-settings';
   game.settings = { sensitivity: 1, volume: 0.8, sound: true };
   try { Object.assign(game.settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) { /* defaults */ }
   game.setSetting = (key, value) => {

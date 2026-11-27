@@ -1,6 +1,6 @@
 # Rules for every build lane
 
-You are one of eight agents building Lantern Hour in parallel, all in ONE shared git worktree:
+You are one of eight agents building Memory Game in parallel, all in ONE shared git worktree:
 `/Users/nolanconnolly/gallery-game/.claude/worktrees/game-v1` (branch `game-v1`).
 Read `docs/ARCHITECTURE.md` first, then your lane file in this folder, then `prototypes/memory-walk.html` if your lane touches looks, sound, the hand or the player (it is the approved art and feel reference; reuse its code freely).
 
@@ -22,7 +22,7 @@ Read `docs/ARCHITECTURE.md` first, then your lane file in this folder, then `pro
 
 - Your local server port is in your lane file. Smoke test: `node tests/smoke.mjs --lane <X> --port <port> --out <absolute dir>` (add `--eval <file>` to script the page). It manages the heavy slot itself. Never launch headless Chrome any other way, and never run two at once.
 - Put screenshots and scratch output under `/private/tmp/claude-501/gallery-<lane>/`.
-- Pure-logic tests go in `tests/<your-lane-prefix>*.test.js` and run with `node --test tests/`.
+- Pure-logic tests go in `tests/<your-lane-prefix>*.test.js` and run with `node --test 'tests/*.test.js'`.
 - Never change the Mac's system volume. Headless Chrome is launched muted.
 
 ## Quality bar
