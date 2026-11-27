@@ -27,8 +27,11 @@ export function viewDirection(pitch, yaw, out = { x: 0, y: 0, z: 0 }) {
 }
 
 // Entities come first, but never through a wall: a block that is closer wins.
-export function chooseTarget(entityHit, blockHit) {
-  if (entityHit && entityHit.entity && (!blockHit || entityHit.dist <= blockHit.dist + 1e-6)) return 'entity';
+// `block` is the hit block's definition: grass and flowers (no collision, drawn as crossed planes) never hide
+// a creature behind them, so you can hit or name the sheep grazing in the long grass.
+const seeThrough = b => !!(b && !b.solid && b.render === 'cross');
+export function chooseTarget(entityHit, blockHit, block = null) {
+  if (entityHit && entityHit.entity && (!blockHit || entityHit.dist <= blockHit.dist + 1e-6 || seeThrough(block))) return 'entity';
   return blockHit ? 'block' : null;
 }
 
@@ -92,7 +95,7 @@ export function createInteraction(game) {
     const ents = game.entities;
     const eHit = ents && ents.raycast ? ents.raycast(origin, dir, cfg.combat.reach) : null;
     const bHit = raycastVoxels(game.world, origin, dir, cfg.player.reach);
-    const kind = chooseTarget(eHit, bHit);
+    const kind = chooseTarget(eHit, bHit, bHit ? BLOCKS[bHit.id] : null);
     const prev = interaction.target;
     let t = null;
     if (kind === 'entity') {

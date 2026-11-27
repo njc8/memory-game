@@ -48,10 +48,14 @@ test('viewDirection matches the YXZ camera: yaw 0 looks along -z, pitch up looks
   assert.ok(Math.abs(l.x + 1) < 1e-9);
 });
 
-test('chooseTarget: entities first, never through a closer block', () => {
+test('chooseTarget: entities first, never through a closer block, always through grass and flowers', () => {
   const e = { entity: { id: 'e1' }, dist: 2 };
   assert.equal(chooseTarget(e, { dist: 3 }), 'entity');
   assert.equal(chooseTarget(e, { dist: 1 }), 'block');
+  assert.equal(chooseTarget(e, { dist: 1 }, BLOCK.cobblestone), 'block', 'a stone in front hides the sheep');
+  assert.equal(chooseTarget(e, { dist: 1 }, BLOCK.tall_grass), 'entity', 'a tuft of grass in front does not');
+  assert.equal(chooseTarget(e, { dist: 1 }, BLOCK.flower_red), 'entity');
+  assert.equal(chooseTarget(null, { dist: 1 }, BLOCK.tall_grass), 'block', 'grass alone is still a target');
   assert.equal(chooseTarget(e, null), 'entity');
   assert.equal(chooseTarget(null, { dist: 3 }), 'block');
   assert.equal(chooseTarget(null, null), null);
