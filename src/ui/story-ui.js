@@ -1,6 +1,6 @@
 // The story's two pages: the grey typed work list and the kid's crayon notebook. Lane J.
 //
-// createStoryUi(game) -> { update(dt) }. It listens to story:tick, story:phase and story:inbox and reads
+// createStoryUi(game) -> { update(dt), el, ending }. It listens to story:tick, story:phase and story:inbox and reads
 // game.story.state ({phase, items: {id: {done, at}}, ticks, inbox, colour}); the state is the truth, the
 // events only wake it up (and stand in for the state if the engine has none).
 //
@@ -327,7 +327,8 @@ export function createStoryUi(game) {
     }
   }
 
-  return { update, get el() { return root; } };
+  // ending: the "Done for today." card is on its way or up (the HUD keeps its goal line quiet meanwhile).
+  return { update, get el() { return root; }, get ending() { return end.pending || end.age >= 0; } };
 }
 
 // A page torn from a notebook: a ragged top edge, cut once with clip-path at its laid-out size.

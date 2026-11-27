@@ -71,7 +71,7 @@ export function createHud(game) {
   let selected = -1, heldNow, nameLife = 0;
   let health = -1, washLevel = 0, washTarget = 0, washRising = 0, washShown = -1;
   let ctxText = null, dialTimer = 0, dialDay = -1, dialT = -1;
-  let goalNow = null;
+  let goalNow = null, goalHush = null;
   const toasts = [], waiting = [];
   const burst = { keys: [], left: 0 };
   const lastHint = { text: '', at: -99 };
@@ -134,9 +134,17 @@ export function createHud(game) {
   }
 
   // ---------------------------------------------------------------- goal line
+  // The first-minute goals stay quiet where they would talk over something else: in multiplayer (everything
+  // is remembered already), at the story's desk (the work list says what to do) and under its ending card.
+  function hushed() {
+    if (creative) return true;
+    const st = game.story && game.story.state;
+    return !!((st && st.phase === 'prologue') || (game.storyUi && game.storyUi.ending));
+  }
   function refreshGoal() {
     const p = me();
-    const text = p ? goalText(p.unlocked) : '';
+    goalHush = hushed();
+    const text = p && !goalHush ? goalText(p.unlocked) : '';
     if (text === goalNow) return;
     goalNow = text;
     goalTextEl.textContent = text;
@@ -281,6 +289,7 @@ export function createHud(game) {
   return {
     update(dt) {
       if (!visible) return;
+      if (hushed() !== goalHush) refreshGoal();
       const p = me();
       if (p && p.health !== health) { health = p.health; paintHearts(health); }
       washTarget = p && !p.dead && p.health > 0 && p.health < LOW_HP ? LOW_WASH : 0;
