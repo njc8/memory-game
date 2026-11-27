@@ -2,6 +2,8 @@
 // painted in watercolour where you are and where you have been, a pencil sketch farther out, blank paper at
 // the edges. This file owns the scene, cameras, lights and shadows, the time-of-day palette, and the frame:
 // world into a multisampled target, the hand on top, then the paper post pass to the screen.
+// Story mode adds the colour level (setColorLevel, colour.js): at 0 even your surroundings are a pencil
+// sketch and the sky a grey wash, while memory-map stamps still paint; at 1 the normal look.
 import * as THREE from 'three';
 import { BLOCKS } from '../world/blocks.js';
 import { palette, syncOutlineMaterials } from './shared.js';
@@ -13,6 +15,7 @@ import { createPaletteState, samplePalette, DARK_PAPER, CHALK } from './palette.
 import { createMemoryMap } from './memoryMap.js';
 import { createEffects } from './effects.js';
 import { createGlow } from './glow.js';
+import { createColourLevel, paintAround } from './colour.js';
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const WARM = new THREE.Color('#ffb45e');
@@ -86,8 +89,19 @@ export function createRenderer(game, canvas) {
   }
 
   // ---------------------------------------------------------------- chunks, effects, glow
+  // ---------------------------------------------------------------- colour level
+  const colour = createColourLevel(1);
+  const around = paintAround(1);
+  // How painted a spot looks right now (0 sketch, 1 watercolour): the paint around the camera at the current
+  // colour level, or the memory map. The shader's rule without its noise, for effects and creatures.
+  function paintAt(x, y, z) {
+    const d = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+    const near = around.strength * (1 - smooth(R.paint[0] * around.radius, R.paint[1] * around.radius, d));
+    return Math.max(near, memory.at(x, z));
+  }
+
   const chunks = createChunks(game, scene, mats);
-  const effects = createEffects(game, scene, mats, chunks, light);
+  const effects = createEffects(game, scene, mats, chunks, light, paintAt);
   const glow = createGlow(scene, chunks, light);
 
   // ---------------------------------------------------------------- time-of-day palette
@@ -107,6 +121,9 @@ export function createRenderer(game, canvas) {
     syncOutlineMaterials();
     memU.uShadowTint.value.copy(P.tint);
     memU.uNight.value = P.night;
+    // below full colour the sky's watercolour greys out with the world: flat office light
+    const grey = (1 - colour.value) * 0.85;
+    if (grey > 0) { greyOut(P.wash, grey); greyOut(P.sunWash, grey); }
     sky.uniforms.uWash.value.copy(P.wash);
     sky.uniforms.uSunWash.value.copy(P.sunWash);
     sky.uniforms.uDisk.value.copy(P.disk);
@@ -135,6 +152,8 @@ export function createRenderer(game, canvas) {
     }
   }
 
+  function greyOut(v, k) { const l = 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z; v.x += (l - v.x) * k; v.y += (l - v.y) * k; v.z += (l - v.z) * k; }
+
   // ---------------------------------------------------------------- shadows follow the player
   // The shadow camera moves in whole shadow-map texels (in the light's own frame) so edges never shimmer.
   const UP = new THREE.Vector3(0, 1, 0), lx = new THREE.Vector3(), ly = new THREE.Vector3(), centre = new THREE.Vector3();
@@ -160,10 +179,13 @@ export function createRenderer(game, canvas) {
     const [x, , z] = key.split(',').map(Number);
     memory.stamp(x + 0.5, z + 0.5, 4.5, 0.7, true);
   }
-  // the first thing the spawn looks at (the cabin from the first night) starts out remembered
+  // the first thing the spawn looks at (the cabin from the first night) starts out remembered, when the spawn
+  // stands under open sky. A spawn under a roof (the story's desk inside the cabin) starts as a sketch: the
+  // flat map would paint straight through the walls, and the story paints its own way out.
   {
     const s = world.spawn, yaw = s.yaw || 0;
-    memory.stamp(s.x - Math.sin(yaw) * 8, s.z - Math.cos(yaw) * 8, 9.5, 0.9, true);
+    const roofed = world.topY(Math.floor(s.x), Math.floor(s.z)) > Math.floor(s.y) + 1;
+    if (!roofed) memory.stamp(s.x - Math.sin(yaw) * 8, s.z - Math.cos(yaw) * 8, 9.5, 0.9, true);
   }
   applyPalette();
   chunks.warm(camera.position.x, camera.position.z, 2);
@@ -198,9 +220,11 @@ export function createRenderer(game, canvas) {
     const t0 = performance.now();
     clock += dt;
     memU.uTime.value = clock;
+    paintAround(colour.update(dt), around);
+    memU.uColour.value.set(around.strength, around.radius);
     applyPalette();
     const outdoors = !me || game.light.getSky(Math.floor(me.body.pos.x), Math.floor(me.body.pos.y + 1.6), Math.floor(me.body.pos.z)) >= 10;
-    if (memory.update(dt, me && !me.dead ? me.body.pos : null, outdoors)) memTex.needsUpdate = true;
+    if (memory.update(dt, me && !me.dead ? me.body.pos : null, outdoors, around.strength, around.radius)) memTex.needsUpdate = true;
     chunks.update(camera, game.mode === 'play' ? 6 : 10);
     effects.update(dt);
     sky.mesh.position.copy(camera.position);
@@ -248,6 +272,15 @@ export function createRenderer(game, canvas) {
 
   function onBlockChanged(x, y, z, lightChunkKeys) { chunks.markDirty(x, y, z, lightChunkKeys); }
 
+  // Story mode: how much of the world you see in colour, 0..1 (default 1). Eases over 2 s; jumps when
+  // opts.instant is set or when nothing has been drawn yet (boot, loading a save), so the title never
+  // shows colour draining away.
+  function setColorLevel(v, opts) {
+    const ok = colour.set(v, !!(opts && opts.instant) || !rendered);
+    if (ok && colour.value === colour.target) { paintAround(colour.value, around); memU.uColour.value.set(around.strength, around.radius); }
+    return ok;
+  }
+
   function project(v) {
     tmpP.copy(v).project(camera);
     return { x: (tmpP.x * 0.5 + 0.5) * canvas.clientWidth, y: (-tmpP.y * 0.5 + 0.5) * canvas.clientHeight, visible: tmpP.z > -1 && tmpP.z < 1 };
@@ -260,7 +293,8 @@ export function createRenderer(game, canvas) {
 
   return {
     scene, camera, handScene, handCamera, gl, stats, chunks,
-    resize, update, render, onBlockChanged, project, lightAt, setPixelRatio,
+    resize, update, render, onBlockChanged, project, lightAt, setPixelRatio, setColorLevel, paintAt,
+    get colorLevel() { return colour.value; },
     effects: { burst: effects.burst, setBreaking: effects.setBreaking, popBlock: effects.popBlock, setHighlight: effects.setHighlight },
     memory: { stamp: memory.stamp, toBytes: memory.toBytes, fromBytes: b => { memory.fromBytes(b); memTex.needsUpdate = true; }, at: memory.at },
     sunDirection: sunDir,

@@ -14,6 +14,7 @@ import { displayOut, makeOutlineMaterial, palette, GLSL_NOISE } from '../render/
 import { MODELS } from './models.js';
 import { TYPES, WOOL_HEX } from './types.js';
 import { createParticles } from './particles.js';
+import { paintAround } from '../render/colour.js';
 
 // ------------------------------------------------------------------ textures
 function atlasTexture() {
@@ -212,6 +213,7 @@ uniform vec3 uPaperLin;
 uniform vec3 uCharcoalCol;
 uniform vec3 uChalk;
 uniform float uCharcoal;
+uniform float uGrey;
 varying vec4 vTint;
 varying vec4 vMisc;
 varying vec3 vObj;
@@ -231,6 +233,8 @@ const FRAG_MAIN = `
   diffuseColor.rgb *= texture2D(uAtlas, tuv).rgb;
   diffuseColor.rgb *= 0.9 + 0.16 * mNoise(vObj * 3.7);
   diffuseColor.rgb *= vShade;
+  // below full colour (story mode) an unpainted creature is a pencil-grey sketch like the land around it
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), uGrey * (1.0 - vMisc.w));
   diffuseColor.rgb = mix(uPaperLin, diffuseColor.rgb, 0.3 + 0.7 * vMisc.w);
   diffuseColor.rgb *= vTint.rgb;
   diffuseColor.rgb = mix(diffuseColor.rgb, uHurt, vTint.a * 0.75);
@@ -273,6 +277,7 @@ export function createView(game) {
     uPaperLin: { value: new THREE.Color('#f5ebdb') },
     uCharcoalCol: { value: new THREE.Color('#231e1c') },
     uChalk: { value: new THREE.Color('#d9d1bf') },
+    uGrey: { value: 0 },
   };
 
   function uniformsFor(model, outline) {
@@ -415,6 +420,7 @@ export function createView(game) {
   }
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eu = new THREE.Euler(0, 0, 0, 'YXZ');
+  const around = paintAround(1);
   const v3 = new THREE.Vector3(), sc = new THREE.Vector3(), dye = new THREE.Color(), sunTmp = { x: 0, y: 1, z: 0 };
   const dyeCache = new Map();
   const dyeOf = hex => { let c = dyeCache.get(hex); if (!c) { c = new THREE.Color(hex); dyeCache.set(hex, c); } return c; };
@@ -492,6 +498,11 @@ export function createView(game) {
       shared.uPaperLin.value.setRGB(palette.paper.x, palette.paper.y, palette.paper.z, THREE.SRGBColorSpace);
       shadowMat.opacity = 0.2 + 0.1 * palette.night;
       const cam = camera.position;
+      // paint: near the camera at the colour level (story mode), or wherever the memory map is painted
+      const R = game.renderer, level = R && typeof R.colorLevel === 'number' ? R.colorLevel : 1;
+      const memAt = R && R.memory && R.memory.at;
+      paintAround(level, around);
+      shared.uGrey.value = 1 - level;
       for (const type in batches) batches[type].n = 0;
       let ns = 0;
       // name tags follow the paper and ink colours; look them up about once a second, only when needed
@@ -527,8 +538,9 @@ export function createView(game) {
         const flash = Math.max(0, 1 - (now - (e.hurtTime ?? -9)) / 0.3);
         A.iTint.array[o] = L.light[0]; A.iTint.array[o + 1] = L.light[1]; A.iTint.array[o + 2] = L.light[2]; A.iTint.array[o + 3] = flash;
         A.iAnim.array[o] = L.phase; A.iAnim.array[o + 1] = L.amp; A.iAnim.array[o + 2] = L.headYaw; A.iAnim.array[o + 3] = L.headPitch;
-        const dist = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z);
-        const paint = 1 - Math.min(1, Math.max(0, (dist - 34) / 30));
+        const dist = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z), rk = around.radius;
+        let paint = around.strength * (1 - Math.min(1, Math.max(0, (dist - 34 * rk) / (30 * rk))));
+        if (memAt && paint < 1) paint = Math.max(paint, memAt(p.x, p.z));
         A.iMisc.array[o] = diss; A.iMisc.array[o + 1] = L.fleece; A.iMisc.array[o + 2] = L.jit; A.iMisc.array[o + 3] = paint;
         dye.copy(dyeOf(e.type === 'sheep' ? WOOL_HEX[e.wool] || '#ffffff' : e.type === 'player' ? e.scarf || '#c4574a' : '#ffffff'));
         A.iDye.array[o] = dye.r; A.iDye.array[o + 1] = dye.g; A.iDye.array[o + 2] = dye.b; A.iDye.array[o + 3] = L.seed;
