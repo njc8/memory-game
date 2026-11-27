@@ -329,7 +329,7 @@ async function boot() {
       await Promise.race([game.net.ready, timeout(JOIN_TIMEOUT, 'joining')]);
     } catch (e) {
       console.warn('[boot] could not join the hosted world', e);
-      cannotJoin();
+      cannotJoin(game.net.message);
       return;
     }
   }
@@ -343,9 +343,10 @@ async function boot() {
   });
 }
 
-// The loading screen turns into a short note with a way back to the title card.
-function cannotJoin() {
-  say('That memory could not be found. Check the room code and try again.');
+// The loading screen turns into a short note (the net's own words for what went wrong, when it has them)
+// with a way back to the title card.
+function cannotJoin(message) {
+  say(message || 'That memory could not be found. Check the room code and try again.');
   if (!loadingText) return;
   loadingText.style.animation = 'none';
   loadingText.style.textAlign = 'center';

@@ -219,9 +219,10 @@ if (host) {
 // a room nobody hosts: the client says so on the loading screen and offers the way back
 if (room) {
   const lostF = frame('mode=join&room=NOBODY&name=Kim&relay=loopback', 340); frames.push(lostF);
-  const said = await until(() => /could not be found/i.test(loadingText(lostF) || ''), 40000, 250);
+  const said = await until(() => !!(lostF.contentDocument && lostF.contentDocument.querySelector('#loading a')), 40000, 250);
   const back = lostF.contentDocument && lostF.contentDocument.querySelector('#loading a');
-  check('join: an unknown room says so, with a way back to the title', !!said && !!back && !/mode=join/.test(back.href), { text: loadingText(lostF), back: back && back.href });
+  check('join: an unknown room says so, with a way back to the title', !!said && !!back && !/mode=join/.test(back.href) && !/remembering|finding/.test(loadingText(lostF) || ''),
+    { text: loadingText(lostF), back: back && back.href });
   await shot('modes-05-unknown-room');
 }
 
