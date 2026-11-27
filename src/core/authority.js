@@ -157,7 +157,7 @@ export function createAuthority(game) {
       p.body.pos.x = at.x; p.body.pos.y = at.y; p.body.pos.z = at.z;
       p.body.vel.x = p.body.vel.y = p.body.vel.z = 0;
       for (let i = 0; i < 40 && hitsWorld(world, at.x, p.body.pos.y, at.z, p.body.hw, p.body.h); i++) p.body.pos.y += 1;
-      p.yaw = s.yaw; p.pitch = 0;
+      p.yaw = s.yaw; p.pitch = Number.isFinite(s.pitch) ? s.pitch : 0;     // the story's desk spawn looks down a little
       p.health = p.maxHealth; p.dead = false; p.lastHurt = -99;
       p.protectedUntil = game.clock() + WAKE_PROTECTION;
       bus.emit('player:respawned', { id: playerId });

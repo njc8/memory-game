@@ -43,6 +43,10 @@ export function furnishPrologue(ctx) {
   Object.assign(c, { torch: { x: wx, y: y + 1, z: Z + 1 }, table: desk, chest: { x: wx, y, z: Z + 1 } });
 }
 
+// A gentle look down from the spawn: the desk top and the paper sit in the frame with the window above.
+// At pitch 0 the desk is at the bottom edge of the view, behind the hotbar.
+export const STORY_SPAWN_PITCH = -0.22;
+
 // The spawn: the middle of the east column, between the desk and the open door, facing the desk with
 // the window straight ahead, the lamp to the left and the paper to the right.
 export function placeStorySpawn(ctx) {
@@ -52,5 +56,5 @@ export function placeStorySpawn(ctx) {
   const px = x + 0.5, pz = z + 0.5, ax = c.x - 0.5, az = c.z + 0.5;
   // forward = (-sin yaw, 0, -cos yaw) points at the middle of the desk
   const yaw = Math.atan2(-(ax - px), -(az - pz));
-  return { x: px, y, z: pz, yaw };
+  return { x: px, y, z: pz, yaw, pitch: STORY_SPAWN_PITCH };
 }

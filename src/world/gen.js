@@ -70,7 +70,7 @@ function createContext(world, seed) {
 // generate(world, seed, { mode }) builds the world for a launch mode:
 //   'story' (default): the island with the prologue in the cabin.
 //     -> { spawn, notes: [], desk, cabin: {x0, z0, x1, z1}, flower, papers, yard, info }
-//     spawn   {x, y, z, yaw} at the desk, facing it (also world.spawn)
+//     spawn   {x, y, z, yaw, pitch} at the desk, facing it, looking a little down (also world.spawn)
 //     desk    {x, y, z} the table the paper stands on
 //     papers  [{x, y, z}] the paper stack blocks on the desk
 //     cabin   the footprint, walls included, inclusive block coordinates

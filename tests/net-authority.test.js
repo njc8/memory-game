@@ -156,3 +156,18 @@ test('knockback pushes along the hit and lifts', () => {
   knockback(p, null);
   assert.deepEqual(p.body.vel, { x: 5, y: 4, z: 0 });
 });
+
+test('waking up takes the spawn\'s look: the story desk looks a little down, a spawn without a pitch looks level', () => {
+  const g = makeGame({ mode: 'story' });
+  const me = g.localPlayer;
+  g.world.spawn = { ...g.world.spawn, yaw: 1.2, pitch: -0.3 };
+  me.pitch = 0.9;
+  g.authority.respawn(me.id);
+  assert.equal(me.yaw, 1.2);
+  assert.equal(me.pitch, -0.3);
+  const { pitch, ...level } = g.world.spawn;
+  g.world.spawn = level;
+  me.pitch = 0.9;
+  g.authority.respawn(me.id);
+  assert.equal(me.pitch, 0);
+});

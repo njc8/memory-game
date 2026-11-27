@@ -114,6 +114,12 @@ test('you wake inside the cabin at the desk, facing it, with the window and the 
     assert.ok(facing(desk.x + 0.5, desk.z + 0.5) > Math.cos(35 * Math.PI / 180), 'the paper desk is ahead');
     assert.ok(Math.hypot(desk.x + 0.5 - s.x, desk.z + 0.5 - s.z) <= 3, 'at the desk');
     const eye = { x: s.x, y: s.y + EYE, z: s.z };
+    // looking a little down: the desk top and the window both inside the vertical field of view
+    assert.ok(s.pitch < 0 && s.pitch > -0.5, 'a gentle look down, pitch ' + s.pitch);
+    const half = (CONFIG.render.fov / 2) * Math.PI / 180 * 0.85;
+    const elevation = (tx, ty, tz) => Math.atan2(ty - eye.y, Math.hypot(tx - eye.x, tz - eye.z));
+    assert.ok(Math.abs(elevation(desk.x + 0.5, desk.y + 1, desk.z + 0.5) - s.pitch) < half, 'the desk top is in view');
+    assert.ok(Math.abs(elevation(cabin.x0 + 0.5, desk.y + 1.5, desk.z + 1.5) - s.pitch) < half, 'the window is in view');
     for (const p of papers) {
       const c = { x: p.x + 0.5, y: p.y + 0.5, z: p.z + 0.5 };
       assert.ok(Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z) < CONFIG.player.reach, 'paper within reach');
