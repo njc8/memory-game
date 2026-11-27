@@ -37,7 +37,7 @@ void main(){
   }
   float e = sqrt(d2) - sqrt(d1);
   float few = fwidth(e);
-  float w = mix(0.025, 0.065, uProgress);
+  float w = mix(0.016, 0.04, uProgress);
   float net = 1.0 - smoothstep(w, w + few * 1.5 + 0.01, e);
   // jagged spokes from the first blow
   vec2 r = vUv - o; float rad = length(r);
@@ -46,7 +46,7 @@ void main(){
   float fsd = fwidth(sd);
   float spoke = 1.0 - smoothstep(0.008 + uProgress * 0.012, 0.02 + uProgress * 0.012 + fsd * 1.5, sd);
   float reach = 0.08 + uProgress * 0.95;
-  float m = max(spoke * (1.0 - smoothstep(reach - 0.12, reach, rad)), net * (1.0 - smoothstep(reach - 0.25, reach - 0.05, rad)));
+  float m = max(spoke * (1.0 - smoothstep(reach - 0.12, reach, rad)), net * (1.0 - smoothstep(reach - 0.4, reach - 0.15, rad)) * 0.85);
   gl_FragColor = vec4(uInk, clamp(m, 0.0, 1.0) * 0.92);
 }`;
 
