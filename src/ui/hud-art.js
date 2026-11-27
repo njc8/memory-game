@@ -54,7 +54,7 @@ export function paintWash(canvas, w, h, color = '#c4574a') {
   const grad = g.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.32, cw / 2, ch / 2, Math.hypot(cw, ch) * 0.55);
   grad.addColorStop(0, rgba(0));
   grad.addColorStop(0.55, rgba(0.18));
-  grad.addColorStop(1, rgba(0.72));
+  grad.addColorStop(1, rgba(0.64));
   g.fillStyle = grad;
   g.fillRect(0, 0, cw, ch);
   // Watercolour blooms along the edges: soft blots, a few darker pooled rims.
@@ -64,9 +64,9 @@ export function paintWash(canvas, w, h, color = '#c4574a') {
   for (let i = 0; i < 70; i++) {
     let d = rnd() * per, x, y;
     if (d < cw) { x = d; y = 0; } else if ((d -= cw) < ch) { x = cw; y = d; } else if ((d -= ch) < cw) { x = cw - d; y = ch; } else { x = 0; y = ch - (d - cw); }
-    const rad = (0.05 + rnd() * 0.12) * Math.min(cw, ch);
+    const rad = (0.04 + rnd() * 0.1) * Math.min(cw, ch);
     const blot = g.createRadialGradient(x, y, rad * 0.2, x, y, rad);
-    const a = 0.1 + rnd() * 0.22;
+    const a = 0.08 + rnd() * 0.2;
     blot.addColorStop(0, rgba(a));
     blot.addColorStop(0.75, rgba(a * 0.75));
     blot.addColorStop(1, rgba(0));
