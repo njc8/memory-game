@@ -114,7 +114,7 @@ export function createAmbience(E, game, S) {
     const f = rand(360, 420);
     for (const [dt, len, a] of [[0, 0.38, 1], [0.62, 0.18, 0.75], [0.86, 0.32, 0.85]]) {
       const g = v.gain(0, v.out); envAHR(g.gain, t + dt, 0.03 * a, 0.06, len * 0.5, len * 0.5);
-      const o = v.osc('sine', f, t + dt, t + dt + len + 0.1, g); o.frequency.linearRampToValueAtTime(f * 0.94, t + dt + len);
+      const o = v.osc('sine', f, t + dt, t + dt + len + 0.1, g); o.frequency.setValueAtTime(f, t + dt); o.frequency.linearRampToValueAtTime(f * 0.94, t + dt + len);
     }
     burst(v, v.out, { t, type: 'lowpass', f: 600, q: 0.7, peak: 0.02, a: 0.05, d: 0.3 });
   }

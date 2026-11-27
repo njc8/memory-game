@@ -88,6 +88,7 @@ function call(v, t, { f0, dur, src = 'sawtooth', contour, formants, vib, trem, b
   }
   if (lp) {
     const f = v.filter('lowpass', lp[0][1], 0.7); tail.connect(f); tail = f;
+    f.frequency.setValueAtTime(lp[0][1], t);
     for (const [tt, hz] of lp) f.frequency.linearRampToValueAtTime(hz, t + tt);
   }
   tail.connect(v.out);
@@ -384,8 +385,8 @@ export const SOUNDS = {
     if (!v) return;
     const t = v.t, f0 = rand(180, 230), g = v.gain(0, v.out);
     env(g.gain, t, 0.13, 0.002, 0.32);
-    const lp = v.filter('lowpass', 3200, 1.2, g); lp.frequency.exponentialRampToValueAtTime(500, t + 0.3);
-    const s = v.osc('sawtooth', f0 * 1.12, t, t + 0.36, lp); s.frequency.exponentialRampToValueAtTime(f0, t + 0.03);
+    const lp = v.filter('lowpass', 3200, 1.2, g); lp.frequency.setValueAtTime(3200, t); lp.frequency.exponentialRampToValueAtTime(500, t + 0.3);
+    const s = v.osc('sawtooth', f0 * 1.12, t, t + 0.36, lp); s.frequency.setValueAtTime(f0 * 1.12, t); s.frequency.exponentialRampToValueAtTime(f0, t + 0.03);
     burst(v, v.out, { t, type: 'highpass', f: 3500, q: 0.7, peak: 0.25, a: 0.001, d: 0.012, buf: 'white' });
     burst(v, v.out, { t: t + 0.02, f: 2200 * r, f2: 700, q: 1.2, peak: 0.28, a: 0.02, d: 0.22 });
   },

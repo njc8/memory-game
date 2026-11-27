@@ -79,7 +79,7 @@ export function tone(v, dest, { type = 'sine', f, f2 = 0, glide = 0, t, peak, a 
   const g = v.gain(0, dest); env(g.gain, t, peak, a, d);
   const o = v.osc(type, f, t, t + a + d + 0.03, g);
   if (detune) o.detune.value = detune;
-  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + (glide || a + d));
+  if (f2) { o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f2, t + (glide || a + d)); }
   return o;
 }
 
@@ -87,7 +87,7 @@ export function tone(v, dest, { type = 'sine', f, f2 = 0, glide = 0, t, peak, a 
 export function burst(v, dest, { t, type = 'bandpass', f, f2 = 0, q = 1, peak, a = 0.003, d = 0.1, rate = 1, buf = 'pink' }) {
   const g = v.gain(0, dest); env(g.gain, t, peak, a, d);
   const fl = v.filter(type, f, q, g);
-  if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + a + d);
+  if (f2) { fl.frequency.setValueAtTime(f, t); fl.frequency.exponentialRampToValueAtTime(f2, t + a + d); }
   v.noise(t, t + a + d + 0.03, fl, { buf, rate });
   return fl;
 }
