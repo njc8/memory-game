@@ -27,7 +27,7 @@ test('every item has a name, a known category and a hint, with no em dash', () =
     assert.ok(cats.has(it.category), it.key + ' has a known category: ' + it.category);
     const hint = hintFor(it.key);
     assert.ok(hint.length > 10, it.key + ' has a hint');
-    assert.ok(!/—/.test(it.name + hint), it.key + ' uses no em dash');
+    assert.ok(!/\u2014/.test(it.name + hint), it.key + ' uses no em dash');
   }
 });
 
