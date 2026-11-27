@@ -210,6 +210,7 @@ uniform sampler2D uAtlas;
 uniform vec3 uHurt;
 uniform vec3 uPaperLin;
 uniform vec3 uCharcoalCol;
+uniform vec3 uChalk;
 uniform float uCharcoal;
 varying vec4 vTint;
 varying vec4 vMisc;
@@ -234,6 +235,8 @@ const FRAG_MAIN = `
   diffuseColor.rgb *= vTint.rgb;
   diffuseColor.rgb = mix(diffuseColor.rgb, uHurt, vTint.a * 0.75);
 #else
+  // in the dark (caves, night) the world is drawn in chalk; animals follow, nightmares keep their charcoal
+  diffuseColor.rgb = mix(diffuseColor.rgb, uChalk, smoothstep(0.42, 0.26, vTint.g) * (1.0 - uCharcoal));
   diffuseColor.rgb = mix(diffuseColor.rgb, uCharcoalCol, uCharcoal);
   diffuseColor.rgb = mix(diffuseColor.rgb, uHurt * 0.55, vTint.a * 0.6);
 #endif
@@ -269,6 +272,7 @@ export function createView(game) {
     uHurt: { value: new THREE.Color('#c4574a') },
     uPaperLin: { value: new THREE.Color('#f5ebdb') },
     uCharcoalCol: { value: new THREE.Color('#231e1c') },
+    uChalk: { value: new THREE.Color('#d9d1bf') },
   };
 
   function uniformsFor(model, outline) {
