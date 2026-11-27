@@ -35,6 +35,9 @@ export const STORY = {
   lureEvery: 6,             // seconds between bleats
   lureNear: 10,             // an existing sheep this close to the flower will do
   flowerStamp: { r: 3, v: 1 },
+  // The desk is painted faintly for good: in the colour-0 sketch the white paper stack is otherwise lost
+  // against the white walls. Painted cells drop their pencil lines, so the stack reads as clean, tidy work.
+  deskStamp: { r: 1.6, v: 0.55 },
 };
 
 // Modes where the world is running (main.js `live()` plus the name editor); anything else waits.
@@ -232,8 +235,10 @@ export function createStory(game, places = game.places) {
   const bootT = game.time ? game.time.t : 0;
   if (game.time) { game.time.speed = 0; game.time.t = STORY.prologueT; }
   applyColour();
-  if (P.flower && game.renderer && game.renderer.memory && game.renderer.memory.stamp) {
-    game.renderer.memory.stamp(P.flower.x + 0.5, P.flower.z + 0.5, STORY.flowerStamp.r, STORY.flowerStamp.v, true);
+  const mem = game.renderer && game.renderer.memory;
+  if (mem && mem.stamp) {
+    if (P.flower) mem.stamp(P.flower.x + 0.5, P.flower.z + 0.5, STORY.flowerStamp.r, STORY.flowerStamp.v, true);
+    if (P.desk) mem.stamp(P.desk.x + 0.5, P.desk.z + 0.5, STORY.deskStamp.r, STORY.deskStamp.v, true);
   }
 
   const story = {

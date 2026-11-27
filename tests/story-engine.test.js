@@ -63,7 +63,7 @@ const breakAt = (s, x, y, z, by = 'local') => {
 };
 const named = (s, name) => s.events.filter(([n]) => n === name).map(([, e]) => e);
 
-test('a fresh story: the prologue, frozen at noon, no colour, the flower by the door painted for good', () => {
+test('a fresh story: the prologue, frozen at noon, no colour, the flower by the door and the desk painted for good', () => {
   const s = setup();
   assert.equal(s.story.state.phase, 'prologue');
   assert.deepEqual(s.world.spawn, { x: 42.5, y: 21, z: 42.5, yaw: 0 }, 'you wake at the desk');
@@ -74,7 +74,10 @@ test('a fresh story: the prologue, frozen at noon, no colour, the flower by the 
   assert.deepEqual(Object.keys(s.story.state.items), ITEM_IDS);
   assert.ok(ITEM_IDS.every(id => s.story.state.items[id].done === false));
   assert.deepEqual(s.rec.colour, [0]);
-  assert.deepEqual(s.rec.stamps, [[46.5, 42.5, STORY.flowerStamp.r, STORY.flowerStamp.v, true]]);
+  assert.deepEqual(s.rec.stamps, [
+    [46.5, 42.5, STORY.flowerStamp.r, STORY.flowerStamp.v, true],
+    [41.5, 42.5, STORY.deskStamp.r, STORY.deskStamp.v, true],
+  ], 'the flower in colour, the desk faintly painted so the paper reads in the sketch');
   run(s, 5);
   assert.equal(s.game.time.t, STORY.prologueT, 'the sun does not move');
 });
@@ -377,3 +380,4 @@ test('a story without places or a renderer colour level still runs', () => {
   story.tick('tower');
   assert.equal(story.state.ticks, 1);
 });
+
