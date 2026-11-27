@@ -26,7 +26,9 @@ export function createAudio(game) {
   // Shared state the sounds read (night softens the build notes, dim follows death and water).
   const S = {
     night: 0, sea: game.world ? game.world.sea : 26, dimmed: false, underwater: false, cutoff: 20000,
+    sneak: false, sprint: false, stepSide: 1,
     dimWorld(on) { S.dimmed = on; applyDim(); },
+    duck(seconds) { if (E) E.duck(seconds); },
   };
 
   const target = () => (enabled && !hidden ? volume * volume : 0);
@@ -99,6 +101,7 @@ export function createAudio(game) {
         E.sweep();
         if (game.time && game.time.nightAmount) S.night = game.time.nightAmount();
         const me = game.localPlayer, under = !!(me && me.body && me.body.headInWater);
+        if (me) { S.sneak = !!(me.sneaking || (me.body && me.body.sneak)); S.sprint = !!me.sprinting; }
         if (under !== S.underwater) { S.underwater = under; applyDim(); }
       } catch (e) { warn('update failed', e); }
     },

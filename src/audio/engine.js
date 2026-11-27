@@ -215,10 +215,14 @@ export function createEngine(ctx, { offline = false } = {}) {
     const dry = persistent(ctx.createGain()), wet = persistent(ctx.createGain());
     const bus = { name, dry, wet, level: 1, send: 1, tone: null };
     if (name === 'music') {
+      // music: dry -> tone (darker at night) -> duck -> dim; wet -> duck -> reverb. Ducking has its own
+      // gain stage so it never fights the level automation.
       const tone = persistent(ctx.createBiquadFilter()); tone.type = 'lowpass'; tone.frequency.value = 6000; tone.Q.value = 0.4;
-      dry.connect(tone); tone.connect(dim); bus.tone = tone;
-    } else dry.connect(name === 'ui' ? mix : dim);
-    wet.connect(verbIn);
+      const duckDry = persistent(ctx.createGain()), duckWet = persistent(ctx.createGain());
+      dry.connect(tone); tone.connect(duckDry); duckDry.connect(dim);
+      wet.connect(duckWet); duckWet.connect(verbIn);
+      bus.tone = tone; bus.ducks = [duckDry.gain, duckWet.gain];
+    } else { dry.connect(name === 'ui' ? mix : dim); wet.connect(verbIn); }
     if (name === 'sfx' || name === 'amb') dry.connect(echoIn);
     E.buses[name] = bus;
   }
@@ -233,6 +237,17 @@ export function createEngine(ctx, { offline = false } = {}) {
     const t = ctx.currentTime;
     b.dry.gain.setTargetAtTime(level, t, tc);
     b.wet.gain.setTargetAtTime(level * b.send, t, tc);
+  };
+
+  // Duck the music for a chime: down to `amount` in 80 ms, hold, back up over `release` seconds.
+  E.duck = (seconds, amount = 0.55, release = 1.2) => {
+    const t = ctx.currentTime;
+    for (const p of E.buses.music.ducks) {
+      p.cancelScheduledValues(t); p.setValueAtTime(p.value, t);
+      p.linearRampToValueAtTime(amount, t + 0.08);
+      p.setValueAtTime(amount, t + 0.08 + seconds);
+      p.linearRampToValueAtTime(1, t + 0.08 + seconds + release);
+    }
   };
 
   E.ready = () => offline || ctx.state === 'running';
