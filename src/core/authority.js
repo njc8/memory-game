@@ -17,12 +17,12 @@ function nameHash(s) {
   return h >>> 0;
 }
 
-// Where a player wakes. Story: the spawn. Multiplayer: their own spot on a ring around it, chosen by name,
-// so two players never wake inside each other's view and a client's own page agrees with the host on it.
-// A spot is taken only on open ground near the spawn's height; otherwise the next one, else the spawn.
-export function wakeSpot(world, p, multiplayer) {
+// Where a player wakes: the spawn, or with `ring` their own spot on a ring around it, chosen by name, so
+// two players never wake inside each other's view and a client's own page agrees with the host on it. A
+// spot is taken only on open ground near the spawn's height; otherwise the next one, else the spawn.
+export function wakeSpot(world, p, ring) {
   const s = world.spawn;
-  if (!multiplayer) return { x: s.x, y: s.y, z: s.z };
+  if (!ring) return { x: s.x, y: s.y, z: s.z };
   const { radius, spots } = WAKE_RING, h = nameHash(String(p.name || p.id || ''));
   for (let k = 0; k < spots; k++) {
     const a = (((h + k) % spots) / spots) * Math.PI * 2;
@@ -53,6 +53,9 @@ export function createAuthority(game) {
   const player = id => game.players.get(id);
   const heldKey = p => p.inventory.slots[p.inventory.selected] || null;
   const creative = () => !!config.creative;                                  // multiplayer rules
+  // The host's own player keeps the spawn (the view the world was made around); everyone who joins wakes
+  // on the ring around it. On a client's page its own player ('local' there too) is a joiner.
+  const onRing = id => creative() && !(id === 'local' && !(config.launch && config.launch.mode === 'join'));
   const pvp = () => !config.creative || config.creative.pvp !== false;       // the host can switch it off
 
   function near(p, x, y, z, extra) {
@@ -150,7 +153,7 @@ export function createAuthority(game) {
     respawn(playerId) {
       const p = player(playerId);
       if (!p) return false;
-      const s = world.spawn, at = wakeSpot(world, p, creative());
+      const s = world.spawn, at = wakeSpot(world, p, onRing(playerId));
       p.body.pos.x = at.x; p.body.pos.y = at.y; p.body.pos.z = at.z;
       p.body.vel.x = p.body.vel.y = p.body.vel.z = 0;
       for (let i = 0; i < 40 && hitsWorld(world, at.x, p.body.pos.y, at.z, p.body.hw, p.body.h); i++) p.body.pos.y += 1;
