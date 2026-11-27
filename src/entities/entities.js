@@ -370,7 +370,7 @@ export function createEntities(game) {
       let near = Infinity;
       for (const p of players) near = Math.min(near, Math.hypot(p.x - e.body.pos.x, p.z - e.body.pos.z));
       e.frozen = near > FREEZE_DISTANCE;
-      if (e.frozen) continue;
+      if (e.frozen) { lightTint(e, e.look.light, lk); continue; }     // still follows the light, so it is right when someone comes near
       active++;
       if (T.kind === 'player') { lightTint(e, e.look.light, lk); e.look.ground = groundBelow(e); continue; }
 
