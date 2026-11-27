@@ -84,8 +84,9 @@ const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseE
     const calls = [], real = ents.interact;
     ents.interact = (...a) => { calls.push(a); return real.apply(ents, a); };
     const ex = () => at(sheep).x, ez = () => at(sheep).z, ey = () => at(sheep).y;
-    // The sheep keeps grazing, so the player keeps standing beside it until the crosshair is on it.
-    let clicked = false, stood = 0, far = 0;
+    // The sheep keeps grazing, so the player keeps standing beside it until the crosshair is on it. Sheep
+    // graze in herds: another one can step into the line, and right clicking that one is just as good.
+    let clicked = null, stood = 0, far = 0;
     const me = g.localPlayer.body.pos;
     for (let i = 0; i < 80 && !clicked; i++) {
       if (i % 10 === 0 || Math.hypot(ex() - me.x, ez() - me.z) > 2.8) {
@@ -94,17 +95,17 @@ const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseE
       aim(g, ex(), ey() + 0.6, ez());
       await sleep(50);
       const t = g.interaction.target;
-      if (t && t.kind === 'entity' && t.entity === sheep) {
+      if (t && t.kind === 'entity' && t.entity.type === 'sheep' && !t.entity.dying) {
         mouse(window, document.getElementById('game'), 'mousedown', 2);
         await sleep(80);
         mouse(window, document, 'mouseup', 2);
-        clicked = true;
+        clicked = t.entity;
       }
     }
     await sleep(300);
     ents.interact = real;
-    check('story: right click on a sheep calls entities.interact once with the player', clicked && calls.length === 1 && calls[0][0] === sheep.id && calls[0][1] === g.localPlayer.id,
-      { aimed: clicked, calls: calls.length, mode: g.mode, stood, noGround: far });
+    check('story: right click on a sheep calls entities.interact once with the player', !!clicked && calls.length === 1 && calls[0][0] === clicked.id && calls[0][1] === g.localPlayer.id,
+      { aimed: !!clicked, other: !!clicked && clicked !== sheep, calls: calls.length, mode: g.mode, stood, noGround: far });
     check('story: the sheep asks for a name (mode name)', g.mode === 'name', { mode: g.mode });
     await shot('modes-02-name-a-sheep');
     if (g.mode === 'name') { key(window, 'keydown', 'Escape'); key(window, 'keyup', 'Escape'); await sleep(900); }
