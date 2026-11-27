@@ -107,6 +107,23 @@ test('a wrong code is refused, a host can ask for its old code back, and a taken
   await until(() => h2.notices().length);
   assert.notEqual(h2.notices()[0].room, 'NEST');
 
+  // The same host coming back with its key takes the room back; its old socket and clients are closed.
+  const k1 = peer(base + '?role=host&room=WREN&key=s3cret');
+  await until(() => k1.notices().length);
+  const kc = peer(base + '?role=client&room=WREN');
+  await until(() => kc.notices().length);
+  const wrong = peer(base + '?role=host&room=WREN&key=guess');
+  await until(() => wrong.notices().length);
+  assert.notEqual(wrong.notices()[0].room, 'WREN', 'a wrong key gets another code');
+  const k2 = peer(base + '?role=host&room=WREN&key=s3cret');
+  await until(() => k2.notices().length && k1.closed != null && kc.closed != null);
+  assert.equal(k2.notices()[0].room, 'WREN');
+  assert.equal(k1.closed, CLOSE.replaced);
+  assert.equal(kc.closed, CLOSE.hostLeft);
+  const kc2 = peer(base + '?role=client&room=WREN');
+  await until(() => k2.notices().some(n => n.t === 'open'));
+  assert.equal(kc2.notices()[0].t, 'joined');
+
   const bad = peer(base + '?role=spectator');
   await until(() => bad.closed != null);
   assert.equal(bad.closed, CLOSE.badRequest);

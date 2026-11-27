@@ -9,8 +9,11 @@
 // Wire format (both directions, every frame). The route says where a frame goes or where it came from:
 //   text frame    "<route>\n<body>"
 //   binary frame  [route length: 1 byte][route: ASCII][body bytes]
-// Connect as  /relay?role=host[&room=ABCD]  (asks for that code back when it is free)
+// Connect as  /relay?role=host[&room=ABCD][&key=<secret>]
 //         or  /relay?role=client&room=ABCD
+// A host gets the code it asks for when it is free, or when it brings the key the room was opened with:
+// that is the same host coming back (a reload, or a dropped socket the relay has not noticed yet), so the
+// old socket is closed as replaced and the room starts again under the same code; its clients reconnect.
 //
 //   host -> relay     "*" every client, "*!c3" every client but c3, "c3" one client, "@" a relay command
 //   relay -> host     "c3" from client c3, "@" a relay notice
@@ -21,8 +24,8 @@
 //   to the host     {t:'room', room}  {t:'open', peer}  {t:'close', peer}
 //   to a client     {t:'joined', room, peer}  {t:'error', reason: 'no-room'|'full'|'bad-request'}  {t:'host-left'}
 // Relay commands from the host: {t:'kick', peer, reason?} closes that client (code 4001).
-// Close codes: 4001 kicked (replaced by a newer tab), 4002 the host left, 4003 room full, 4400 bad request,
-// 4404 no such room.
+// Close codes: 4001 kicked (replaced by a newer tab), 4002 the host left, 4003 room full, 4005 a host replaced
+// by the same host on a new connection, 4400 bad request, 4404 no such room.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -32,7 +35,7 @@ import { WebSocketServer } from 'ws';
 
 export const RELAY_PATH = '/relay';
 export const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';    // no I, L or O: easy to read aloud and to type
-export const CLOSE = { kicked: 4001, hostLeft: 4002, full: 4003, badRequest: 4400, noRoom: 4404 };
+export const CLOSE = { kicked: 4001, hostLeft: 4002, full: 4003, replaced: 4005, badRequest: 4400, noRoom: 4404 };
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MIME = {
@@ -113,11 +116,19 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
     ws.send(joinFrame(route, body, binary), { binary });
   }
 
-  function openHost(ws, wanted) {
+  function openHost(ws, wanted, key) {
+    const old = isRoomCode(wanted) ? rooms.get(wanted) : null;
+    if (old && key && old.key === key) {
+      rooms.delete(wanted);
+      for (const peer of old.peers.values()) { notice(peer, { t: 'host-left' }); peer.close(CLOSE.hostLeft, 'host-left'); }
+      notice(old.host, { t: 'error', reason: 'replaced' });
+      old.host.close(CLOSE.replaced, 'replaced');
+      say('room', wanted, 'taken back by its host');
+    }
     if (rooms.size >= maxRooms) { notice(ws, { t: 'error', reason: 'full' }); ws.close(CLOSE.full, 'full'); return; }
     const code = isRoomCode(wanted) && !rooms.has(wanted) ? wanted : newCode();
     if (!code) { notice(ws, { t: 'error', reason: 'full' }); ws.close(CLOSE.full, 'full'); return; }
-    const room = { code, host: ws, peers: new Map(), next: 1 };
+    const room = { code, key: key || null, host: ws, peers: new Map(), next: 1 };
     rooms.set(code, room);
     say('room', code, 'opened');
     notice(ws, { t: 'room', room: code });
@@ -188,7 +199,8 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
       ws.on('error', () => {});
       const role = url.searchParams.get('role');
       const room = String(url.searchParams.get('room') || '').trim().toUpperCase();
-      if (role === 'host') openHost(ws, room);
+      const key = String(url.searchParams.get('key') || '').slice(0, 64);
+      if (role === 'host') openHost(ws, room, key);
       else if (role === 'client') openClient(ws, room);
       else { notice(ws, { t: 'error', reason: 'bad-request' }); ws.close(CLOSE.badRequest, 'bad-request'); }
     });
