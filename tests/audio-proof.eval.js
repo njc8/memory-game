@@ -112,6 +112,27 @@ out.live.duskPlaying = { musicVoices: audio.stats().voices.music, maxMusic: audi
 game.time.t = 0.9595;
 await sleep(1500);
 out.live.dawn = { phase: game.time.phase(), piece: mu.state.piece, chorus: audio.ambience.state.chorusUntil > audio.engine.ctx.currentTime, counts: { ...mu.state.counts } };
+
+// ---- live: the event-driven sounds (no other lane plays these)
+const me = game.localPlayer, ev = {};
+const plays0 = audio.stats().plays;
+game.memories.collect(me, ['oak_planks'], { source: 'block' });
+await sleep(250);
+ev.unlockChimed = audio.stats().plays > plays0;
+ev.musicDucked = +audio.engine.buses.music.ducks[0].value.toFixed(2);
+game.authority.damagePlayer(me.id, 3, { type: 'test' });
+await sleep(100);
+ev.hurtPlayed = audio.stats().plays > plays0 + 1;
+game.authority.damagePlayer(me.id, 999, { type: 'test' });
+await sleep(1500);
+ev.deadDimmed = audio.state.dimmed;
+ev.dimCutoff = Math.round(audio.engine.dim.frequency.value);
+ev.musicQueueAfterDeath = audio.music.queued;
+game.wake();
+await sleep(2500);
+ev.wokeUndimmed = !audio.state.dimmed;
+ev.dimCutoffAfterWake = Math.round(audio.engine.dim.frequency.value);
+out.live.events = ev;
 await sleep(9000);
 audio.update(0.016);
 out.live.final = audio.stats();

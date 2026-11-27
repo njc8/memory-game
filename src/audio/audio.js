@@ -158,8 +158,10 @@ export function createAudio(game) {
     bus.on('item:unlocked', e => { if (e && isMe(e.id) && e.source !== 'group') api.play('unlock'); });
     bus.on('memory:group', e => { if (e && isMe(e.id)) api.play('group', { delay: 0.3 }); });
     bus.on('player:damaged', e => { if (e && isMe(e.id)) api.play('hurt', { amount: e.amount }); });
-    bus.on('player:died', e => { if (e && isMe(e.id)) api.play('death'); });
-    bus.on('player:respawned', e => { if (e && isMe(e.id)) api.play('wake'); });
+    // The dim state follows the events themselves, so it never depends on a sound being heard
+    // (sound off, or a de-duplicated repeat).
+    bus.on('player:died', e => { if (e && isMe(e.id)) { S.dimWorld(true); api.play('death'); } });
+    bus.on('player:respawned', e => { if (e && isMe(e.id)) { S.dimWorld(false); api.play('wake'); } });
   }
 
   if (typeof document !== 'undefined') {
