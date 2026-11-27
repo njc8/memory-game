@@ -244,6 +244,19 @@ test('gold ingots remember goldworking, diamonds remember diamond crafting', () 
   assert.deepEqual(groups, ['stoneworking:stoneworking', 'goldworking:goldworking', 'diamond:diamond crafting']);
 });
 
+test('a sign is a furniture block remembered with woodworking', () => {
+  const sign = items.get('sign');
+  assert.equal(sign.kind, 'block');
+  assert.equal(sign.category, 'furniture');
+  assert.equal(items.blockOf('sign'), BLOCK.sign.id);
+  assert.equal(hintFor('sign'), 'Craft any planks to remember woodworking.');
+  const { player, memories } = setup();
+  memories.collect(player, ['pine_log']);
+  memories.craft(player, 'pine_planks');
+  assert.equal(memories.state(player, 'sign'), 'unlocked');
+  assert.equal(player.inventory.has('sign'), false, 'group items are remembered, not packed');
+});
+
 test('a bookshelf needs oak planks and leather', () => {
   const { player, memories } = setup();
   memories.collect(player, ['oak_log']);

@@ -45,7 +45,7 @@ export const GROUPS = [
   {
     key: 'woodworking', name: 'woodworking',
     trigger: ['oak_planks', 'birch_planks', 'pine_planks'],
-    keys: ['stick', 'crafting_table', 'chest', ...toolsOf('wood')],
+    keys: ['stick', 'crafting_table', 'chest', 'sign', ...toolsOf('wood')],
     hint: 'Craft any planks to remember woodworking.',
   },
   {

@@ -283,6 +283,20 @@ function drawLantern(g, b, rnd) {
   sketch(g, [[20, 50], [44, 50], [44, 55], [20, 55]], rnd, { amp: 0.3 }); fill(g, dark); stroke(g, INK, 1.2);
 }
 
+function drawSign(g, b, rnd) {
+  shadow(g, 32, 59, 12, 2.2);
+  const wood = b.colors.side, post = b.accent || HANDLE;
+  sketch(g, [[29, 36], [35, 36], [34.6, 58], [29.4, 58]], rnd, { amp: 0.35 }); fill(g, post); stroke(g, INK, 1.4);
+  sketch(g, [[51, 14], [54, 12], [54, 36], [51, 38]], rnd, { amp: 0.3 }); fill(g, darken(wood, 0.22)); stroke(g, INK, 1.2);
+  sketch(g, [[10, 14], [51, 14], [51, 38], [10, 38]], rnd, { amp: 0.45 }); fill(g, wood); stroke(g, INK, 1.5);
+  sketch(g, [[10.5, 26], [50.5, 26]], rnd, { close: false, amp: 0.3 }); stroke(g, darken(wood, 0.28), 0.9);
+  for (const [y, x1] of [[20.5, 40], [32, 33]]) {
+    const pts = [];
+    for (let x = 16; x <= x1; x += 3) pts.push([x, y + (x % 6 ? -1.1 : 1.1)]);
+    sketch(g, pts, rnd, { close: false, amp: 0.4 }); stroke(g, INK, 1.2);
+  }
+}
+
 // ---------------------------------------------------------------- tools and materials
 function drawHandle(g, y0, y1, rnd, w = 5) {
   sketch(g, [[-w / 2, y0], [w / 2, y0], [w / 2, y1], [-w / 2, y1]], rnd, { amp: 0.35 }); fill(g, HANDLE); stroke(g, INK, 1.4);
@@ -409,6 +423,7 @@ function drawItem(g, key) {
   if (b.render === 'cross') return key === 'tall_grass' ? drawTallGrass(g, b, rnd) : drawFlower(g, b, rnd);
   if (b.render === 'torch') return drawTorch(g, b, rnd);
   if (b.render === 'lantern') return drawLantern(g, b, rnd);
+  if (b.render === 'sign') return drawSign(g, b, rnd);
   return drawCube(g, b, rnd, b.render === 'glass' ? 0.55 : 1);
 }
 
