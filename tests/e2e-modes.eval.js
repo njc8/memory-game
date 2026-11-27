@@ -38,6 +38,16 @@ function standBeside(g, x, y, z, r = 2) {
   }
   return false;
 }
+// Cells at the player's feet level, 2 to 3 blocks away, where `ok` holds for the cell, the one above it and
+// the two between, so nothing stands in the line to it.
+function cellsBeside(g, ok) {
+  const p = g.localPlayer, fx = Math.floor(p.body.pos.x), fy = Math.floor(p.body.pos.y), fz = Math.floor(p.body.pos.z), out = [];
+  for (const [dx, dz] of [[0, -2], [2, 0], [-2, 0], [0, 2], [0, -3], [3, 0], [-3, 0], [0, 3]]) {
+    const x = fx + dx, z = fz + dz, mx = fx + Math.sign(dx), mz = fz + Math.sign(dz);
+    if (ok(x, fy, z) && ok(x, fy + 1, z) && ok(mx, fy, mz) && ok(mx, fy + 1, mz)) out.push({ x, y: fy, z });
+  }
+  return out;
+}
 const key = (win, type, code) => win.document.dispatchEvent(new win.KeyboardEvent(type, { code, key: code === 'Space' ? ' ' : code, bubbles: true }));
 const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseEvent(type, { button, bubbles: true, cancelable: true, clientX: 300, clientY: 200 }));
 
@@ -74,24 +84,27 @@ const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseE
     const calls = [], real = ents.interact;
     ents.interact = (...a) => { calls.push(a); return real.apply(ents, a); };
     const ex = () => at(sheep).x, ez = () => at(sheep).z, ey = () => at(sheep).y;
-    let clicked = false;
-    if (standBeside(g, ex(), ey(), ez(), 2)) {
-      for (let i = 0; i < 40 && !clicked; i++) {
-        aim(g, ex(), ey() + 0.6, ez());
-        await sleep(50);
-        const t = g.interaction.target;
-        if (t && t.kind === 'entity' && t.entity === sheep) {
-          mouse(window, document.getElementById('game'), 'mousedown', 2);
-          await sleep(80);
-          mouse(window, document, 'mouseup', 2);
-          clicked = true;
-        }
+    // The sheep keeps grazing, so the player keeps standing beside it until the crosshair is on it.
+    let clicked = false, stood = 0, far = 0;
+    const me = g.localPlayer.body.pos;
+    for (let i = 0; i < 80 && !clicked; i++) {
+      if (i % 10 === 0 || Math.hypot(ex() - me.x, ez() - me.z) > 2.8) {
+        if (standBeside(g, ex(), ey(), ez(), 2)) stood++; else far++;
+      }
+      aim(g, ex(), ey() + 0.6, ez());
+      await sleep(50);
+      const t = g.interaction.target;
+      if (t && t.kind === 'entity' && t.entity === sheep) {
+        mouse(window, document.getElementById('game'), 'mousedown', 2);
+        await sleep(80);
+        mouse(window, document, 'mouseup', 2);
+        clicked = true;
       }
     }
     await sleep(300);
     ents.interact = real;
     check('story: right click on a sheep calls entities.interact once with the player', clicked && calls.length === 1 && calls[0][0] === sheep.id && calls[0][1] === g.localPlayer.id,
-      { aimed: clicked, calls: calls.length, mode: g.mode });
+      { aimed: clicked, calls: calls.length, mode: g.mode, stood, noGround: far });
     check('story: the sheep asks for a name (mode name)', g.mode === 'name', { mode: g.mode });
     await shot('modes-02-name-a-sheep');
     if (g.mode === 'name') { key(window, 'keydown', 'Escape'); key(window, 'keyup', 'Escape'); await sleep(900); }
@@ -153,8 +166,9 @@ if (room) {
     check('host: holds the joined player', !!joined, { players: [...host.players.values()].map(q => q.name) });
 
     // a block placed on the host shows up on the client, and the client breaks it through the host
-    const hp = host.localPlayer, bx = Math.floor(hp.body.pos.x) + 2, bz = Math.floor(hp.body.pos.z), by = host.world.topY(bx, bz) + 1;
-    const planks = host.items.blockOf('oak_planks');
+    const hp = host.localPlayer, planks = host.items.blockOf('oak_planks');
+    const spot = cellsBeside(host, (x, y, z) => host.world.get(x, y, z) === 0)[0] || { x: 0, y: 0, z: 0 };
+    const { x: bx, y: by, z: bz } = spot;
     const placed = host.authority.placeBlock(hp.id, bx, by, bz, 'oak_planks');
     const seen = await until(() => client.world.get(bx, by, bz) === planks, 4000);
     check('net: a block placed on the host reaches the client', placed && !!seen, { placed, client: client.world.get(bx, by, bz) });
@@ -176,22 +190,30 @@ if (room) {
 if (host) {
   const hw = hostF.contentWindow, hp = host.localPlayer, canvas = hostF.contentDocument.getElementById('game');
   host.debugPlay(); await sleep(150);
-  host.authority.respawn(hp.id); await sleep(400);
-  // an open cell (air, water or plants) at the player's feet level, 2 to 3 blocks away, with a clear line to it
-  const open = (x, y, z) => freeAt(host, x, y, z) || /water/.test(keyOf(host, host.world.get(x, y, z)) || '');
-  const fx = Math.floor(hp.body.pos.x), fy = Math.floor(hp.body.pos.y), fz = Math.floor(hp.body.pos.z);
-  let cell = null;
-  for (const [dx, dz] of [[0, -2], [2, 0], [-2, 0], [0, 2], [0, -3], [3, 0], [-3, 0], [0, 3]]) {
-    const x = fx + dx, z = fz + dz;
-    if (open(x, fy, z) && open(x, fy + 1, z) && open(fx + Math.sign(dx), fy, fz + Math.sign(dz))) { cell = { x, y: fy, z }; break; }
+  // away from the spawn, where the other player stands, onto open ground
+  const sp = host.world.spawn;
+  for (const [dx, dz] of [[12, 0], [-12, 0], [0, 12], [0, -12]]) {
+    const x = Math.floor(sp.x) + dx, z = Math.floor(sp.z) + dz, y = host.world.topY(x, z) + 1;
+    if (solidAt(host, x, y - 1, z) && freeAt(host, x, y, z) && freeAt(host, x, y + 1, z)) {
+      hp.body.pos.x = x + 0.5; hp.body.pos.y = y; hp.body.pos.z = z + 0.5; hp.body.vel.x = hp.body.vel.y = hp.body.vel.z = 0;
+      break;
+    }
   }
+  await sleep(300);
+  // a stone block in an open cell (air, water or plants) beside the player, with the crosshair on it
+  const open = (x, y, z) => freeAt(host, x, y, z) || /water/.test(keyOf(host, host.world.get(x, y, z)) || '');
   const stone = host.items.blockOf('stone');
-  const placed = !!cell && host.authority.placeBlock(hp.id, cell.x, cell.y, cell.z, 'stone');
-  await sleep(200);
-  const { x: sx, y: sy, z: sz } = cell || { x: fx, y: fy, z: fz - 2 };
-  aim(host, sx + 0.5, sy + 0.5, sz + 0.5); await sleep(150);
+  let cell = null, placed = false;
+  for (const c of cellsBeside(host, open)) {
+    if (!host.authority.placeBlock(hp.id, c.x, c.y, c.z, 'stone')) continue;
+    placed = true;
+    aim(host, c.x + 0.5, c.y + 0.5, c.z + 0.5);
+    const onIt = await until(() => { const t = host.interaction.target; return t && t.kind === 'block' && t.x === c.x && t.y === c.y && t.z === c.z; }, 800, 50);
+    if (onIt) { cell = c; break; }
+  }
+  const { x: sx, y: sy, z: sz } = cell || { x: 0, y: 0, z: 0 };
   let ms = null;
-  if (placed && host.world.get(sx, sy, sz) === stone) {
+  if (cell && host.world.get(sx, sy, sz) === stone) {
     const t0 = performance.now();
     mouse(hw, canvas, 'mousedown', 0);
     const broke = await until(() => host.world.get(sx, sy, sz) !== stone, 3000, 16);
