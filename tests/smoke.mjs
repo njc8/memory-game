@@ -11,10 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 
-const require = createRequire('/Users/nolanconnolly/delve/docs/growth/edits/kit/harness/package.json');
-const puppeteer = require('puppeteer-core');
+import puppeteer from 'puppeteer-core';   // npm install (devDependency)
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') ? a.concat([[v.slice(2), arr[i + 1] && !arr[i + 1].startsWith('--') ? arr[i + 1] : true]]) : a), []));
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const port = Number(args.port || 8130);
@@ -22,7 +20,8 @@ const lane = String(args.lane || 'smoke');
 const out = args.out ? path.resolve(String(args.out)) : null;
 const [w, h] = String(args.size || '1280x800').split('x').map(Number);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const slot = (cmd) => { try { execFileSync('bash', [process.env.HOME + '/.claude/scripts/heavy-slot.sh', cmd, 'gallery-' + lane, ...(cmd === 'wait' ? ['900'] : [])], { stdio: 'inherit' }); } catch (e) { if (cmd === 'wait') throw e; } };
+const slotScript = process.env.HOME + '/.claude/scripts/heavy-slot.sh';
+const slot = (cmd) => { if (!fs.existsSync(slotScript)) return; try { execFileSync('bash', [process.env.HOME + '/.claude/scripts/heavy-slot.sh', cmd, 'gallery-' + lane, ...(cmd === 'wait' ? ['900'] : [])], { stdio: 'inherit' }); } catch (e) { if (cmd === 'wait') throw e; } };
 
 if (out) fs.mkdirSync(out, { recursive: true });
 // A small static server in this process. Python's http.server dropped module requests under the
@@ -43,7 +42,7 @@ slot('wait');
 let browser, code = 0;
 try {
   browser = await puppeteer.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     headless: 'new',
     args: ['--ignore-gpu-blocklist', '--enable-webgl', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
   });
