@@ -1,0 +1,71 @@
+// Headless smoke test: serves the repo, boots the game in headless Chrome with ?debug, enters play
+// without pointer lock, optionally runs a lane script inside the page, and saves screenshots.
+//
+//   node tests/smoke.mjs --lane R --port 8102 [--out /abs/dir] [--eval tests/lanes/r.js] [--wait 2500] [--size 1280x800]
+//
+// Takes a heavy slot (~/.claude/scripts/heavy-slot.sh) for the whole Chrome run and always gives it back.
+// The --eval file must contain the BODY of an async function; it receives `game` (window.__game),
+// `sleep(ms)` and `shot(name)` and may return any JSON-able value, which is printed.
+// Exit code 1 when the page logged errors (boot stub fallbacks count as errors).
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const require = createRequire('/Users/nolanconnolly/delve/docs/growth/edits/kit/harness/package.json');
+const puppeteer = require('puppeteer-core');
+const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') ? a.concat([[v.slice(2), arr[i + 1] && !arr[i + 1].startsWith('--') ? arr[i + 1] : true]]) : a), []));
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const port = Number(args.port || 8130);
+const lane = String(args.lane || 'smoke');
+const out = args.out ? path.resolve(String(args.out)) : null;
+const [w, h] = String(args.size || '1280x800').split('x').map(Number);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const slot = (cmd) => { try { execFileSync('bash', [process.env.HOME + '/.claude/scripts/heavy-slot.sh', cmd, 'gallery-' + lane, ...(cmd === 'wait' ? ['900'] : [])], { stdio: 'inherit' }); } catch (e) { if (cmd === 'wait') throw e; } };
+
+if (out) fs.mkdirSync(out, { recursive: true });
+const server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
+await sleep(600);
+slot('wait');
+let browser, code = 0;
+try {
+  browser = await puppeteer.launch({
+    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    headless: 'new',
+    args: ['--ignore-gpu-blocklist', '--enable-webgl', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
+  });
+  const page = await browser.newPage();
+  const logs = [];
+  page.on('console', m => { const t = m.type(); if (t === 'error' || t === 'warning') logs.push(t + ': ' + m.text().slice(0, 800)); });
+  page.on('pageerror', e => logs.push('pageerror: ' + e.message));
+  page.on('requestfailed', r => { if (!r.url().includes('fonts.g')) logs.push('requestfailed: ' + r.url()); });
+  await page.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+  const t0 = Date.now();
+  await page.goto(`http://127.0.0.1:${port}/?debug`, { waitUntil: 'load' });
+  await page.waitForFunction(() => window.__game && window.__game.mode === 'title', { timeout: 60000 });
+  const bootMs = Date.now() - t0;
+  await sleep(Number(args.wait || 1500));
+  if (out) await page.screenshot({ path: path.join(out, '00-title.png') });
+  await page.evaluate(() => window.__game.debugPlay());
+  await sleep(800);
+  const fps = await page.evaluate(() => new Promise(res => { let n = 0; const t0 = performance.now(); (function f() { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else res(n / 2); })(); }));
+  let result = null;
+  if (args.eval) {
+    const body = fs.readFileSync(path.resolve(String(args.eval)), 'utf8');
+    await page.exposeFunction('__shot', async name => { if (out) await page.screenshot({ path: path.join(out, String(name) + '.png') }); return true; });
+    result = await page.evaluate(new Function('return (async () => { const game = window.__game; const sleep = ms => new Promise(r => setTimeout(r, ms)); const shot = n => window.__shot(n);\n' + body + '\n})();'));
+  } else if (out) {
+    await page.screenshot({ path: path.join(out, '01-play.png') });
+  }
+  console.log(JSON.stringify({ bootMs, fps, result }, null, 1));
+  const errors = logs.filter(l => !l.includes('three.min.js') && !l.startsWith('warning: [.WebGL'));
+  if (errors.length) { console.log('--- page errors/warnings ---\n' + errors.join('\n')); if (errors.some(l => !l.startsWith('warning'))) code = 1; }
+  else console.log('no page errors');
+} catch (e) {
+  console.error('smoke failed:', e.message); code = 1;
+} finally {
+  if (browser) await browser.close();
+  slot('give');
+  server.kill();
+}
+process.exit(code);
