@@ -270,3 +270,57 @@ test('stone outcrops near spawn show coal and iron to the sky', () => {
     assert.ok(res.info.boulders.length >= 3 && res.info.boulders.length <= 4);
   }
 });
+
+test('trees grow by region, on soil, clear of the cabin and spawn', () => {
+  for (const seed of [SEED, 777]) {
+    const { world, res } = gen(seed);
+    const c = res.info.cabin, s = res.spawn, posts = new Set(res.notes.map(n => n.x + ',' + n.z));
+    const LOGS = new Set([BLOCK.oak_log.id, BLOCK.birch_log.id, BLOCK.pine_log.id]);
+    const LEAVES = new Set([BLOCK.oak_leaves.id, BLOCK.birch_leaves.id, BLOCK.pine_leaves.id]);
+    const fromCabin = (x, z) => Math.max(Math.abs(x - c.x) - 2, Math.abs(z - c.z) - 2, 0);
+    const trunks = { [BLOCK.oak_log.id]: [], [BLOCK.birch_log.id]: [], [BLOCK.pine_log.id]: [] };
+    for (let z = 0; z < world.sz; z++) for (let x = 0; x < world.sx; x++) {
+      for (let y = world.sea; y < world.sy; y++) {
+        const id = world.get(x, y, z);
+        if (LEAVES.has(id)) assert.ok(fromCabin(x, z) >= 8, 'leaves ' + fromCabin(x, z) + ' from the cabin');
+        if (!LOGS.has(id) || LOGS.has(world.get(x, y - 1, z))) continue;
+        if (fromCabin(x, z) === 0 || posts.has(x + ',' + z)) continue;   // cabin corners and lantern posts
+        const below = world.get(x, y - 1, z);
+        assert.ok(below === BLOCK.grass.id || below === BLOCK.dirt.id, 'trunk on ' + BLOCKS[below].key);
+        assert.ok(fromCabin(x, z) >= 8 && Math.hypot(x + 0.5 - s.x, z + 0.5 - s.z) >= 4, 'tree too close at ' + x + ',' + z);
+        trunks[id].push([x, z]);
+      }
+    }
+    const mid = world.sx / 2;
+    const near = (list, dx, dz, r) => list.filter(([x, z]) => Math.hypot(x - mid - dx, z - mid - dz) <= r).length;
+    const oaks = trunks[BLOCK.oak_log.id], birches = trunks[BLOCK.birch_log.id], pines = trunks[BLOCK.pine_log.id];
+    assert.ok(near(oaks, -34, 28, 22) >= 40, 'oak forest: ' + near(oaks, -34, 28, 22));
+    assert.ok(near(birches, 36, 30, 18) >= 15, 'birch grove: ' + near(birches, 36, 30, 18));
+    assert.ok(near(pines, -46, -42, 40) >= 20, 'highland pines: ' + near(pines, -46, -42, 40));
+    const meadowTrees = near(oaks, 0, 0, 22) + near(birches, 0, 0, 22) + near(pines, 0, 0, 22);
+    assert.ok(meadowTrees >= 2 && meadowTrees <= 30, 'meadow trees: ' + meadowTrees);
+  }
+});
+
+test('flowers, tall grass and pumpkin patches dress the land', () => {
+  const { world } = gen();
+  const mid = world.sx / 2;
+  const F = [BLOCK.flower_red.id, BLOCK.flower_yellow.id, BLOCK.flower_blue.id, BLOCK.flower_white.id];
+  const colours = new Set();
+  let grassTops = 0, tall = 0;
+  for (let z = mid - 22; z <= mid + 22; z++) for (let x = mid - 22; x <= mid + 22; x++) {
+    if (Math.hypot(x - mid, z - mid) > 22) continue;
+    const t = world.topY(x, z);
+    if (world.get(x, t, z) !== BLOCK.grass.id) continue;
+    const above = world.get(x, t + 1, z);
+    if (F.includes(above)) colours.add(above);
+    if (above === AIR || above === BLOCK.tall_grass.id) { grassTops++; if (above === BLOCK.tall_grass.id) tall++; }
+  }
+  assert.equal(colours.size, 4, 'all four flower colours in the meadow');
+  assert.ok(tall / grassTops > 0.1 && tall / grassTops < 0.22, 'tall grass share ' + (tall / grassTops).toFixed(3));
+  let pumpkins = 0;
+  for (let z = mid - 10; z <= mid + 75; z++) for (let x = mid - 80; x <= mid + 5; x++) for (let y = 27; y < 50; y++) {
+    if (world.get(x, y, z) === BLOCK.pumpkin.id) pumpkins++;
+  }
+  assert.ok(pumpkins >= 6, 'pumpkins at the forest edge: ' + pumpkins);
+});
