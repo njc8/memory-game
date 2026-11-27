@@ -252,15 +252,18 @@ export function createEngine(ctx, { offline = false } = {}) {
 
   E.ready = () => offline || ctx.state === 'running';
 
-  // Start a voice. o: {bus, peak, dur, pan, wet, pos:{x,y,z}, at, jitter, prio}. Returns the voice or null.
+  // Start a voice. o: {bus, peak, dur, pan, wet, pos:{x,y,z}, at, jitter, prio, gain}. Returns the voice or null.
+  // gain scales the whole voice (callers' opts.volume).
   E.voice = (o = {}) => {
     if (!E.ready()) return null;
     const busName = E.buses[o.bus] ? o.bus : 'sfx', bus = E.buses[busName];
-    let pan = o.pan || 0, gain = 1, cutoff = 0;
+    const mul = o.gain != null && isFinite(o.gain) ? Math.max(0, Math.min(2, o.gain)) : 1;
+    if (mul < 0.001) return null;
+    let pan = o.pan || 0, gain = mul, cutoff = 0;
     if (o.pos) {
       const s = spatialize(E.listener, o.pos.x, o.pos.y, o.pos.z);
       if (!s) return null;
-      pan = s.pan; gain = s.gain; cutoff = s.cutoff < 16000 ? s.cutoff : 0;
+      pan = s.pan; gain = s.gain * mul; cutoff = s.cutoff < 16000 ? s.cutoff : 0;
       if (gain < 0.005) return null;
     }
     const now = ctx.currentTime;

@@ -3,7 +3,8 @@
 //
 // Every repeat varies: pitch +-5% (vary()), a random offset into the noise buffers (engine noise()),
 // timing jitter of a few ms (engine voice()), and random grain counts and spacing.
-// opts.at (seconds, AudioContext time) pins the start for offline renders; opts.delay delays it.
+// opts.at (seconds, AudioContext time) pins the start for offline renders; opts.delay delays it;
+// opts.volume (0..1, default 1) scales any sound (lanes pass it for quieter calls and sneaking steps).
 // Any sound given numeric opts.x, y, z is positional (except the ui chimes, which are always "in your head").
 import { BLOCKS } from '../world/blocks.js';
 import { tone, burst, piano, bell, pad, env, envAHR, rand, pick, vary, clamp } from './engine.js';
@@ -36,7 +37,7 @@ const isPos = o => typeof o.x === 'number' && typeof o.y === 'number' && typeof 
 function begin(E, o, spec) {
   const at = o.at != null ? o.at : o.delay ? E.ctx.currentTime + o.delay : undefined;
   const pos = spec.bus !== 'ui' && isPos(o) ? o : null;
-  return E.voice({ ...spec, at, pos });
+  return E.voice({ ...spec, at, pos, gain: o.volume != null ? Number(o.volume) : 1 });
 }
 
 // ---------------------------------------------------------------- material pieces
@@ -155,11 +156,12 @@ export const SOUNDS = {
     }
   },
 
-  // Footsteps: soft and alternating left/right; quieter while sneaking.
+  // Footsteps: soft and alternating left/right (opts.side when the controller gives it); quieter while
+  // sneaking (opts.volume when given, else the player's sneak flag).
   step(E, o, S) {
     const k = matOf(o.block), s = k.step, r = vary(0.08);
-    S.stepSide = -(S.stepSide || 1);
-    const lvl = S.sneak ? 0.5 : S.sprint ? 1.15 : 1;
+    S.stepSide = o.side ? Math.sign(o.side) : -(S.stepSide || 1);
+    const lvl = (o.volume == null && S.sneak ? 0.5 : 1) * (S.sprint ? 1.15 : 1);
     const v = begin(E, o, { peak: 0.25 * lvl, dur: 0.25, wet: 0.05, pan: S.stepSide * 0.18 });
     if (!v) return;
     const t = v.t;
