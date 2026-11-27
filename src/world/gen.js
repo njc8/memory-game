@@ -9,10 +9,12 @@
 // reshuffles another):
 //   terrain  heightmap, regions, the cabin yard and the lookout ledge, soil, stone, water
 //   caves    spaghetti tunnels, caverns, entrance tunnels near spawn
+//   ores     veins by depth, cliff-face coal and iron, diamonds in cave walls
 import { BLOCK } from './blocks.js';
 import { makeNoise, mixSeed, rng } from './noise.js';
 import { shapeTerrain, fillTerrain } from './gen-terrain.js';
 import { carveCaves } from './gen-caves.js';
+import { placeOres } from './gen-ores.js';
 
 // Offsets in blocks from the world centre; +x is east, -z is north.
 export const LAYOUT = {
@@ -72,6 +74,7 @@ export function generate(world, seed) {
   phase('shape', shapeTerrain);
   phase('fill', fillTerrain);
   phase('caves', carveCaves);
+  phase('ores', placeOres);
   phase('tops', () => world.recomputeTops());
   const spawn = placeSpawn(ctx);
   world.spawn = spawn;

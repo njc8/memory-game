@@ -125,3 +125,55 @@ test('cave mouths open near spawn: three within 45 blocks, one within 20', () =>
     }
   }
 });
+
+function oreScan(world) {
+  const ids = { coal_ore: BLOCK.coal_ore.id, iron_ore: BLOCK.iron_ore.id, gold_ore: BLOCK.gold_ore.id, diamond_ore: BLOCK.diamond_ore.id };
+  const count = {}, maxY = {};
+  for (const k in ids) { count[k] = 0; maxY[k] = -1; }
+  const byId = Object.fromEntries(Object.entries(ids).map(([k, v]) => [v, k]));
+  for (let y = 0; y < world.sy; y++) for (let z = 0; z < world.sz; z++) for (let x = 0; x < world.sx; x++) {
+    const k = byId[world.get(x, y, z)];
+    if (k) { count[k]++; if (y > maxY[k]) maxY[k] = y; }
+  }
+  return { count, maxY };
+}
+
+test('ores are abundant and sit at their depths', () => {
+  for (const seed of [SEED, 777, 31337]) {
+    const { world } = gen(seed);
+    const { count, maxY } = oreScan(world);
+    assert.ok(count.coal_ore >= 1500, 'coal ' + count.coal_ore);
+    assert.ok(count.iron_ore >= 900, 'iron ' + count.iron_ore);
+    assert.ok(count.gold_ore >= 250, 'gold ' + count.gold_ore);
+    assert.ok(count.diamond_ore >= 120, 'diamond ' + count.diamond_ore);
+    assert.ok(maxY.coal_ore < 67, 'coal at ' + maxY.coal_ore);   // y < 62, plus the mountain's cliff faces
+    assert.ok(maxY.iron_ore < 48, 'iron at ' + maxY.iron_ore);
+    assert.ok(maxY.gold_ore < 32, 'gold at ' + maxY.gold_ore);
+    assert.ok(maxY.diamond_ore < 22, 'diamond at ' + maxY.diamond_ore);
+  }
+});
+
+test('at least ten diamond veins show in cave walls', () => {
+  const { world } = gen();
+  const D = BLOCK.diamond_ore.id, seen = new Set();
+  const N = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  let showing = 0;
+  for (let y = 1; y < 22; y++) for (let z = 0; z < world.sz; z++) for (let x = 0; x < world.sx; x++) {
+    const k = (y * 256 + z) * 256 + x;
+    if (world.get(x, y, z) !== D || seen.has(k)) continue;
+    let touches = false;
+    const stack = [[x, y, z]];
+    seen.add(k);
+    while (stack.length) {
+      const [cx, cy, cz] = stack.pop();
+      for (const [dx, dy, dz] of N) {
+        const xx = cx + dx, yy = cy + dy, zz = cz + dz, id = world.get(xx, yy, zz);
+        if (id === AIR && yy > 0 && xx >= 0 && zz >= 0 && xx < world.sx && zz < world.sz) touches = true;
+        const kk = (yy * 256 + zz) * 256 + xx;
+        if (id === D && !seen.has(kk)) { seen.add(kk); stack.push([xx, yy, zz]); }
+      }
+    }
+    if (touches) showing++;
+  }
+  assert.ok(showing >= 10, 'diamond veins touching cave air: ' + showing);
+});
