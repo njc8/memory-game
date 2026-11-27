@@ -280,10 +280,13 @@ function model(b, p, x, y, z, id, r, lights) {
       const mid = cg > 190 && cr > 220 && cb < 140 ? FLOWER_MID_WARM : FLOWER_MID;   // a yellow flower gets a warmer heart
       box(b, ox - 0.04, py - 0.01, oz - 0.04, ox + 0.04, py + 0.05, oz + 0.04, mid[0], mid[1], mid[2], sky, blk, 0, false);
     } else {
-      for (let k = 0; k < 5; k++) {
-        const bx = ox + (hash3(x + k, y, z) - 0.5) * 0.45, bz = oz + (hash3(x, y + k, z) - 0.5) * 0.45, hh = 0.2 + hash3(x, y, z + k) * 0.3;
-        const s = Math.pow(0.95 + hash3(k, x, z) * 0.3, 1 / 2.2);
-        box(b, bx - 0.02, y, bz - 0.02, bx + 0.02, y + hh, bz + 0.02, Math.min(255, cr * s), Math.min(255, cg * s), Math.min(255, cb * s), sky, blk, 0, true);
+      // blades: a thin lower stalk and a thinner leaning tip, like the prototype's tufts
+      for (let k = 0; k < 4; k++) {
+        const bx = ox + (hash3(x + k, y, z) - 0.5) * 0.45, bz = oz + (hash3(x, y + k, z) - 0.5) * 0.45, hh = 0.16 + hash3(x, y, z + k) * 0.3;
+        const lx = (hash3(x, z + k, y) - 0.5) * 0.07, lz = (hash3(z + k, y, x) - 0.5) * 0.07, mid = y + hh * 0.55;
+        const s = Math.pow(0.95 + hash3(k, x, z) * 0.3, 1 / 2.2), r0 = Math.min(255, cr * s), g0 = Math.min(255, cg * s), b0 = Math.min(255, cb * s);
+        box(b, bx - 0.017, y, bz - 0.017, bx + 0.017, mid, bz + 0.017, r0, g0, b0, sky, blk, 0, true);
+        box(b, bx + lx - 0.011, mid - 0.01, bz + lz - 0.011, bx + lx + 0.011, y + hh, bz + lz + 0.011, Math.min(255, r0 * 1.06), Math.min(255, g0 * 1.06), Math.min(255, b0 * 1.06), sky, blk, 0, true);
       }
     }
   } else if (r === R_TORCH) {
