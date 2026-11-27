@@ -164,7 +164,7 @@ test('serves the game files, never dotfiles or files outside the root, and repor
     assert.ok(code === 404 || code === 403, p + ' -> ' + code);
   }
   const health = await (await fetch(site + '/relay/health')).json();
-  assert.deepEqual(health, { ok: true, rooms: 0, peers: 0 });
+  assert.deepEqual(health, { ok: true, rooms: 0, peers: 0, lan: [] }, 'lan: asked from this computer, bound to 127.0.0.1');
 }));
 
 test('a page can tell whether its own server carries the relay', async () => {
@@ -180,4 +180,16 @@ test('a page can tell whether its own server carries the relay', async () => {
     assert.equal(await hasOwnRelay(2000, { protocol: 'http:', href }), false, 'a static host (GitHub Pages) has none');
   } finally { plain.close(); }
   assert.equal(await hasOwnRelay(2000, { protocol: 'file:', href: 'file:///x/index.html' }), false);
+});
+
+test('the relay knows its network addresses only when it listens on every interface', async () => {
+  const { lanAddresses } = await import('../relay/server.js');
+  const ifaces = { lo0: [{ family: 'IPv4', address: '127.0.0.1', internal: true }], en0: [{ family: 'IPv6', address: 'fe80::1', internal: false }, { family: 'IPv4', address: '192.168.1.20', internal: false }] };
+  assert.deepEqual(lanAddresses(8080, '0.0.0.0', ifaces), ['http://192.168.1.20:8080/']);
+  assert.deepEqual(lanAddresses(8080, '127.0.0.1', ifaces), []);
+  await withRelay(async (relay, base) => {
+    const health = await (await fetch(base.replace(/^ws/, 'http') + '/health')).json();
+    assert.equal(health.ok, true);
+    assert.deepEqual(health.lan, [], 'asked from this computer: the list (empty when bound to 127.0.0.1)');
+  });
 });

@@ -81,6 +81,20 @@ export function modeHref(href, { mode = 'story', room, name } = {}) {
 }
 
 // What a URL asks for, for prefilling the join form from a shared link (?mode=join&room=ABCD).
+// Where friends open the game, for the host's cards: this page's address, or, for a page opened on the
+// host computer itself (localhost), the first network address the server reported (relay/server.js health
+// `lan`). '' when there is none worth saying. loc: {hostname, host, pathname}.
+export function shareAddress(loc, lan = []) {
+  if (!loc || !loc.host) return '';
+  let path = String(loc.pathname || '/').replace(/index\.html$/, '');
+  if (path === '/') path = '';
+  if (!/^(localhost|127(\.\d+){3}|\[::1\])$/i.test(loc.hostname)) return loc.host + path;
+  for (const url of lan || []) {
+    try { return new URL(url).host + path; } catch (e) { /* next */ }
+  }
+  return '';
+}
+
 export function readLaunch(search) {
   const q = new URLSearchParams(search || '');
   const m = q.get('mode');

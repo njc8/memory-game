@@ -11,7 +11,7 @@
 // whether players can hurt each other (setting 'pvp', applied by main.js).
 import { h, uiRoot, play } from './hud-dom.js';
 import { EMBLEM_SVG } from './hud-art.js';
-import { cleanRoom, cleanName, modeHref, readLaunch, ROOM_MAX, NAME_MAX } from './story-words.js';
+import { cleanRoom, cleanName, modeHref, readLaunch, shareAddress, ROOM_MAX, NAME_MAX } from './story-words.js';
 
 const NAME_KEY = 'memory-game-name';
 const remembered = () => { try { return cleanName(localStorage.getItem(NAME_KEY) || ''); } catch (e) { return ''; } };
@@ -27,6 +27,31 @@ export function createMenus(game) {
   // The room this page hosts or joined: the live net's code first, then what the URL asked for.
   const launchMode = () => (game.launch && game.launch.mode) || readLaunch(location.search).mode;
   const roomCode = fallback => cleanRoom((game.net && game.net.room) || fallback || (game.launch && game.launch.room) || '');
+
+  // Where friends open the game (the host's cards), asked once of relay/server.js: on the host's own
+  // computer the page is localhost, which means nothing to anyone else. null until known, '' for none.
+  let shareAt = null, asking = null;
+  function askShare() {
+    if (!asking) {
+      asking = (async () => {
+        let lan = [];
+        if (!(game.launch && game.launch.relay) && typeof fetch === 'function') {
+          try { const r = await fetch('/relay/health', { cache: 'no-store' }); if (r.ok) lan = (await r.json()).lan || []; } catch (e) { /* no relay here */ }
+        }
+        shareAt = shareAddress(location, lan);
+        return shareAt;
+      })();
+    }
+    return asking;
+  }
+  // A line that names the address once it is known: say(at) with at '' or the address.
+  function withShare(say) {
+    const el = h('p.lh-fine');
+    const fill = at => el.replaceChildren(...say(at ? h('strong.lh-share', null, at) : null));
+    fill(shareAt);
+    if (shareAt == null) askShare().then(at => { if (el.isConnected || current) fill(at); });
+    return el;
+  }
 
   // Clicks inside the menu never fall through to the canvas.
   root.addEventListener('mousedown', e => e.stopPropagation());
@@ -160,7 +185,8 @@ export function createMenus(game) {
     const name = cleanName(launch.name) || (game.localPlayer && game.localPlayer.name) || '';
     const body = hosting
       ? [h('p.lh-lede', null, 'Hosting room'), h('div.lh-room', { 'aria-live': 'polite' }, code),
-        h('p.lh-fine', null, 'Friends open the game, choose Multiplayer, then Join a world, and type this code.')]
+        withShare(at => (at ? ['Friends open ', at, ', choose Multiplayer, then Join a world, and type this code.']
+          : ['Friends open the game, choose Multiplayer, then Join a world, and type this code.']))]
       : [h('p.lh-lede.lh-joining', null, 'Joining room ', code, name ? [' as ', h('span.lh-who', null, name)] : null)];
     const card = h('div.lh-card.lh-card--title.lh-card--launch', { dataset: { launch: launch.mode } },
       h('h1.lh-title', { id: 'lh-title' }, 'Memory Game'),
@@ -234,7 +260,7 @@ export function createMenus(game) {
     const roomBlock = hosting
       ? h('div.lh-room-pause', null,
         h('div.lh-row', null, h('span.lh-label-text', null, 'Room code'), h('strong.lh-room-code.lh-room-code--small', null, code || '....')),
-        h('p.lh-fine', null, 'Friends join with this code.'),
+        withShare(at => (at ? ['Friends open ', at, ' and join with this code.'] : ['Friends join with this code.'])),
         h('div.lh-row', null, h('span.lh-label-text', null, 'Fighting'), fight))
       : null;
 

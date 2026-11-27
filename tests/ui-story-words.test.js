@@ -74,3 +74,13 @@ test('no em dash anywhere the player reads', () => {
   const all = [...WORK, pinnedLine('prologue'), pinnedLine('balanced'), pinnedLine('done'), ...endingLines(2), nameHeading('sheep'), nameHeading('x')];
   for (const s of all) assert.ok(!s.includes(EM_DASH), s);
 });
+
+test('the host tells friends where to open the game', async () => {
+  const { shareAddress } = await import('../src/ui/story-words.js');
+  const lan = ['http://192.168.1.20:8080/', 'http://10.0.0.5:8080/'];
+  assert.equal(shareAddress({ hostname: 'localhost', host: 'localhost:8080', pathname: '/' }, lan), '192.168.1.20:8080', 'localhost means nothing to anyone else');
+  assert.equal(shareAddress({ hostname: '127.0.0.1', host: '127.0.0.1:8080', pathname: '/index.html' }, lan), '192.168.1.20:8080');
+  assert.equal(shareAddress({ hostname: 'localhost', host: 'localhost:8080', pathname: '/' }, []), '', 'no network: say nothing');
+  assert.equal(shareAddress({ hostname: '192.168.1.20', host: '192.168.1.20:8080', pathname: '/' }, []), '192.168.1.20:8080');
+  assert.equal(shareAddress({ hostname: 'someone.github.io', host: 'someone.github.io', pathname: '/memory-game/' }), 'someone.github.io/memory-game/');
+});

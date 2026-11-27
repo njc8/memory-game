@@ -66,6 +66,17 @@ export function joinFrame(route, body, binary) {
   return Buffer.concat([Buffer.from([head.length]), head, body]);
 }
 
+// The addresses other computers on this network reach the server at: only when it listens on every interface.
+export function lanAddresses(port, host = '0.0.0.0', ifaces = os.networkInterfaces()) {
+  if (host !== '0.0.0.0' && host !== '::') return [];
+  const out = [];
+  for (const list of Object.values(ifaces || {})) {
+    for (const n of list || []) if ((n.family === 'IPv4' || n.family === 4) && !n.internal) out.push(`http://${n.address}:${port}/`);
+  }
+  return out;
+}
+const fromThisComputer = req => /^(127\.|::1$|::ffff:127\.)/.test(String((req.socket && req.socket.remoteAddress) || ''));
+
 export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve(HERE, '..'), maxClients = 40, maxRooms = 500,
   maxPayload = 16 * 1024 * 1024, heartbeatMs = 20000, log = console.log } = {}) {
   root = path.resolve(root);
@@ -80,7 +91,9 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
     if (url === RELAY_PATH + '/health') {
       let peers = 0;
       for (const r of rooms.values()) peers += r.peers.size;
-      const body = JSON.stringify({ ok: true, rooms: rooms.size, peers });
+      // `lan` goes only to a browser on this computer (the host's page, to tell friends where to go), so a
+      // relay on a public machine never lists its private addresses to strangers.
+      const body = JSON.stringify({ ok: true, rooms: rooms.size, peers, ...(fromThisComputer(req) ? { lan: lanAddresses(relay.port, host) } : {}) });
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(req.method === 'HEAD' ? undefined : body);
       return;
@@ -254,11 +267,7 @@ if (isMain) {
   relay.listen().then(() => {
     const p = relay.port;
     console.log(`Memory Game on http://${host === '0.0.0.0' ? 'localhost' : host}:${p}/  (relay at ${RELAY_PATH})`);
-    if (host === '0.0.0.0') {
-      for (const list of Object.values(os.networkInterfaces())) {
-        for (const n of list || []) if (n.family === 'IPv4' && !n.internal) console.log(`  on this network: http://${n.address}:${p}/`);
-      }
-    }
+    for (const url of lanAddresses(p, host)) console.log(`  on this network: ${url}`);
   }).catch(e => { console.error('[relay] could not start:', e.message); process.exit(1); });
   const stop = () => relay.close().then(() => process.exit(0));
   process.on('SIGINT', stop);
