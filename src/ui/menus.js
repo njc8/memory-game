@@ -7,7 +7,8 @@
 // or Join a world (room code and name). Modes are chosen by URL (docs/PHASE2.md), so those buttons load
 // ?mode=host or ?mode=join&room=ABCD&name=Sam. A page launched that way shows its own first card instead:
 // "Hosting room ABCD" with the code large enough to read across a room, or "Joining room ABCD as Sam",
-// and a Begin button. In a hosted game the pause card shows the room code too.
+// and a Begin button. In a hosted game the pause card shows the room code too, and the host's switch for
+// whether players can hurt each other (setting 'pvp', applied by main.js).
 import { h, uiRoot, play } from './hud-dom.js';
 import { EMBLEM_SVG } from './hud-art.js';
 import { cleanRoom, cleanName, modeHref, readLaunch, ROOM_MAX, NAME_MAX } from './story-words.js';
@@ -220,10 +221,21 @@ export function createMenus(game) {
     const hosting = mode === 'host' || (game.net && game.net.role === 'host');
     const joined = !hosting && (mode === 'join' || (game.net && game.net.role === 'client'));
     const code = hosting ? roomCode() : '';
+    // The host decides whether players can hurt each other (nothing is ever lost either way).
+    const fight = h('button.lh-toggle', { type: 'button', title: 'Players can hurt each other. Nothing is ever lost.' });
+    const paintFight = on => { fight.setAttribute('aria-pressed', String(on)); fight.textContent = on ? 'Fighting on' : 'Fighting off'; };
+    fight.addEventListener('click', e => {
+      e.stopPropagation();
+      const on = fight.getAttribute('aria-pressed') !== 'true';
+      set('pvp', on); paintFight(on);
+      play(game, 'ui:click');
+    });
+    paintFight(!(game.config && game.config.creative && game.config.creative.pvp === false));
     const roomBlock = hosting
       ? h('div.lh-room-pause', null,
         h('div.lh-row', null, h('span.lh-label-text', null, 'Room code'), h('strong.lh-room-code.lh-room-code--small', null, code || '....')),
-        h('p.lh-fine', null, 'Friends join with this code.'))
+        h('p.lh-fine', null, 'Friends join with this code.'),
+        h('div.lh-row', null, h('span.lh-label-text', null, 'Fighting'), fight))
       : null;
 
     const forgetSlot = h('div.lh-forget');

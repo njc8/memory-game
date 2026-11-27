@@ -92,6 +92,12 @@ async function boot() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(game.settings)); } catch (e) { /* ignore */ }
     bus.emit('settings:changed', { key, value });
   };
+  // The host's fighting switch (its pause card) is kept with this browser's settings and read live by the
+  // authority. Only a host applies it: whether players can hurt each other is the host's rule.
+  if (multi && !join) {
+    if (typeof game.settings.pvp === 'boolean') CONFIG.creative.pvp = game.settings.pvp;
+    bus.on('settings:changed', ({ key, value }) => { if (key === 'pvp') CONFIG.creative.pvp = !!value; });
+  }
 
   // ---- world
   say('remembering the land');
