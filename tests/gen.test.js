@@ -1,5 +1,5 @@
-// World generation (lane G): determinism, speed, water, caves, ores, the cabin, spawn and the memories.
-// Run with `node --test tests/`.
+// World generation (lane G): determinism, speed, water, caves, ores, the cabin, the yard and the plants.
+// Run with `node --test 'tests/*.test.js'`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/config.js';
@@ -178,17 +178,17 @@ test('at least ten diamond veins show in cave walls', () => {
   assert.ok(showing >= 10, 'diamond veins touching cave air: ' + showing);
 });
 
-test('spawn is standable and looks straight at the cabin', () => {
+// The story wakes you at the desk (tests/gen-story.test.js); the yard point is where you can wake later.
+test('the yard point is standable and looks straight at the cabin', () => {
   for (const seed of [SEED, 777, 31337]) {
     const { world, res } = gen(seed);
-    const s = res.spawn, x = Math.floor(s.x), y = Math.floor(s.y), z = Math.floor(s.z);
-    assert.ok(solid(world, x, y - 1, z), 'solid ground under spawn');
+    const s = res.yard, x = Math.floor(s.x), y = Math.floor(s.y), z = Math.floor(s.z);
+    assert.ok(solid(world, x, y - 1, z), 'solid ground under the yard point');
     assert.equal(world.get(x, y, z), AIR);
     assert.equal(world.get(x, y + 1, z), AIR);
-    assert.deepEqual(world.spawn, s);
     const c = res.info.cabin;
     const dx = c.x + 0.5 - s.x, dz = c.z + 0.5 - s.z, d = Math.hypot(dx, dz);
-    assert.ok(d >= 8 && d <= 11, 'spawn ' + d + ' from the cabin');
+    assert.ok(d >= 8 && d <= 11, 'yard point ' + d + ' from the cabin');
     assert.ok(-Math.sin(s.yaw) * dx / d - Math.cos(s.yaw) * dz / d > 0.97, 'yaw faces the cabin');
     // line of sight from the eye to the cabin's middle: the first solid block belongs to the cabin
     const ex = s.x, ey = s.y + 1.62, ez = s.z, tx = c.x + 0.5, ty = c.y + 2.5, tz = c.z + 0.5;

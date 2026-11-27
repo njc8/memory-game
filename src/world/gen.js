@@ -10,14 +10,16 @@
 //   terrain  heightmap, regions, the cabin yard, soil, stone, water
 //   caves    spaghetti tunnels, caverns, entrance tunnels near spawn
 //   ores     veins by depth, cliff-face coal and iron, diamonds in cave walls
-//   places   the cabin, garden, path, boulders with ore, spawn
+//   places   the cabin, garden, path, boulders with ore, the yard point
+//   story    the prologue: the desk and its paper, the lamp, the red flower by the door
 //   plants   trees, pumpkins, flowers, tall grass
 import { BLOCK } from './blocks.js';
 import { makeNoise, mixSeed, rng } from './noise.js';
 import { shapeTerrain, fillTerrain } from './gen-terrain.js';
 import { carveCaves } from './gen-caves.js';
 import { placeOres } from './gen-ores.js';
-import { buildPlaces, placeSpawn } from './gen-places.js';
+import { buildPlaces, placeYard } from './gen-places.js';
+import { furnishPrologue, placeStorySpawn } from './gen-story.js';
 import { growPlants } from './gen-plants.js';
 
 // Offsets in blocks from the world centre; +x is east, -z is north.
@@ -61,9 +63,18 @@ function createContext(world, seed) {
   };
 }
 
-// generate(world, seed) -> { spawn: {x, y, z, yaw}, notes: [] }
+// generate(world, seed, { mode }) builds the world for a launch mode:
+//   'story' (default): the island with the prologue in the cabin.
+//     -> { spawn, notes: [], desk, cabin: {x0, z0, x1, z1}, flower, papers, yard, info }
+//     spawn   {x, y, z, yaw} at the desk, facing it (also world.spawn)
+//     desk    {x, y, z} the table the paper stands on
+//     papers  [{x, y, z}] the paper stack blocks on the desk
+//     cabin   the footprint, walls included, inclusive block coordinates
+//     flower  {x, y, z} the red flower beside the doorstep
+//     yard    {x, y, z, yaw} a wake point on the yard, looking at the cabin
 // The generated world plants no written notes; players write their own on signs.
-export function generate(world, seed) {
+export function generate(world, seed, { mode = 'story' } = {}) {
+  if (mode !== 'story') throw new Error('generate: unknown world mode ' + mode);
   const t0 = now();
   const ctx = createContext(world, seed | 0);
   ctx.data.fill(0);
@@ -74,15 +85,19 @@ export function generate(world, seed) {
   phase('caves', carveCaves);
   phase('ores', placeOres);
   phase('places', buildPlaces);
+  phase('story', furnishPrologue);
   phase('plants', growPlants);
   phase('tops', () => world.recomputeTops());
-  const spawn = placeSpawn(ctx);
+  const yard = placeYard(ctx);
+  const spawn = placeStorySpawn(ctx);
   world.spawn = spawn;
   const total = Math.round(now() - t0);
+  ctx.info.mode = mode;
   ctx.info.ms = total;
   ctx.info.phases = ms;
-  // Read by tests and the smoke run (game.world.genInfo); not part of the saved world.
+  // Read by tests, the smoke run and the story (game.world.genInfo); not part of the saved world.
   world.genInfo = ctx.info;
   if (typeof console !== 'undefined' && console.info) console.info('[gen] island generated in ' + total + ' ms', JSON.stringify(ms));
-  return { spawn, notes: [], info: ctx.info };
+  const { desk, papers, cabin, flower } = ctx.info.story;
+  return { spawn, notes: [], desk, cabin, flower, papers, yard, info: ctx.info };
 }

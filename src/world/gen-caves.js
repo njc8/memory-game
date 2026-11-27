@@ -173,7 +173,7 @@ function worm(ctx, sx0, sz0, kind, target, rand) {
 function carveEntrances(ctx, caverns) {
   const { sx, sea, H, maxCarve, L } = ctx;
   const rand = ctx.rand(21);
-  const c = L.cabin, spx = c.x + 4, spz = c.z + 9;   // the spawn column (see placeSpawn)
+  const c = L.cabin, spx = c.x + 4, spz = c.z + 9;   // the yard point (see placeYard)
   const ok = (x, z) => {
     if (x < 8 || z < 8 || x >= ctx.sx - 8 || z >= ctx.sz - 8) return false;
     for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
