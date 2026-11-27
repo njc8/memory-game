@@ -34,7 +34,7 @@ Water exists only at or below sea level and only where terrain is below it (lake
 | coal_ore | stone, y < 62, plus cliff faces | 4-10 | >= 1500 |
 | iron_ore | stone, y < 48 | 3-8 | >= 900 |
 | gold_ore | stone, y < 32 | 2-6 | >= 250 |
-| moonstone_ore | stone, y < 22 | 1-4 | >= 120, and at least 10 veins touching cave air |
+| diamond_ore | stone, y < 22 | 1-4 | >= 120, and at least 10 veins touching cave air |
 
 - Surface outcrops: within 30 blocks of spawn place 3-4 small stone boulders/outcrops with at least two visible coal_ore blocks and one visible iron_ore block, so a new player finds stone and ore in the first minute.
 

@@ -12,24 +12,25 @@ Crafting is instant and generous: crafting your first planks remembers every woo
 ## items.js
 
 - Block items: every block in `BLOCKS` with `render !== 'none'`, `breakable`, except `water`, `deep_stone`. Key and name from the block; `kind: 'block'`, `blockId`, `category` from the block.
-- Materials (`kind: 'material'`): `stick` Stick, `coal` Coal, `raw_iron` Raw Iron, `iron_ingot` Iron Ingot, `raw_gold` Raw Gold, `gold_ingot` Gold Ingot, `moonstone` Moonstone.
-- Tools (`kind: 'tool'`): tiers wood 1, stone 2, iron 3, moonstone 4 with keys `wood_pickaxe`, `stone_axe`, `iron_shovel`, `moon_sword` etc. (`<tier>_<type>`, tiers `wood stone iron moon`, types `pickaxe axe shovel sword`). Names like "Wooden Pickaxe", "Stone Axe", "Iron Shovel", "Moonstone Sword". `toolOf(key)` returns `{type, tier, speed: TOOL_SPEED[tier]}` for tools, null otherwise.
-- `damageOf(key)`: hand or non-tool 1; sword 4/5/6/7, axe 3/4/5/6, pickaxe 2/3/4/5, shovel 2/2/3/4 by tier.
+- Materials (`kind: 'material'`): `stick` Stick, `coal` Coal, `raw_iron` Raw Iron, `iron_ingot` Iron Ingot, `raw_gold` Raw Gold, `gold_ingot` Gold Ingot, `diamond` Diamond, `leather` Leather.
+- Tools (`kind: 'tool'`): five materials, keys `<material>_<type>` with materials `wood stone iron gold diamond` and types `pickaxe axe shovel sword` (`wood_pickaxe`, `gold_axe`, `diamond_sword` ...). Names like "Wooden Pickaxe", "Stone Axe", "Iron Shovel", "Golden Sword", "Diamond Pickaxe". `toolOf(key)` returns `{type, tier, speed}`: wood tier 1 speed 2, stone tier 2 speed 4, iron tier 3 speed 6, gold tier 1 speed 12 (fast but only harvests what wood can), diamond tier 4 speed 9; null for non-tools.
+- `damageOf(key)`: hand or non-tool 1; by material wood / gold / stone / iron / diamond: sword 4/4/5/6/7, axe 3/3/4/5/6, pickaxe 2/2/3/4/5, shovel 2/2/2/3/4.
 - Categories for the catalog, in this order: Nature, Building, Wool, Ores & metals, Light, Furniture, Tools, Materials.
 
 ## memories.js - what unlocks what
 
 Three kinds of rule:
 
-1. **collect** - remembered when harvested (`authority.breakBlock` calls `collect(player, block.drops)`; a block's `drops` already lists extra items, e.g. `coal_ore` drops `coal_ore` and `coal`). Animals also call `collect` (`wool_white` from sheep, coloured wool from coloured sheep).
+1. **collect** - remembered when harvested (`authority.breakBlock` calls `collect(player, block.drops)`; a block's `drops` already lists extra items, e.g. `coal_ore` drops `coal_ore` and `coal`). Animals also call `collect` (`wool_white` from sheep, coloured wool from coloured sheep, `leather` from cows).
 2. **craft** - shown with a **Craft** button once every item in `needs` is remembered; one click remembers it and puts it in the satchel.
 3. **group** - remembered automatically, all together, the moment any `trigger` item is remembered (from collecting or crafting).
 
 | Item(s) | Rule |
 |---|---|
-| grass, dirt, sand, gravel, clay, snow, path, oak_log, birch_log, pine_log, oak_leaves, birch_leaves, pine_leaves, the four flowers, tall_grass, pumpkin, hay_bale, stone, cobblestone, sandstone, coal_ore, iron_ore, gold_ore, moonstone_ore, coal, raw_iron, raw_gold, moonstone, wool_white, crafting_table, chest | collect |
+| grass, dirt, sand, gravel, clay, snow, path, oak_log, birch_log, pine_log, oak_leaves, birch_leaves, pine_leaves, the four flowers, tall_grass, pumpkin, hay_bale, stone, cobblestone, sandstone, coal_ore, iron_ore, gold_ore, diamond_ore, coal, raw_iron, raw_gold, diamond, wool_white, leather, crafting_table, chest | collect |
 | oak_planks / birch_planks / pine_planks | craft, needs the matching log |
-| **Woodworking** group, trigger any planks: stick, crafting_table, chest, bookshelf, wood_pickaxe, wood_axe, wood_shovel, wood_sword | group |
+| **Woodworking** group, trigger any planks: stick, crafting_table, chest, wood_pickaxe, wood_axe, wood_shovel, wood_sword | group |
+| bookshelf | craft: oak_planks + leather |
 | **Stoneworking** group, trigger cobblestone: stone_pickaxe, stone_axe, stone_shovel, stone_sword, furnace, stone_bricks | group |
 | torch | craft: stick + coal |
 | coal_block | craft: coal |
@@ -39,7 +40,8 @@ Three kinds of rule:
 | bricks | craft: clay + furnace |
 | **Ironworking** group, trigger iron_ingot: iron_pickaxe, iron_axe, iron_shovel, iron_sword, iron_block, lantern | group |
 | gold_block | craft: gold_ingot |
-| **Moonstone** group, trigger moonstone: moon_pickaxe, moon_axe, moon_shovel, moon_sword, moonstone_block | group |
+| **Goldworking** group, trigger gold_ingot: gold_pickaxe, gold_axe, gold_shovel, gold_sword | group |
+| **Diamond** group, trigger diamond: diamond_pickaxe, diamond_axe, diamond_shovel, diamond_sword, diamond_block | group |
 | wool_red | craft: wool_white + flower_red |
 | wool_yellow | craft: wool_white + flower_yellow |
 | wool_blue | craft: wool_white + flower_blue |
@@ -58,7 +60,8 @@ Every item needs one plain, specific sentence telling the player how to remember
 - Oak Log: "Hold left click on an oak tree in the meadow or the forest."
 - Coal Ore: "Look for dark-flecked stone on rocks near the cabin and in caves. Mine it with any pickaxe."
 - Iron Ore: "Peach-flecked stone in caves and cliffs. It needs a stone pickaxe."
-- Moonstone Ore: "Pale blue glints deep in the caves. It needs an iron pickaxe."
+- Diamond Ore: "Pale blue gems deep in the caves, below the other ores. It needs an iron pickaxe."
+- Leather: "Cows leave leather behind when you defeat them."
 - White Wool: "Gently hit a sheep."
 - Oak Planks: "Remember an oak log, then craft planks here."
 - Wooden tools: "Craft any planks to remember woodworking."
@@ -70,7 +73,7 @@ Per the contract: 36 slots (0-8 hotbar, 9-35 satchel), no duplicates, `add` fill
 
 ## icons.js
 
-Hand-drawn 64 x 64 canvas icons, cached by key. Blocks as small isometric cubes (top lighter, right side darker) with a 1.5 px ink outline and a hint of the block's pattern (plank lines, ore flecks in the accent colour, brick mortar, wool stitches); flowers, tall grass, torch and lantern as little drawings; tools as drawn shapes (handle in wood brown, head in the tier colour wood `#b88a58`, stone `#9d9e98`, iron `#dcdad4`, moonstone `#9fd8f0`); materials as simple shapes. Keep the ink colour fixed brown `#4f3f35` inside icons so they read on both paper and night UI. Draw with a slight hand wobble.
+Hand-drawn 64 x 64 canvas icons, cached by key. Blocks as small isometric cubes (top lighter, right side darker) with a 1.5 px ink outline and a hint of the block's pattern (plank lines, ore flecks in the accent colour, brick mortar, wool stitches); flowers, tall grass, torch and lantern as little drawings; tools as drawn shapes (handle in wood brown, head in the tier colour wood `#b88a58`, stone `#9d9e98`, iron `#dcdad4`, gold `#e8c24a`, diamond `#7fe3e6`); materials as simple shapes. Keep the ink colour fixed brown `#4f3f35` inside icons so they read on both paper and night UI. Draw with a slight hand wobble.
 
 ## The satchel screen (`inventoryScreen.js`, `styles/inventory.css`)
 
