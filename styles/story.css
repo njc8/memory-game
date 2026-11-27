@@ -73,8 +73,10 @@
 .st-row.is-gone { animation: st-row-gone 0.45s ease forwards; }
 @keyframes st-row-gone { to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; } }
 
-/* the pencil line drawn through it all when you step outside */
-.st-strike { position: absolute; left: 0; top: 0; }
+/* the pencil line drawn through it all when you step outside; when the day is done the work is not crossed
+   out any more (it would cross out "All caught up"): both lists live in one day */
+.st-strike { position: absolute; left: 0; top: 0; transition: opacity 1.4s ease; }
+.st-story[data-phase="done"] .st-strike { opacity: 0; }
 
 /* once you are outside, the work list steps back */
 .st-story.is-out .st-work { opacity: 0.7; transform: scale(0.94); }
