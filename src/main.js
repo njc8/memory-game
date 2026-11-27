@@ -291,19 +291,23 @@ async function boot() {
     catch (e) { failures[lane] = (failures[lane] || 0) + 1; if (failures[lane] <= 3) console.error('[loop] lane ' + lane + ': update failed', e); }
   }
 
+  // The shared simulation: time, creatures, health, the story, autosave.
+  function simulate(dt) {
+    if (!running()) return;
+    if (game.time.update(dt)) bus.emit('time:phase', { phase: game.time.phase(), day: game.time.day });
+    game.entities.update(dt);
+    regen();
+    if (game.story) step('S', game.story, dt);
+    saveTimer += dt;
+    if (saveTimer > CONFIG.save.autosaveSeconds) { saveTimer = 0; save.write(game); }
+  }
+
   function frame(now) {
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     clockSec += dt;
     try {
-      if (running()) {
-        if (game.time.update(dt)) bus.emit('time:phase', { phase: game.time.phase(), day: game.time.day });
-        game.entities.update(dt);
-        regen();
-        if (game.story) step('S', game.story, dt);
-        saveTimer += dt;
-        if (saveTimer > CONFIG.save.autosaveSeconds) { saveTimer = 0; save.write(game); }
-      }
+      simulate(dt);
       if (game.mode === 'play') { game.controller.update(dt); game.interaction.update(dt); }
       else if (game.controller.placeCamera) game.controller.placeCamera(dt);
       if (game.net) step('M1', game.net, dt);
@@ -323,6 +327,26 @@ async function boot() {
   // The loop starts behind the loading screen, so a client's world is meshed by the time it shows.
   requestAnimationFrame(frame);
 
+  // A hidden tab gets no animation frames, so a host in a background tab would stop creatures, time and
+  // snapshots for everyone. While the host's tab is hidden, a worker's timer (not throttled like the
+  // page's own) runs the simulation and the net at 20 Hz; nothing is drawn. Frames take over again
+  // when the tab comes back, from the same clock.
+  function background() {
+    const now = performance.now();
+    const gap = Math.min(1, Math.max(0, (now - last) / 1000)), n = Math.ceil(gap / 0.05), dt = n ? gap / n : 0;
+    last = now;
+    try {
+      for (let i = 0; i < n; i++) {
+        clockSec += dt;
+        simulate(dt);
+        if (game.net) step('M1', game.net, dt);
+      }
+    } catch (e) {
+      if (frameErrors++ < 8) console.error('[loop] background step failed', e);
+    }
+  }
+  if (multi && !join) keepAwake(background);
+
   if (join) {
     say('finding the others');
     try {
@@ -341,6 +365,23 @@ async function boot() {
     canContinue: !!saved,
     launch: { mode: launch.mode, room: (game.net && game.net.room) || launch.room, name: me.name },
   });
+}
+
+// Calls tick about 20 times a second while the page is hidden, from a worker's timer.
+function keepAwake(tick) {
+  let worker = null;
+  const start = () => {
+    if (worker) return;
+    try {
+      const src = 'let t = null; onmessage = e => { clearInterval(t); if (e.data > 0) t = setInterval(() => postMessage(0), e.data); };';
+      worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      worker.onmessage = () => { if (document.hidden) tick(); };
+      worker.postMessage(50);
+    } catch (e) { worker = null; console.warn('[boot] no background timer: a hidden host tab will pause the world', e); }
+  };
+  const stop = () => { if (worker) { worker.terminate(); worker = null; } };
+  document.addEventListener('visibilitychange', () => (document.hidden ? start() : stop()));
+  if (document.hidden) start();
 }
 
 // The loading screen turns into a short note (the net's own words for what went wrong, when it has them)
