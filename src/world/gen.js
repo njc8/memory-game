@@ -1,0 +1,82 @@
+// World generation: one island remembered by a child. Pure JS (no three.js, no DOM).
+//
+// The geography is fixed (LAYOUT below) so every playthrough and every gallery visitor walks the same
+// island; the seed only changes the detail: exact shapes, tree spots, cave paths, ore veins.
+// Saves regenerate the world from the seed and replay edits on top, so generation is deterministic
+// and engine-independent (see noise.js).
+//
+// Phases, each in its own module and each with its own random streams (changing one phase never
+// reshuffles another):
+//   terrain  heightmap, regions, the cabin yard and the lookout ledge, soil, stone, water
+import { BLOCK } from './blocks.js';
+import { makeNoise, mixSeed, rng } from './noise.js';
+import { shapeTerrain, fillTerrain } from './gen-terrain.js';
+
+// Offsets in blocks from the world centre; +x is east, -z is north.
+export const LAYOUT = {
+  meadow: { dx: 0, dz: 0, r: 22 },
+  lake: { dx: 28, dz: -26, rx: 13, rz: 9 },
+  forest: { dx: -34, dz: 28, r: 26 },
+  grove: { dx: 36, dz: 30, r: 20 },
+  highlands: { dx: -46, dz: -42, r: 40 },
+  coastR: 108,
+  cabin: { dx: 0, dz: -10 },
+};
+
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+function createContext(world, seed) {
+  const sx = world.sx, sz = world.sz, cx = Math.floor(sx / 2), cz = Math.floor(sz / 2);
+  const B = {};
+  for (const key in BLOCK) B[key] = BLOCK[key].id;
+  const abs = o => Object.assign({}, o, { x: cx + o.dx, z: cz + o.dz });
+  const L = { cx, cz, coastR: LAYOUT.coastR };
+  for (const k of ['meadow', 'lake', 'forest', 'grove', 'highlands', 'cabin']) L[k] = abs(LAYOUT[k]);
+  const noises = new Map();
+  const n = sx * sz;
+  return {
+    world, seed, sx, sy: world.sy, sz, sea: world.sea, plane: sx * sz, data: world.data, B, L,
+    // Seeded noise generator and random stream, each keyed by a salt so phases stay independent.
+    noise(salt) { if (!noises.has(salt)) noises.set(salt, makeNoise(mixSeed(seed, salt))); return noises.get(salt); },
+    rand(salt) { return rng(mixSeed(seed, 0x51ed + salt)); },
+    hashSeed(salt) { return mixSeed(seed, 0x7a11 + salt) | 0; },
+    H: new Int16Array(n),          // terrain height (top solid block of the base terrain) per column
+    meadow: new Float32Array(n),   // region weights 0..1
+    forest: new Float32Array(n),
+    grove: new Float32Array(n),
+    high: new Float32Array(n),     // highlands: 0 at the edge, 1 at the mountain heart
+    land: new Float32Array(n),     // 1 on the island, 0 out at sea
+    lakeD: new Float32Array(n),    // normalised distance from the lake centre (1 = water's edge)
+    maxCarve: new Int16Array(n),   // caves may not carve above this y in the column
+    reserved: new Uint8Array(n),   // 1 = keep clear of trees and flowers (cabin yard, path, posts, mouths)
+    notes: [],
+    info: { mouths: [] },
+  };
+}
+
+// Spawn on the cabin yard, south of the cabin.
+function placeSpawn(ctx) {
+  const c = ctx.info.cabin, x = c.x + 4, z = c.z + 9;
+  return { x: x + 0.5, y: ctx.world.topY(x, z) + 1, z: z + 0.5, yaw: 0 };
+}
+
+// generate(world, seed) -> { spawn: {x, y, z, yaw}, notes: [{x, y, z, text}] }
+export function generate(world, seed) {
+  const t0 = now();
+  const ctx = createContext(world, seed | 0);
+  ctx.data.fill(0);
+  const ms = {};
+  const phase = (name, fn) => { const t = now(); fn(ctx); ms[name] = Math.round(now() - t); };
+  phase('shape', shapeTerrain);
+  phase('fill', fillTerrain);
+  phase('tops', () => world.recomputeTops());
+  const spawn = placeSpawn(ctx);
+  world.spawn = spawn;
+  const total = Math.round(now() - t0);
+  ctx.info.ms = total;
+  ctx.info.phases = ms;
+  // Read by tests and the smoke run (game.world.genInfo); not part of the saved world.
+  world.genInfo = ctx.info;
+  if (typeof console !== 'undefined' && console.info) console.info('[gen] island generated in ' + total + ' ms', JSON.stringify(ms));
+  return { spawn, notes: ctx.notes, info: ctx.info };
+}
