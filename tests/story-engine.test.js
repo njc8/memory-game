@@ -262,10 +262,13 @@ test('balance: eight ticks stop the refill; each paper clears four; at zero the 
   assert.equal(s.story.state.phase, 'done');
   assert.deepEqual(named(s, 'story:phase').at(-1), { phase: 'done' });
   assert.deepEqual(named(s, 'story:inbox').at(-1), { count: 0 });
+  for (const y of [22, 23]) assert.equal(s.world.get(41, y, 42), AIR, 'the papers left on the desk lift away');
+  assert.ok(s.rec.pops.some(([x, y, z, id, grow]) => x === 41 && y === 22 && id === PAPER && grow === false), 'with a pop');
   run(s, 3);
-  assert.equal(s.world.get(41, 24, 42), AIR, 'the desk stays clear');
-  breakAt(s, 41, 23, 42);
-  assert.equal(s.story.state.inbox, 0);
+  for (const y of [22, 23, 24]) assert.equal(s.world.get(41, y, 42), AIR, 'the desk stays clear');
+  s.world.set(41, 22, 42, PAPER, { by: 'local' });
+  breakAt(s, 41, 22, 42);
+  assert.equal(s.story.state.inbox, 0, 'a paper put back on the desk is no more work');
   s.story.tick(ITEM_IDS[8]);
   assert.equal(s.story.state.ticks, 9, 'the play list carries on');
   assert.ok(Math.abs(s.story.state.colour - 9 / 12) < 1e-9);
@@ -381,3 +384,14 @@ test('a story without places or a renderer colour level still runs', () => {
   assert.equal(story.state.ticks, 1);
 });
 
+test('save and load: a day already done comes back with the desk clear', () => {
+  const s = setup();
+  const saved = { ...s.story.toJSON(), phase: 'done', inbox: 0 };
+  for (const id of ITEM_IDS.slice(0, 8)) saved.items[id] = { done: true, at: 1 };
+  const t = setup();
+  assert.equal(t.world.get(41, 22, 42), PAPER);
+  t.story.fromJSON(saved);
+  assert.equal(t.story.state.phase, 'done');
+  for (const y of [22, 23, 24]) assert.equal(t.world.get(41, y, 42), AIR, 'no paper left from an older save');
+  assert.equal(t.rec.pops.length, 0, 'quietly, at load');
+});

@@ -7,7 +7,8 @@
 //   outside   the play list ticks; each tick brings back 1/12 of the colour. The inbox refills (+1 every
 //             40 s, +2 per desk paper) until 8 ticks: phase balanced.
 //   balanced  the inbox stops refilling; each desk paper counts it down by 4. At 0: phase done.
-//   done      the desk stays clear and the game carries on; the play list still ticks.
+//   done      any paper left on the desk lifts away, the desk stays clear and the game carries on; the
+//             play list still ticks.
 //
 // createStory(game, places?) -> { update(dt), state, toJSON(), fromJSON(o), items }
 // places is generate()'s result ({desk, cabin: {x0,z0,x1,z1}, flower, yard, papers}); defaults to
@@ -77,6 +78,7 @@ export function createStory(game, places = game.places) {
     if (state.phase === phase) return;
     state.phase = phase;
     if (phase !== 'prologue') { if (game.time) game.time.speed = 1; spawnInYard(); }
+    if (phase === 'done') clearDesk(true);
     bus.emit('story:phase', { phase });
   }
   function setInbox(n) {
@@ -128,6 +130,32 @@ export function createStory(game, places = game.places) {
     }
     return false;
   };
+  // The desk's paper cells: where V1 stacked them, else any paper standing on or above the desk.
+  function deskPapers() {
+    if (Array.isArray(P.papers)) return P.papers;
+    const d = P.desk, id = paperId(), out = [];
+    if (!d || id < 0) return out;
+    for (let x = d.x - 2; x <= d.x + 2; x++) for (let z = d.z - 2; z <= d.z + 2; z++) for (let y = d.y; y <= d.y + 8; y++) {
+      if (world.get(x, y, z) === id) out.push({ x, y, z });
+    }
+    return out;
+  }
+  // Done for today: whatever paper is still on the desk lifts away, so the desk is clear.
+  function clearDesk(show) {
+    pending = [];
+    const id = paperId();
+    if (id < 0) return;
+    const fx = show && game.renderer && game.renderer.effects;
+    for (const c of deskPapers()) {
+      if (world.get(c.x, c.y, c.z) !== id) continue;
+      world.set(c.x, c.y, c.z, AIR, { by: 'story' });
+      if (!fx) continue;
+      try {
+        if (fx.popBlock) fx.popBlock(c.x, c.y, c.z, id, false);
+        if (fx.burst) fx.burst(c.x, c.y, c.z, id, 8);
+      } catch (e) { /* cosmetic */ }
+    }
+  }
   function refillPapers() {
     if (!pending.length) return;
     const id = paperId();
@@ -297,6 +325,7 @@ export function createStory(game, places = game.places) {
         else { game.time.speed = 1; if (clock === 0) game.time.t = bootT; }
       }
       if (phase !== 'prologue') spawnInYard();
+      if (phase === 'done') clearDesk(false);
       applyColour();
       bus.emit('story:phase', { phase, restored: true });
       bus.emit('story:inbox', { count: state.inbox, restored: true });
