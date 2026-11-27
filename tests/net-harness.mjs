@@ -1,0 +1,187 @@
+// A whole game object for node tests of the networking lane: the real world, light, time, authority,
+// items, memories and inventory, with small stand-ins for the parts that need a browser (entities keep the
+// lane V2 snapshot contract, the renderer only counts remeshing). Not a test file itself.
+import { Events } from '../src/core/events.js';
+import { World } from '../src/world/world.js';
+import { createTime } from '../src/core/time.js';
+import { createAuthority } from '../src/core/authority.js';
+import { createLight } from '../src/world/light.js';
+import { items } from '../src/items/items.js';
+import { createMemories } from '../src/items/memories.js';
+import { createInventory } from '../src/items/inventory.js';
+import { makeBody } from '../src/player/physics.js';
+import { configFor, parseLaunch } from '../src/config.js';
+import { BLOCK } from '../src/world/blocks.js';
+
+export const SMALL_WORLD = { sx: 48, sy: 32, sz: 48, chunk: 16, sea: 4 };
+export const GROUND = 10;                               // grass at y 10, so players stand at y 11
+
+export const sleep = ms => new Promise(r => setTimeout(r, ms));
+export async function until(fn, ms = 4000, what = '') {
+  const t0 = Date.now();
+  while (!fn()) {
+    if (Date.now() - t0 > ms) throw new Error('timed out waiting for ' + (what || fn.toString().slice(0, 120)));
+    await sleep(5);
+  }
+}
+
+// A flat test world: deep stone, stone, dirt, grass at GROUND, one tree. Same for every seed.
+export function flatWorld(world) {
+  for (let z = 0; z < world.sz; z++) for (let x = 0; x < world.sx; x++) {
+    world.setRaw(x, 0, z, BLOCK.deep_stone.id);
+    for (let y = 1; y < GROUND - 2; y++) world.setRaw(x, y, z, BLOCK.stone.id);
+    for (let y = GROUND - 2; y < GROUND; y++) world.setRaw(x, y, z, BLOCK.dirt.id);
+    world.setRaw(x, GROUND, z, BLOCK.grass.id);
+  }
+  for (let y = GROUND + 1; y <= GROUND + 4; y++) world.setRaw(30, y, 30, BLOCK.oak_log.id);
+  world.recomputeTops();
+  world.spawn = { x: world.sx / 2 + 0.5, y: GROUND + 1, z: world.sz / 2 + 0.5, yaw: 0 };
+}
+
+// Lane V2's entity contract, kept tiny: spawn, get, damage (sheep are shorn first, as in lane E), setName,
+// snapshot, applySnapshot (keeps the host's ids), upsertPlayer, removePlayer.
+export function fakeEntities(game) {
+  const list = [], byId = new Map();
+  let next = 1;
+  const make = (id, type, x, y, z, extra = {}) => {
+    const e = { id, type, body: { pos: { x, y, z }, hw: 0.42, h: type === 'player' ? 1.8 : 1.25 }, yaw: 0, health: 8, maxHealth: 8, state: 'idle', name: null, ...extra };
+    list.push(e); byId.set(id, e);
+    return e;
+  };
+  const drop = id => { const e = byId.get(id); if (!e) return; byId.delete(id); list.splice(list.indexOf(e), 1); game.bus.emit('entity:removed', { id, type: e.type }); };
+  const api = {
+    list, byId,
+    get: id => byId.get(id) || null,
+    spawn(type, x, y, z, opts = {}) { const e = make('e' + next++, type, x, y, z, opts); game.bus.emit('entity:spawned', { id: e.id, type }); return e; },
+    remove: drop,
+    update() {},
+    occupies: () => false,
+    raycast: () => null,
+    damage(id, amount, { by, dir } = {}) {
+      const e = byId.get(id);
+      if (!e) return false;
+      const p = e.body.pos;
+      if (e.type === 'player') {
+        if (e.playerId && game.players.has(e.playerId)) game.authority.damagePlayer(e.playerId, amount, { type: 'player', by, dir });
+        return true;
+      }
+      if (e.type === 'sheep' && !e.shorn && by != null && game.players.get(by)) {
+        e.shorn = 1;
+        game.memories.collect(game.players.get(by), ['wool_white'], { source: 'mob' });
+        game.bus.emit('entity:sheared', { id, type: e.type, by, keys: ['wool_white'], x: p.x, y: p.y, z: p.z });
+        return true;
+      }
+      e.health -= amount;
+      game.bus.emit('entity:hurt', { id, type: e.type, by, x: p.x, y: p.y, z: p.z });
+      if (e.health <= 0) { game.bus.emit('entity:died', { id, type: e.type, by, x: p.x, y: p.y, z: p.z }); drop(id); }
+      return true;
+    },
+    setName(id, name, by) {
+      const e = byId.get(id);
+      if (!e) return false;
+      e.name = name || null;
+      game.bus.emit('entity:named', { id, type: e.type, name: e.name, by });
+      return true;
+    },
+    snapshot() {
+      return list.map(e => ({ id: e.id, type: e.type, x: e.body.pos.x, y: e.body.pos.y, z: e.body.pos.z, yaw: e.yaw, health: e.health, state: e.state, name: e.name, playerId: e.playerId }));
+    },
+    applySnapshot(snap) {
+      const seen = new Set();
+      for (const s of snap) {
+        seen.add(s.id);
+        const e = byId.get(s.id) || make(s.id, s.type, s.x, s.y, s.z, { puppet: true });
+        Object.assign(e.body.pos, { x: s.x, y: s.y, z: s.z });
+        e.yaw = s.yaw; e.health = s.health; e.state = s.state; e.name = s.name || null;
+      }
+      for (const e of list.slice()) if (e.puppet && !seen.has(e.id)) drop(e.id);
+      api.snapshots++;
+    },
+    snapshots: 0,
+    upsertPlayer(playerId, d) {
+      let e = list.find(x => x.type === 'player' && x.playerId === playerId);
+      if (!e) e = make('e' + next++, 'player', d.x, d.y, d.z, { playerId });
+      Object.assign(e.body.pos, { x: d.x, y: d.y, z: d.z });
+      Object.assign(e, { yaw: d.yaw, pitch: d.pitch, name: d.name, held: d.held, health: d.health, dead: !!d.dead });
+      return e;
+    },
+    removePlayer(playerId) {
+      const e = list.find(x => x.type === 'player' && x.playerId === playerId);
+      if (e) drop(e.id);
+    },
+    playerModel: playerId => list.find(x => x.type === 'player' && x.playerId === playerId) || null,
+  };
+  return api;
+}
+
+// localStorage for node: a Map behind the Storage methods save.js uses.
+export function memoryStorage() {
+  const m = new Map();
+  return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), clear: () => m.clear(), get size() { return m.size; } };
+}
+
+// mode: 'story' | 'host' | 'join'. Returns a game in 'play' with a local player at spawn, like main.js
+// leaves it before it creates game.net (lane M2 creates the net last).
+export function makeGame({ mode = 'host', name = mode === 'host' ? 'Ada' : 'Sam', room = null, relay = null, world: size = SMALL_WORLD } = {}) {
+  const q = mode === 'story' ? '' : '?mode=' + mode + (room ? '&room=' + room : '') + (name ? '&name=' + name : '') + (relay ? '&relay=' + encodeURIComponent(relay) : '');
+  const config = configFor(parseLaunch(q));
+  config.world = { ...size };
+  const bus = new Events();
+  let clock = 0;
+  const seed = config.creative ? config.creative.seed : 1;
+  const game = { config, bus, seed, mode: 'play', players: new Map(), localPlayer: null, clock: () => clock };
+  game.advance = dt => { clock += dt; };
+  game.world = new World(config.world, seed);
+  flatWorld(game.world);
+  game.time = createTime(config.day);
+  game.light = createLight(game.world);
+  game.light.computeAll();
+  game.items = items;
+  game.createInventory = createInventory;
+  game.makePlayer = (id, pname) => {
+    const P = config.player;
+    const p = {
+      id, name: pname, body: makeBody({ halfWidth: P.halfWidth, height: P.height, stepUp: true }),
+      yaw: 0, pitch: 0, health: P.maxHealth, maxHealth: P.maxHealth, dead: false, lastHurt: -99, lastAttack: -9, lastRegen: 0,
+      unlocked: new Set(), inventory: createInventory(), sprinting: false, sneaking: false,
+    };
+    if (config.creative && config.creative.rememberAll) for (const it of items.ITEMS) p.unlocked.add(it.key);
+    return p;
+  };
+  const remesh = { calls: 0, keys: 0 };
+  game.renderer = {
+    remesh,
+    onBlockChanged(x, y, z, keys) { remesh.calls++; remesh.keys += keys ? keys.length : 0; },
+    effects: { burst() {}, popBlock() {}, setBreaking() {}, setHighlight() {} },
+    memory: { stamp() {}, toBytes: () => null, fromBytes() {} },
+  };
+  game.world.addListener((x, y, z, prev, id) => { const keys = game.light.onBlockChanged(x, y, z, prev, id) || []; game.renderer.onBlockChanged(x, y, z, keys); });
+  game.audio = { played: [], play(n, o) { this.played.push([n, o]); }, unlock() {} };
+  const me = game.makePlayer('local', name || 'You');
+  game.players.set(me.id, me);
+  game.localPlayer = me;
+  game.authority = createAuthority(game);
+  game.memories = createMemories(game);
+  game.entities = fakeEntities(game);
+  game.authority.respawn(me.id);
+  // Record every event, for assertions.
+  game.events = [];
+  const emit = bus.emit.bind(bus);
+  bus.emit = (type, payload) => { game.events.push([type, payload]); emit(type, payload); };
+  game.saw = (type, pred = () => true) => game.events.some(([t, p]) => t === type && pred(p));
+  game.count = (type, pred = () => true) => game.events.filter(([t, p]) => t === type && pred(p)).length;
+  return game;
+}
+
+// Runs net.update for every game at ~60 Hz until stopped.
+export function runLoop(games, dt = 1 / 60) {
+  const timer = setInterval(() => {
+    for (const g of games) {
+      if (!g) continue;
+      g.advance(dt);
+      g.time.update(dt);
+      if (g.net) g.net.update(dt);
+    }
+  }, dt * 1000);
+  return () => clearInterval(timer);
+}

@@ -2,14 +2,32 @@
 // notes). Input and UI code ask it to do things; it validates, mutates and emits events.
 // In single-player it runs locally. In multiplayer the host runs it and clients send these same calls
 // as messages (see docs/MULTIPLAYER.md), so keep every method's arguments plain JSON-able values.
+// On a multiplayer client, src/net/client.js puts a proxy with these same methods in game.authority.
 import { BLOCKS, AIR, WATER, breakInfo } from '../world/blocks.js';
 import { hitsWorld } from '../player/physics.js';
+
+export const NAME_MAX = 32;                 // longest name a creature can carry
+export const WAKE_PROTECTION = 3;           // seconds a player who just woke up cannot be hurt in multiplayer
+
+// The shove a hit gives a player. The host applies it to its own body; a client applies it to its own body
+// when the host tells it that it was hit (its body is simulated where it is played).
+export function knockback(p, dir) {
+  if (!dir) return;
+  p.body.vel.x += (dir.x || 0) * 5; p.body.vel.z += (dir.z || 0) * 5; p.body.vel.y = Math.max(p.body.vel.y, 4);
+}
+
+// Words for a creature's name: one line, no control characters, at most NAME_MAX characters.
+export function cleanName(name) {
+  return String(name == null ? '' : name).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).trim();
+}
 
 export function createAuthority(game) {
   const { world, bus, config } = game;
   const P = config.player;
   const player = id => game.players.get(id);
   const heldKey = p => p.inventory.slots[p.inventory.selected] || null;
+  const creative = () => !!config.creative;                                  // multiplayer rules
+  const pvp = () => !config.creative || config.creative.pvp !== false;       // the host can switch it off
 
   function near(p, x, y, z, extra) {
     const e = p.body.pos;
@@ -24,7 +42,8 @@ export function createAuthority(game) {
       const id = world.get(x, y, z), block = BLOCKS[id];
       if (!block || !block.breakable) return false;
       const tool = game.items.toolOf(heldKey(p));
-      const { harvest } = breakInfo(block, tool);
+      // In multiplayer every break harvests, whatever is in the hand.
+      const harvest = creative() || breakInfo(block, tool).harvest;
       let fill = AIR;
       if (y <= world.sea) {
         for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]]) {
@@ -39,7 +58,7 @@ export function createAuthority(game) {
       }
       bus.emit('block:broken', { x, y, z, id, by: playerId, harvest });
       if (harvest) game.memories.collect(p, block.drops, { source: 'block', blockId: id });
-      else if (block.tier > 0) bus.emit('hint', { playerId, key: 'needs-tool', blockId: id });
+      else if (block.tier > 0 && !creative()) bus.emit('hint', { playerId, key: 'needs-tool', blockId: id });
       return true;
     },
 
@@ -66,25 +85,37 @@ export function createAuthority(game) {
       return true;
     },
 
-    // Melee hit from a player on an entity (mob or remote player).
+    // Melee hit from a player on an entity (a creature or a remote player's model), or straight on another
+    // player when `entityId` is a player id (a client hitting someone; see src/net/host.js).
     attackEntity(playerId, entityId) {
       const p = player(playerId);
       if (!p || p.dead) return false;
       const now = game.clock();
       if (now - (p.lastAttack || -9) < config.combat.attackCooldown) return false;
-      p.lastAttack = now;
       const damage = game.items.damageOf(heldKey(p));
-      const yaw = p.yaw;
-      return game.entities.damage(entityId, damage, { by: playerId, dir: { x: -Math.sin(yaw), z: -Math.cos(yaw) } });
+      const dir = { x: -Math.sin(p.yaw), z: -Math.cos(p.yaw) };
+      const target = entityId !== playerId ? player(entityId) : null;
+      if (target) {
+        if (target.dead || !pvp()) return false;
+        const a = p.body.pos, b = target.body.pos;
+        const reach = Math.hypot(b.x - a.x, b.y + target.body.h * 0.5 - (a.y + config.player.eye), b.z - a.z);
+        if (reach > config.combat.reach + 2) return false;      // + 2: the target's position is a little old
+        p.lastAttack = now;
+        return authority.damagePlayer(target.id, damage, { type: 'player', by: playerId, dir });
+      }
+      p.lastAttack = now;
+      return game.entities.damage(entityId, damage, { by: playerId, dir });
     },
 
     // Damage a player (mob hit, arrow, another player in PvP). Inventory is always kept on death.
     damagePlayer(playerId, amount, source = {}) {
       const p = player(playerId);
       if (!p || p.dead || amount <= 0) return false;
+      if (source.type === 'player' && !pvp()) return false;
+      if (creative() && game.clock() < (p.protectedUntil || 0)) return false;   // just woke up
       p.health = Math.max(0, p.health - amount);
       p.lastHurt = game.clock();
-      if (source.dir) { p.body.vel.x += source.dir.x * 5; p.body.vel.z += source.dir.z * 5; p.body.vel.y = Math.max(p.body.vel.y, 4); }
+      knockback(p, source.dir);
       bus.emit('player:damaged', { id: playerId, amount, source });
       if (p.health <= 0) { p.dead = true; bus.emit('player:died', { id: playerId, source }); }
       return true;
@@ -99,6 +130,7 @@ export function createAuthority(game) {
       for (let i = 0; i < 40 && hitsWorld(world, s.x, p.body.pos.y, s.z, p.body.hw, p.body.h); i++) p.body.pos.y += 1;
       p.yaw = s.yaw; p.pitch = 0;
       p.health = p.maxHealth; p.dead = false; p.lastHurt = -99;
+      p.protectedUntil = game.clock() + WAKE_PROTECTION;
       bus.emit('player:respawned', { id: playerId });
       return true;
     },
@@ -124,6 +156,19 @@ export function createAuthority(game) {
       if (!p) return false;
       p.inventory.selected = ((slot % 9) + 9) % 9;
       bus.emit('inventory:selected', { id: playerId, slot: p.inventory.selected });
+      return true;
+    },
+
+    // Give a creature a name (or take it away, with empty text). The naming card stays open while the
+    // player types and creatures wander, so the reach here is generous.
+    nameEntity(playerId, entityId, name) {
+      const p = player(playerId), ents = game.entities;
+      if (!p || p.dead || !ents || typeof ents.setName !== 'function' || typeof ents.get !== 'function') return false;
+      const e = ents.get(entityId);
+      if (!e || e.type === 'player' || e.dying || e.gone) return false;
+      const a = p.body.pos, b = e.body ? e.body.pos : e;
+      if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) > config.player.reach + 12) return false;
+      ents.setName(entityId, cleanName(name), playerId);
       return true;
     },
 
