@@ -8,9 +8,11 @@
 // Phases, each in its own module and each with its own random streams (changing one phase never
 // reshuffles another):
 //   terrain  heightmap, regions, the cabin yard and the lookout ledge, soil, stone, water
+//   caves    spaghetti tunnels, caverns, entrance tunnels near spawn
 import { BLOCK } from './blocks.js';
 import { makeNoise, mixSeed, rng } from './noise.js';
 import { shapeTerrain, fillTerrain } from './gen-terrain.js';
+import { carveCaves } from './gen-caves.js';
 
 // Offsets in blocks from the world centre; +x is east, -z is north.
 export const LAYOUT = {
@@ -69,6 +71,7 @@ export function generate(world, seed) {
   const phase = (name, fn) => { const t = now(); fn(ctx); ms[name] = Math.round(now() - t); };
   phase('shape', shapeTerrain);
   phase('fill', fillTerrain);
+  phase('caves', carveCaves);
   phase('tops', () => world.recomputeTops());
   const spawn = placeSpawn(ctx);
   world.spawn = spawn;
