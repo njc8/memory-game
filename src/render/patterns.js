@@ -103,8 +103,8 @@ vec3 memPattern(int k, vec2 uv, vec3 wp, vec2 fw, vec3 cell, vec3 nrm, inout vec
     float t = uv.y * 4.0; float row = floor(t);
     float bx = uv.x * 2.0 + mod(row, 2.0) * 0.5;
     float my = min(fract(t), 1.0 - fract(t)); float mx = min(fract(bx), 1.0 - fract(bx));
-    float mortar = max(1.0 - smoothstep(0.08, 0.08 + fw.y * 6.0 + 0.012, my), 1.0 - smoothstep(0.045, 0.045 + fw.x * 3.0 + 0.012, mx));
-    return vec3(stipple(uv, 8.0, 0.86, cell, fwm) * 0.25 * (1.0 - mortar), mortar, mortar * 0.55);
+    float mortar = max(1.0 - smoothstep(0.05, 0.05 + fw.y * 6.0 + 0.01, my), 1.0 - smoothstep(0.03, 0.03 + fw.x * 3.0 + 0.01, mx));
+    return vec3(stipple(uv, 8.0, 0.86, cell, fwm) * 0.25 * (1.0 - mortar), mortar * 0.8, mortar * 0.55);
   }
   if (k == 17) {  // STONE_BRICKS: two rows of large offset blocks
     float t = uv.y * 2.0; float row = floor(t);
@@ -121,10 +121,10 @@ vec3 memPattern(int k, vec2 uv, vec3 wp, vec2 fw, vec3 cell, vec3 nrm, inout vec
     return vec3(frame * 0.8, g, 0.0);
   }
   if (k == 19) {  // WOOL: rows of knit v stitches in the accent colour
-    vec2 g = vec2(uv.x * 4.0, uv.y * 5.0); vec2 c = fract(g);
+    vec2 g = vec2(uv.x * 6.0, uv.y * 7.0); vec2 c = fract(g);
     float d = abs(abs(c.x - 0.5) - (c.y - 0.16) * 0.5);
-    float v = stroke(d, 0.06, max(fw.x * 4.0, fw.y * 5.0)) * step(0.1, c.y) * step(c.y, 0.94);
-    return vec3(v * 0.12, v * 0.85, v * 0.45);
+    float v = stroke(d, 0.055, max(fw.x * 6.0, fw.y * 7.0)) * step(0.1, c.y) * step(c.y, 0.94);
+    return vec3(v * 0.08, v * 0.6, v * 0.4);
   }
   if (k == 20) {  // GRAVEL: pebble circles of varying size
     vec2 g = uv * 3.0; vec2 id = floor(g);
