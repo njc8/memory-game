@@ -1,8 +1,11 @@
 // Lane E entry point: animals, night monsters, arrows and remote-player models.
 // createEntities(game) -> { update(dt), list, raycast, damage, occupies, spawn, remove, get, stats,
-//   snapshot, applySnapshot, upsertPlayer, removePlayer }
+//   interact, setName, snapshot, applySnapshot, upsertPlayer, removePlayer }
 //
 // Phase 2 (lane V2):
+//   - naming: interact(entityId, playerId) opens the name editor on a sheep (it stands still and looks at
+//     you meanwhile); setName(id, name, by) keeps e.name and emits entity:named {id, type, name, by}.
+//     Named creatures never despawn.
 //   - puppets (e.puppet): moved by someone else, drawn interpolated (puppet.js), no AI, no physics, no
 //     despawn. A client's applySnapshot(list) mirrors the host's creatures as puppets and turns its own
 //     spawner off; upsertPlayer / removePlayer keep one model per remote player, entity id 'player:<id>'
@@ -92,6 +95,7 @@ export function createEntities(game) {
   function remove(id) {
     const e = byId.get(id);
     if (!e) return false;
+    if (naming && naming.id === id) naming = null;
     byId.delete(id);
     const i = list.indexOf(e);
     if (i >= 0) list.splice(i, 1);
@@ -425,6 +429,45 @@ export function createEntities(game) {
     },
   };
 
+  // ---------------------------------------------------------------- naming
+  // The sheep being named stands still and looks at whoever is naming it while the editor is open.
+  let naming = null;     // { id, by, until }
+  function calm(e, players) {
+    if (!naming || naming.id !== e.id) return false;
+    if (game.mode !== 'name' && now() > naming.until) { naming = null; return false; }
+    e.moveSpeed = 0; e.state = 'idle'; e.stateT = 1.5;
+    const pl = players.find(p => String(p.id) === String(naming.by));
+    if (pl) { e.faceYaw = yawTo(pl.x - e.body.pos.x, pl.z - e.body.pos.z); e.lookAt = pl; }
+    return true;
+  }
+
+  // Right click on a creature by the player at this screen. A sheep opens the name editor.
+  function interact(entityId, playerId) {
+    const e = byId.get(entityId);
+    if (!e || !targetable(e) || e.type !== 'sheep') return false;
+    const me = game.localPlayer;
+    if (playerId != null && me && String(playerId) !== String(me.id)) return false;   // the editor opens only here
+    const notes = game.notes;
+    if (!notes || typeof notes.openNameEditor !== 'function' || typeof game.openOverlay !== 'function') return false;
+    if (!game.openOverlay('name')) return false;
+    notes.openNameEditor(e.id);
+    naming = { id: e.id, by: me ? me.id : playerId, until: now() + 0.5 };
+    const p = e.body.pos;
+    sound(TYPES.sheep.call, p.x, p.y + 1, p.z);
+    return true;
+  }
+
+  // Give a creature a name ('' or null takes it away). Remote-player models and arrows have none of their own.
+  function setName(id, name, by = null) {
+    const e = byId.get(id);
+    if (!e || e.gone || e.dying || e.type === 'player' || e.type === 'arrow') return false;
+    const clean = cleanName(name) || null;
+    if (clean === (e.name || null)) return true;
+    e.name = clean;
+    bus.emit('entity:named', { id: e.id, type: e.type, name: clean, by });
+    return true;
+  }
+
   // ---------------------------------------------------------------- update
   const stats = { ms: 0, last: 0, count: 0, active: 0 };
   const ctx = { world, players: null, rand, dt: 0, los: lineOfSight };
@@ -460,7 +503,7 @@ export function createEntities(game) {
       if (T.kind === 'player') { lightTint(e, e.look.light, lk); e.look.ground = groundBelow(e); continue; }
 
       if (e.type === 'sheep' && e.shorn > 0) e.shorn = Math.max(0, e.shorn - dt);
-      const act = think(e, T, ctx);
+      const act = calm(e, players) ? null : think(e, T, ctx);
       if (act) {
         if (act.attack) strike(e, T, act.attack);
         else if (act.shoot) shoot(e, T, act.shoot);
@@ -494,6 +537,7 @@ export function createEntities(game) {
     list, stats, view,
     update, raycast, damage, occupies, spawn, remove,
     get: id => byId.get(id) || null,
+    interact, setName,
     // host: the creatures as plain data, about 10 times a second
     snapshot: () => snapshotOf(list),
     // client: mirror the host's creatures (create, move, remove); this machine stops spawning its own

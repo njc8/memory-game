@@ -8,7 +8,7 @@
 // blocks from a player on a solid block with two free cells above, block light <= 6, never within 12
 // blocks of world.spawn (the cabin is safe) and never in water.
 // Anything farther than config.mobs.despawnDistance from every player is removed, except puppets (the host
-// decides).
+// decides) and creatures someone named.
 import { BLOCKS, BLOCK, WATER } from '../world/blocks.js';
 import { hitsWorld } from '../player/physics.js';
 import { TYPES, ANIMAL_WEIGHTS, MONSTER_WEIGHTS } from './types.js';
@@ -177,7 +177,7 @@ export function createSpawner(game, entities, rand = Math.random) {
         const all = [...game.players.values()];
         for (let i = entities.list.length - 1; i >= 0; i--) {
           const e = entities.list[i];
-          if (kindOf(e) === 'player' || e.puppet) continue;     // puppets belong to the host
+          if (kindOf(e) === 'player' || e.puppet || e.name) continue;     // puppets belong to the host; a named friend stays
           if (distToPlayers(e.body.pos.x, e.body.pos.z, all) > M.despawnDistance) entities.remove(e.id);
         }
       }
