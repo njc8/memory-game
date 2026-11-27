@@ -10,12 +10,12 @@ Style reference: the cards, chips, hotbar and floating handwritten notes in `pro
 - Hotbar: 9 slots bottom centre, icons, selected slot raised and tilted (prototype), slot numbers in Caveat, the held item's name fades in above the hotbar for 1.5 s when the selection or the item changes.
 - Health: 10 painted hearts (20 HP, half hearts) above the hotbar; hearts shake on `player:damaged`, a soft glow pulse on `player:healed`.
 - Controls panel, always visible, at the left edge, vertically centred, compact (about 210 px wide), semi-transparent paper with an ink border, never covering the crosshair or hotbar. A handwritten heading "How to play", then key chips and actions, exactly these rows:
-  W A S D walk · Mouse look · Space jump / swim · Shift sprint · C crouch · Left click (hold) break / hit · Right click place · Middle click pick block · 1-9 / scroll choose · Q empty slot · E satchel and crafting · Esc pause.
+  W A S D walk · W W (double tap) sprint · Mouse look · Space jump / swim · Shift crouch · Left click (hold) break / hit · Right click place · Middle click pick block · 1-9 / scroll choose · Q empty slot · E satchel and crafting · Esc pause.
   Below them one context line that follows `game.interaction.target`: looking at a lantern "Right click: write a memory"; at a block the held tool cannot harvest "Needs a wooden/stone/iron pickaxe to remember"; at an animal "Left click: gently tap"; at a night monster "Left click: fight back". The panel is never hidden during play (the player asked for the controls to be on screen at all times).
 - Toasts, top centre, handwritten, stacked, 3 s: `item:unlocked` "You remember: Oak Log" with its icon (one toast per item, merge bursts); `memory:group` "You remember woodworking" with a subline "Open your satchel (E) to take them."; `hint` messages (e.g. `needs-tool`: "Too hard to remember with bare hands. Try a wooden pickaxe."); dawn on `time:phase` day: "Day 3"; dusk: "The light is going. Night things wake up after dark."
 - First-minute guidance: a gentle goal line under the toasts until done: "Hold left click on a tree" until oak/birch/pine log is remembered, then "Press E and craft planks" until any planks, then "Make a wooden pickaxe and mine some stone" until cobblestone, then nothing.
 - Damage: a red-ink wash at the screen edges on `player:damaged` (fades in 0.6 s). Under 4 HP the edges stay faintly washed.
-- A small time dial top right: a hand-drawn sun or moon moving along an arc with `game.time.t`, and "Day N" beneath.
+- A small time dial top right: a hand-drawn sun or moon moving along an arc with `game.time.t`, and "Day N" beneath. The cycle is 5 minutes of day then 2.5 of night (sunset at t = 2/3); use `game.time.isNight()` / `phase()` / `SUNSET` from `src/core/time.js`, never hard-coded fractions.
 - Hide all HUD on the title screen and in menus (listen to `mode`); show it in `play`, `inventory`, `note`, `resuming`.
 
 ## Menus (`menus.js`)

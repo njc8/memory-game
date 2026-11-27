@@ -204,7 +204,8 @@ export function createController(game) {
       const p = game.localPlayer, b = p.body, inp = game.input, k = inp.keys;
       p.yaw -= inp.lookDelta.x * 0.0022; p.pitch = Math.max(-1.55, Math.min(1.55, p.pitch - inp.lookDelta.y * 0.0022));
       const f = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
-      const sp = k.ShiftLeft ? P.sprint : P.walk, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
+      b.sneak = !!(k.ShiftLeft || k.ShiftRight);
+      const sp = b.sneak ? P.sneak : P.walk, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
       let wx = -sy * f + cy * s, wz = -cy * f - sy * s; const l = Math.hypot(wx, wz) || 1;
       b.vel.x = (wx / l) * sp * (f || s ? 1 : 0); b.vel.z = (wz / l) * sp * (f || s ? 1 : 0);
       if (k.Space && b.onGround) b.vel.y = P.jump;

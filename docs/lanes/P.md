@@ -12,10 +12,10 @@ Reference: `prototypes/memory-walk.html` (input, movement feel, the mitten, hand
 | W A S D | walk |
 | Mouse | look |
 | Space | jump; swim up in water |
-| Shift (hold) | sprint |
-| C (hold) | crouch: slow, never walk off an edge, eye 0.15 lower |
+| W W (double tap, keep holding W) | sprint; stops when W is released, when you crouch, or when you run into a wall |
+| Shift (hold) | crouch: slow, never walk off an edge (like the genre's sneak), eye 0.15 lower |
 | Left click (hold) | break the block / hit what you are looking at |
-| Right click | place the held block; on a lantern, write a memory (crouch + right click places instead) |
+| Right click | place the held block; on a lantern, write a memory (Shift + right click places instead) |
 | Middle click | pick the looked-at block into your hand, if remembered |
 | 1-9, scroll wheel | choose a hotbar slot |
 | Q | empty the selected slot (it stays remembered) |
@@ -28,7 +28,7 @@ Track keys and buttons only while `input.enabled`; release everything on window 
 
 ## controller.js
 
-Movement with `moveBody` and `config.player` speeds and gravity. Acceleration feel from the prototype (snappy on ground, floaty in air). Swimming: Space rises at 3.4 m/s in water, slower sinking. Crouch sets `body.sneak`. No fall damage, no flying.
+Movement with `moveBody` and `config.player` speeds and gravity. Acceleration feel from the prototype (snappy on ground, floaty in air). Swimming: Space rises at 3.4 m/s in water, slower sinking. Crouch (Shift) sets `body.sneak`, which `moveBody` already uses to stop you walking off an edge. Sprint starts on a second W press within `config.player.sprintTapMs` (300 ms) and uses `config.player.sprint`. Never bind anything to Ctrl (Ctrl+W closes the browser tab). No fall damage, no flying.
 Camera: eye height plus `body.eyeOffset` (smooth step-up), gentle view bob scaled by speed (off with `prefers-reduced-motion`), FOV kick +6 degrees while sprinting (eased), a quick roll/tilt on `player:damaged`.
 Sounds: `game.audio.play('step', {block})` every stride (block id under the feet), `'land'` with `{speed}` when `body.landSpeed > 7` (reset it after reading), `'splash'` on entering water.
 `placeCamera(dt)`: only position/rotate the camera from the player; on the title screen (`game.mode === 'title'`) drift the yaw slowly (prototype attract mode).
@@ -47,7 +47,7 @@ Sounds: `game.audio.play('step', {block})` every stride (block id under the feet
 
 Port the prototype mitten (knit texture, rounded parts, ink outlines from `makeOutlineMaterial()`, all materials wrapped with `displayOut`) into `game.renderer.handScene`, with lighting that follows the world: tint by `game.renderer.lightAt(player eye)` so the hand darkens in caves, and orient a hand light along `game.time.sunDirection()`.
 Held item models, rebuilt on `inventory:selected` / `inventory:changed`:
-blocks as a small cube with the block's top and side colours (lantern and torch as their little models), tools as small 3D models built from boxes (pickaxe, axe, shovel, sword: a wooden handle and a head in the tier colour - wood `#b88a58`, stone `#9d9e98`, iron `#dcdad4`, moonstone `#9fd8f0`), materials as simple shapes (coal lump, ingot, raw ore lump, stick, moonstone gem). An empty hand shows only the mitten.
+blocks as a small cube with the block's top and side colours (lantern and torch as their little models), tools as small 3D models built from boxes (pickaxe, axe, shovel, sword: a wooden handle and a head in the tier colour - wood `#b88a58`, stone `#9d9e98`, iron `#dcdad4`, gold `#e8c24a`, diamond `#7fe3e6`), materials as simple shapes (coal lump, ingot, raw ore lump, stick, diamond, leather). An empty hand shows only the mitten.
 Animation: walking bob, swing on break/place/attack (`hand.swing()`), dip and rise when the held item changes, idle breathing.
 
 ## Proof
