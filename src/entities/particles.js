@@ -1,10 +1,10 @@
-// Entity particles in one Points draw call: torn paper scraps (deaths, shearing tufts) and soft ink dust
+// Entity particles in one Points draw call: torn paper scraps (deaths), fleece tufts (shearing) and soft ink dust
 // (night monsters dissolving at dawn). Simulated on the CPU; only live particles are uploaded.
 import * as THREE from 'three';
 import { displayOut } from '../render/shared.js';
 
 const N = 900;
-const SCRAP = 0, DUST = 1;
+const SCRAP = 0, DUST = 1, TUFT = 2;
 
 const VERT = [
   'attribute vec3 aCol;',
@@ -32,10 +32,15 @@ const FRAG = [
   '    float edge = max(r.x, r.y) + 0.09 * sin(q.x * 37.0 + vAng * 5.0) * sin(q.y * 29.0 - vAng * 3.0);',
   '    if (edge > 1.0) discard;',
   '    col *= mix(1.0, 0.72, smoothstep(0.7, 1.0, edge));',
-  '  } else {',
+  '  } else if (vKind < 1.5) {',
   '    float d = length(q) * 2.0;',
   '    if (d > 1.0) discard;',
   '    a *= 1.0 - d * d;',
+  '  } else {',
+  '    float d = length(q) * 2.0 + 0.13 * sin(atan(q.y, q.x) * 5.0 + vAng * 2.0);',
+  '    if (d > 1.0) discard;',
+  '    a *= smoothstep(1.0, 0.72, d);',
+  '    col *= mix(1.0, 0.86, smoothstep(0.35, 0.95, d));',
   '  }',
   '  gl_FragColor = vec4(col, a);',
   '  #include <colorspace_fragment>',
@@ -102,8 +107,8 @@ export function createParticles(scene, camera) {
     tufts(x, y, z, hex, n = 12) {
       for (let k = 0; k < n; k++) {
         const a = R() * 6.28, s = 0.5 + R() * 1.3;
-        add(SCRAP, x + (R() - 0.5) * 0.6, y + R() * 0.3, z + (R() - 0.5) * 0.6,
-          Math.cos(a) * s, 1.2 + R() * 1.4, Math.sin(a) * s, hex, 0.1 + R() * 0.08, 1.2 + R() * 0.9, 3.2, 2.8, 1);
+        add(TUFT, x + (R() - 0.5) * 0.6, y + R() * 0.3, z + (R() - 0.5) * 0.6,
+          Math.cos(a) * s, 1.2 + R() * 1.4, Math.sin(a) * s, hex, 0.07 + R() * 0.06, 1.2 + R() * 0.9, 3.2, 2.8, 1);
       }
     },
 
@@ -124,8 +129,8 @@ export function createParticles(scene, camera) {
         const f = Math.exp(-drag[i] * dt);
         vel[i * 3] *= f; vel[i * 3 + 2] *= f;
         vel[i * 3 + 1] = vel[i * 3 + 1] * f - grav[i] * dt;
-        if (misc[i * 4 + 3] === SCRAP && vel[i * 3 + 1] < -1.4) vel[i * 3 + 1] = -1.4;   // paper flutters down
-        const wob = misc[i * 4 + 3] === SCRAP ? Math.sin(life[i] * 7 + i) * 0.6 * dt : 0;
+        if (misc[i * 4 + 3] !== DUST && vel[i * 3 + 1] < -1.4) vel[i * 3 + 1] = -1.4;   // paper and fleece flutter down
+        const wob = misc[i * 4 + 3] !== DUST ? Math.sin(life[i] * 7 + i) * 0.6 * dt : 0;
         pos[i * 3] += vel[i * 3] * dt + wob; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
         misc[i * 4 + 2] += spin[i] * dt;
         const t = life[i] / max[i];
