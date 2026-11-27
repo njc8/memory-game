@@ -199,7 +199,8 @@ export function createRenderer(game, canvas) {
     clock += dt;
     memU.uTime.value = clock;
     applyPalette();
-    if (memory.update(dt, me && !me.dead ? me.body.pos : null)) memTex.needsUpdate = true;
+    const outdoors = !me || game.light.getSky(Math.floor(me.body.pos.x), Math.floor(me.body.pos.y + 1.6), Math.floor(me.body.pos.z)) >= 10;
+    if (memory.update(dt, me && !me.dead ? me.body.pos : null, outdoors)) memTex.needsUpdate = true;
     chunks.update(camera, game.mode === 'play' ? 6 : 10);
     effects.update(dt);
     sky.mesh.position.copy(camera.position);

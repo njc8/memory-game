@@ -24,8 +24,9 @@ export function createMemoryMap(world) {
     fading = dirty = true;
   }
 
-  function update(dt, pos) {
-    if (pos) {
+  // outdoors: false while the player is underground or indoors (the flat map would paint the surface above them).
+  function update(dt, pos, outdoors = true) {
+    if (pos && outdoors) {
       const px = pos.x, pz = pos.z, R = 7;
       const ground = world.topY(Math.floor(px), Math.floor(pz));
       if (pos.y - ground < 5) {
