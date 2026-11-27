@@ -34,8 +34,13 @@ vec2 memCobble(vec2 uv, vec3 cell, float fwm){
   return vec2(line, step(0.62, mHash(cell + vec3(vo.yz, 13.0))) * (1.0 - line));
 }
 float memStone(vec2 uv, vec3 wp, vec3 cell, float fwm){
-  float c = abs(mNoise(wp * 1.6 + 11.0) - 0.5);
-  return (1.0 - smoothstep(0.012, 0.03 + fwm, c)) * 0.65 + stipple(uv, 5.0, 0.8, cell, fwm) * 0.4;
+  // Fine, broken hairlines: a noise contour at block scale, cut into short segments by a second noise,
+  // with an anti-aliased width so cracks stay hairline-thin even with your face against the wall.
+  float n = mNoise(wp * 3.1 + 11.0);
+  float c = abs(n - 0.5), w = fwidth(n);
+  float crack = 1.0 - smoothstep(0.004, 0.004 + w * 1.4 + 0.003, c);
+  crack *= smoothstep(0.54, 0.64, mNoise(wp * 0.85 + 3.7));
+  return crack * 0.6 + stipple(uv, 5.0, 0.8, cell, fwm) * 0.4;
 }
 
 vec3 memPattern(int k, vec2 uv, vec3 wp, vec2 fw, vec3 cell, vec3 nrm, inout vec3 accCol){
