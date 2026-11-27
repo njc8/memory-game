@@ -184,6 +184,10 @@ test('upsertPlayer: one model per friend, same entity id on every machine, never
   assert.equal(e.name, 'Sam');
   assert.equal(e.held, 'oak_planks');
   assert.ok(SCARVES.includes(e.scarf));
+  assert.equal(e.scarf, scarfFor('Sam'), 'the scarf follows the name');
+  const back = upsertPlayerIn(m, 'p7', { name: 'Sam', x: 3, y: 30, z: 4 }, 0);
+  assert.equal(back.scarf, e.scarf, 'so Sam keeps it after a reload under a new connection id');
+  removePlayerIn(m, 'p7');
   assert.equal(upsertPlayerIn(m, 'p2', { x: 3.5, y: 30, z: 4, pos: null, colour: '#123456' }, 0.07), e, 'updated in place');
   assert.equal(e.scarf, '#123456');
   assert.equal(e.track.s.length, 2);

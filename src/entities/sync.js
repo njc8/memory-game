@@ -115,7 +115,9 @@ export function upsertPlayerIn(mgr, id, s = {}, now = 0) {
   const scarf = s.colour || s.scarf || null;
   if (!e) {
     if (!placed) return null;
-    e = mgr.spawn('player', x, y, z, { id: eid, puppet: true, name: cleanName(s.name) || 'a friend', playerId: id, scarf: scarf || scarfFor(id), yaw: fin(s.yaw) ? s.yaw : 0 });
+    // The scarf follows the name, not the connection, so someone who reloads keeps their colour.
+    const name = cleanName(s.name);
+    e = mgr.spawn('player', x, y, z, { id: eid, puppet: true, name: name || 'a friend', playerId: id, scarf: scarf || scarfFor(name || id), yaw: fin(s.yaw) ? s.yaw : 0 });
     if (!e) return null;
     asPuppet(e);
     fresh = true;

@@ -65,7 +65,7 @@ export function cleanName(raw) {
   return Array.from(s).slice(0, NAME_MAX).join('').trim();
 }
 
-// A friend's scarf colour when the network sends none: stable for a player id.
+// A friend's scarf colour when the network sends none: stable for a key (sync.js passes the player's name).
 export const SCARVES = ['#c4574a', '#5b7fc4', '#e0a73a', '#5c9e6a', '#9a6bb5', '#d97a9b', '#3f8f8f', '#c98a4b'];
 export function scarfFor(id) {
   const s = String(id);
