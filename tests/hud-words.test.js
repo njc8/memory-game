@@ -19,7 +19,7 @@ test('the controls panel lists exactly the agreed rows, in order', () => {
 test('multiplayer adds flying to the panel: double tap Space, Shift to come down', () => {
   assert.equal(controlsFor(), CONTROLS);
   const rows = controlsFor({ creative: true }).map(r => r.keys.join(' ') + (r.tag ? ' (' + r.tag + ')' : '') + ' ' + r.action);
-  assert.deepEqual(rows.slice(3, 6), ['Space jump / swim', 'Space (double tap) fly', 'Shift crouch / fly down']);
+  assert.deepEqual(rows.slice(3, 6), ['Space jump / swim', 'Space (double tap) fly', 'Shift crouch / fly\u00a0down']);
   assert.equal(rows.length, CONTROLS.length + 1);
 });
 

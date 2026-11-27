@@ -23,7 +23,7 @@ export function controlsFor({ creative = false } = {}) {
   if (!creative) return CONTROLS;
   const rows = [];
   for (const r of CONTROLS) {
-    rows.push(r.keys[0] === 'Shift' ? { ...r, action: 'crouch / fly down' } : r);
+    rows.push(r.keys[0] === 'Shift' ? { ...r, action: 'crouch / fly\u00a0down' } : r);   // "fly down" never splits
     // one Space chip with its tag keeps the key column as narrow as the sprint row's
     if (r.keys.length === 1 && r.keys[0] === 'Space') rows.push({ keys: ['Space'], tag: 'double tap', action: 'fly' });
   }
