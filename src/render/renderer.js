@@ -19,6 +19,7 @@ const WARM = new THREE.Color('#ffb45e');
 const SHADOW_HALF = 42, SHADOW_MAP = 2048;
 
 export function createRenderer(game, canvas) {
+  const tCreate = performance.now();
   const { config, world } = game;
   const R = config.render;
   const gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -178,7 +179,7 @@ export function createRenderer(game, canvas) {
   let query = null, queryOpen = false;
 
   // ---------------------------------------------------------------- frame
-  const stats = { updateMs: 0, gpuMs: 0, gpuLast: 0, gpuFrames: 0, calls: 0, triangles: 0, chunks: chunks.stats };
+  const stats = { createMs: 0, firstRenderMs: 0, updateMs: 0, gpuMs: 0, gpuLast: 0, gpuFrames: 0, calls: 0, triangles: 0, chunks: chunks.stats };
   let clock = 0, camDark = 0;
   const tmpP = new THREE.Vector3();
 
@@ -214,7 +215,9 @@ export function createRenderer(game, canvas) {
     stats.updateMs = performance.now() - t0;
   }
 
+  let rendered = false;
   function render() {
+    const tFirst = rendered ? 0 : performance.now();
     if (timer && !queryOpen) {
       if (query) {
         const ready = ctx.getQueryParameter(query, ctx.QUERY_RESULT_AVAILABLE), disjoint = ctx.getParameter(timer.GPU_DISJOINT_EXT);
@@ -236,6 +239,7 @@ export function createRenderer(game, canvas) {
     gl.setRenderTarget(null);
     gl.render(post.scene, post.camera);
     if (queryOpen) { ctx.endQuery(timer.TIME_ELAPSED_EXT); queryOpen = false; }
+    if (!rendered) { rendered = true; stats.firstRenderMs = performance.now() - tFirst; }
   }
 
   // Render resolution as a multiple of CSS pixels (a quality setting; tests use it to emulate a Retina screen).
@@ -247,6 +251,11 @@ export function createRenderer(game, canvas) {
     tmpP.copy(v).project(camera);
     return { x: (tmpP.x * 0.5 + 0.5) * canvas.clientWidth, y: (-tmpP.y * 0.5 + 0.5) * canvas.clientHeight, visible: tmpP.z > -1 && tmpP.z < 1 };
   }
+
+  // start compiling the world's shaders now, in parallel where the browser allows, so the first frame
+  // (the title screen) does not wait on them
+  if (gl.compileAsync) gl.compileAsync(scene, camera).catch(() => {});
+  stats.createMs = performance.now() - tCreate;
 
   return {
     scene, camera, handScene, handCamera, gl, stats, chunks,
