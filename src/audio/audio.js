@@ -1,0 +1,151 @@
+// Lane A: all sound and music, synthesized in the browser with the Web Audio API.
+//
+// createAudio(game) -> { unlock(), play(name, opts), update(dt), setEnabled(bool), setVolume(0..1) }
+//   unlock()      from a user gesture (Begin / Resume): creates or resumes the AudioContext, fades in over 1 s.
+//   play(n, o)    a named sound (list in docs/lanes/A.md and SOUNDS in sfx.js); unknown names are ignored.
+//                 o.block = block id (material family), o.x/y/z = positional relative to the camera.
+//   update(dt)    listener, voice cleanup, ambience and music. Cheap: well under 0.1 ms a frame.
+// Extras: stats() for the structural proofs, names(), and renderOffline() for OfflineAudioContext checks.
+//
+// The module also listens on game.bus for the sounds no other lane plays: "you remember" chimes
+// (item:unlocked, memory:group), hurt, death and wake. Those names are de-duplicated, so a lane that
+// also calls play('unlock') directly never doubles them.
+import { createEngine, clamp } from './engine.js';
+import { SOUNDS } from './sfx.js';
+
+// Minimum seconds between two plays of the same name (bursts of events merge into one sound).
+const DEDUPE = { unlock: 0.45, group: 0.8, hurt: 0.2, death: 3, wake: 3 };
+
+export function createAudio(game) {
+  const settings = game.settings || {};
+  let enabled = settings.sound !== false;
+  let volume = clamp(Number(settings.volume != null ? settings.volume : 0.8) || 0, 0, 1);
+  let E = null, unlocked = false, hidden = typeof document !== 'undefined' && document.hidden, suspendTimer = 0, warned = 0;
+  const lastPlayed = new Map();
+
+  // Shared state the sounds read (night softens the build notes, dim follows death and water).
+  const S = {
+    night: 0, sea: game.world ? game.world.sea : 26, dimmed: false, underwater: false, cutoff: 20000,
+    dimWorld(on) { S.dimmed = on; applyDim(); },
+  };
+
+  const target = () => (enabled && !hidden ? volume * volume : 0);
+  const warn = (what, e) => { if (warned++ < 6) console.warn('[audio] ' + what, e); };
+
+  function ensure() {
+    if (E) return true;
+    const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+    if (!AC) return false;
+    try { E = createEngine(new AC({ latencyHint: 'interactive' })); }
+    catch (e) { warn('could not start the audio engine', e); E = null; return false; }
+    return true;
+  }
+
+  function fadeTo(v, seconds) {
+    if (!E) return;
+    const t = E.ctx.currentTime, g = E.master.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(Math.max(0.0001, g.value), t);
+    g.linearRampToValueAtTime(v, t + seconds);
+  }
+  function wakeUp(fade) {
+    clearTimeout(suspendTimer);
+    if (!ensure()) return;
+    fadeTo(target(), fade);
+    if (E.ctx.state !== 'running') E.ctx.resume().catch(() => {});
+  }
+  function sleep(fade) {
+    if (!E) return;
+    fadeTo(0, fade);
+    clearTimeout(suspendTimer);
+    suspendTimer = setTimeout(() => {
+      if (E && target() === 0 && E.ctx.state === 'running') E.ctx.suspend().catch(() => {});
+    }, fade * 1000 + 150);
+  }
+
+  function applyDim() {
+    if (!E) return;
+    const cut = S.dimmed ? 650 : S.underwater ? 750 : 20000;
+    if (cut === S.cutoff) return;
+    S.cutoff = cut;
+    E.dim.frequency.setTargetAtTime(cut, E.ctx.currentTime, S.dimmed ? 0.9 : S.underwater ? 0.06 : 0.35);
+  }
+
+  const api = {
+    unlock() {
+      unlocked = true;
+      if (!enabled || hidden) return;
+      wakeUp(1.0);
+    },
+
+    play(name, opts) {
+      if (!E || !enabled || hidden || !E.ready()) return;
+      const fn = SOUNDS[name];
+      if (!fn) return;
+      const gap = DEDUPE[name];
+      if (gap) {
+        const now = E.ctx.currentTime, last = lastPlayed.get(name);
+        if (last != null && now - last < gap) return;
+        lastPlayed.set(name, now);
+      }
+      try { fn(E, opts || {}, S); } catch (e) { warn(name + ' failed', e); }
+    },
+
+    update(dt) {
+      if (!E) return;
+      try {
+        const cam = game.renderer && game.renderer.camera, L = E.listener;
+        if (cam) { L.x = cam.position.x; L.y = cam.position.y; L.z = cam.position.z; L.yaw = cam.rotation.y; }
+        E.sweep();
+        if (game.time && game.time.nightAmount) S.night = game.time.nightAmount();
+        const me = game.localPlayer, under = !!(me && me.body && me.body.headInWater);
+        if (under !== S.underwater) { S.underwater = under; applyDim(); }
+      } catch (e) { warn('update failed', e); }
+    },
+
+    setEnabled(on) {
+      enabled = !!on;
+      if (enabled) { if (unlocked) wakeUp(0.4); }
+      else sleep(0.15);
+    },
+
+    setVolume(v) {
+      volume = clamp(Number(v) || 0, 0, 1);
+      if (E && E.ctx.state === 'running') fadeTo(target(), 0.08);
+    },
+
+    // ---- extras for proofs and debugging
+    names: () => Object.keys(SOUNDS),
+    stats() {
+      if (!E) return { started: false };
+      return { started: true, state: E.ctx.state, ...E.stats, voices: E.voices() };
+    },
+    get engine() { return E; },
+    get state() { return S; },
+  };
+
+  // ---- bus wiring
+  const bus = game.bus;
+  if (bus) {
+    const isMe = id => !game.localPlayer || id === game.localPlayer.id;
+    bus.on('settings:changed', ({ key, value }) => {
+      if (key === 'sound') api.setEnabled(!!value);
+      else if (key === 'volume') api.setVolume(value);
+    });
+    bus.on('item:unlocked', e => { if (e && isMe(e.id) && e.source !== 'group') api.play('unlock'); });
+    bus.on('memory:group', e => { if (e && isMe(e.id)) api.play('group', { delay: 0.3 }); });
+    bus.on('player:damaged', e => { if (e && isMe(e.id)) api.play('hurt', { amount: e.amount }); });
+    bus.on('player:died', e => { if (e && isMe(e.id)) api.play('death'); });
+    bus.on('player:respawned', e => { if (e && isMe(e.id)) api.play('wake'); });
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      hidden = document.hidden;
+      if (hidden) sleep(0.2);
+      else if (unlocked && enabled) wakeUp(0.6);
+    });
+  }
+
+  return api;
+}
