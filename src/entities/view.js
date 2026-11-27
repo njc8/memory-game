@@ -445,6 +445,8 @@ export function createView(game) {
       if (T.idle === 'peck') { const pk = Math.pow(Math.max(0, Math.sin(t * 8)), 6); hp = -0.25 - 0.95 * pk; dip = 0.3 * pk; }
       else if (T.idle === 'root') { hp = -0.55 + 0.12 * Math.sin(t * 7); dip = 0.45; hy = 0.15 * Math.sin(t * 2.3); }
       else { hp = -0.95; dip = 1; hy = 0.12 * Math.sin(t * 1.7); }
+    } else if (e.type === 'player' && e.puppet) {
+      hp = Math.max(-0.9, Math.min(0.9, e.pitch || 0));         // a friend's head follows where they look
     } else if (e.lookAt) {
       const dx = e.lookAt.x - b.pos.x, dz = e.lookAt.z - b.pos.z, headY = b.pos.y + b.h * 0.85;
       const want = Math.atan2(-dx, -dz) - e.yaw;
@@ -518,6 +520,7 @@ export function createView(game) {
       for (let idx = 0; idx < list.length; idx++) {
         const e = list[idx], b = batches[e.type];
         if (!b || !e.look) continue;
+        if (e.hidden) { const tag = tags.get(e.id); if (tag) tag.visible = false; continue; }   // a friend who is down
         if (animateOn && !e.frozen) animate(e, dt, now);
         if (b.n >= b.cap) { alloc(b, b.cap * 2); }
         const i = b.n++, L = e.look, p = e.body.pos;
