@@ -1,0 +1,419 @@
+// Lane E entry point: animals, night monsters, arrows and remote-player models.
+// createEntities(game) -> { update(dt), list, raycast, damage, occupies, spawn, remove, get, stats }
+//
+// Entities are plain data (multiplayer will send {id, type, x, y, z, yaw, health, state} snapshots):
+//   { id: 'e17', type, body (makeBody), yaw, health, maxHealth, state, stateT, target, mesh: null,
+//     hurtTime, ...type fields (wool, shorn for sheep; name, scarf, playerId for players; vel, life for
+//     arrows), look (presentation numbers owned by view.js) }
+// Every type draws through one instanced mesh in view.js, so entity.mesh stays null.
+// Players are hurt only through game.authority.damagePlayer; items are remembered only through
+// game.memories.collect(player, keys, {source: 'mob'}).
+import { makeBody, moveBody } from '../player/physics.js';
+import { raycastVoxels } from '../world/raycast.js';
+import { BLOCKS, WATER } from '../world/blocks.js';
+import { TYPES, SHEEP_COLOURS, WOOL_HEX, SHEAR_SECONDS } from './types.js';
+import { think, startFlee, yawTo, turnToward, rayBox, aimArrow } from './ai.js';
+import { createSpawner } from './spawner.js';
+import { createView } from './view.js';
+import { palette } from '../render/shared.js';
+
+const FREEZE_DISTANCE = 64;
+const NIGHT_GRADE = [0.42, 0.46, 0.66];         // multiplies the light tint at full night (the renderer also lifts exposure at night)
+const NIGHT_GRADE_MONSTER = [0.86, 0.88, 1.0];
+const CALL_RANGE = 32;
+const solid = id => BLOCKS[id].solid;
+
+export function createEntities(game) {
+  const { world, bus, config } = game;
+  const list = [], byId = new Map();
+  const rand = Math.random;
+  const between = (a, b) => a + (b - a) * rand();
+  const now = () => game.clock();
+  let nextId = 1;
+
+  const view = createView(game);
+  const sound = (name, x, y, z, extra) => { try { game.audio.play(name, { x, y, z, ...extra }); } catch (e) { /* audio is optional */ } };
+
+  // ---------------------------------------------------------------- lifecycle
+  function spawn(type, x, y, z, opts = {}) {
+    const T = TYPES[type];
+    if (!T) return null;
+    const body = makeBody({ halfWidth: T.hw, height: T.h, stepUp: T.kind !== 'projectile' });
+    body.pos.x = x; body.pos.y = y; body.pos.z = z;
+    const e = {
+      id: 'e' + nextId++, type, body,
+      yaw: opts.yaw ?? (rand() * 2 - 1) * Math.PI, pitch: 0,
+      health: T.hp, maxHealth: T.hp,
+      state: 'idle', stateT: rand() * 2, target: null, mesh: null,
+      hurtTime: -9, moveX: 0, moveZ: 0, moveSpeed: 0, vx: 0, vz: 0, kx: 0, kz: 0,
+      faceYaw: null, lookAt: null, jumpCool: 0, callIn: T.callEvery ? between(T.callEvery[0], T.callEvery[1]) : 0,
+      dissolve: 0, dying: false, dieT: 0, gone: false, frozen: false,
+    };
+    if (type === 'sheep') {
+      e.wool = opts.wool || (rand() < 1 / 6 ? SHEEP_COLOURS[Math.floor(rand() * SHEEP_COLOURS.length)] : 'wool_white');
+      e.shorn = 0;
+    }
+    if (type === 'player') {
+      e.name = opts.name || 'a friend';
+      e.scarf = opts.scarf || '#c4574a';
+      e.playerId = opts.playerId || null;
+    }
+    if (type === 'arrow') {
+      e.vel = { x: 0, y: 0, z: 0, ...(opts.vel || {}) };
+      e.life = 0;
+      e.shooter = opts.shooter || null;
+      e.yaw = yawTo(e.vel.x, e.vel.z);
+    }
+    view.attach(e);
+    e.look.ground = groundBelow(e);
+    lightTint(e, e.look.light, 1);
+    list.push(e);
+    byId.set(e.id, e);
+    bus.emit('entity:spawned', { id: e.id, type });
+    return e;
+  }
+
+  function remove(id) {
+    const e = byId.get(id);
+    if (!e) return false;
+    byId.delete(id);
+    const i = list.indexOf(e);
+    if (i >= 0) list.splice(i, 1);
+    view.forget(id);
+    bus.emit('entity:removed', { id, type: e.type });
+    return true;
+  }
+
+  // ---------------------------------------------------------------- queries
+  const targetable = e => !e.gone && !e.dying && e.type !== 'arrow' && e.state !== 'dissolve';
+
+  function raycast(origin, dir, maxDist) {
+    const l = Math.hypot(dir.x, dir.y, dir.z) || 1;
+    const d = { x: dir.x / l, y: dir.y / l, z: dir.z / l };
+    let best = null, bd = maxDist;
+    for (const e of list) {
+      if (!targetable(e)) continue;
+      const b = e.body, p = b.pos;
+      const t = rayBox(origin, d, p.x - b.hw, p.y, p.z - b.hw, p.x + b.hw, p.y + b.h, p.z + b.hw, bd);
+      if (t >= 0 && t <= bd) { bd = t; best = e; }
+    }
+    return best ? { entity: best, dist: bd } : null;
+  }
+
+  function occupies(x, y, z) {
+    for (const e of list) {
+      if (!targetable(e)) continue;
+      const b = e.body, p = b.pos;
+      if (x + 1 > p.x - b.hw && x < p.x + b.hw && z + 1 > p.z - b.hw && z < p.z + b.hw && y + 1 > p.y && y < p.y + b.h) return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- combat
+  function hitDir(e, dir, attacker) {
+    let x = dir && dir.x, z = dir && dir.z;
+    if (!(Math.abs(x) + Math.abs(z) > 1e-6) && attacker) { x = e.body.pos.x - attacker.body.pos.x; z = e.body.pos.z - attacker.body.pos.z; }
+    const l = Math.hypot(x || 0, z || 0);
+    return l > 1e-6 ? { x: x / l, z: z / l } : { x: 0, z: 0 };
+  }
+
+  function knock(e, d, scale = 1) {
+    const k = config.combat.knockback * scale;
+    e.kx = d.x * k; e.kz = d.z * k;
+    if (e.body.onGround || e.body.inWater) e.body.vel.y = 4.8 * Math.max(0.6, scale);
+  }
+
+  function shear(e, attacker, d) {
+    e.shorn = SHEAR_SECONDS;
+    const keys = e.wool === 'wool_white' ? ['wool_white'] : [e.wool, 'wool_white'];
+    game.memories.collect(attacker, keys, { source: 'mob' });
+    knock(e, d, 0.45);
+    startFlee(e, attacker.body.pos.x, attacker.body.pos.z, 1.6);
+    const p = e.body.pos;
+    view.particles.tufts(p.x, p.y + 0.85, p.z, WOOL_HEX[e.wool] || '#f2eee6', 14);
+    sound('mob:sheep', p.x, p.y + 1, p.z);
+    bus.emit('entity:sheared', { id: e.id, type: e.type, by: attacker.id, keys, x: p.x, y: p.y, z: p.z });
+  }
+
+  function die(e, by) {
+    const T = TYPES[e.type], p = e.body.pos, c = p.y + e.body.h * 0.5;
+    e.dying = true; e.dieT = 0; e.health = 0; e.moveSpeed = 0;
+    bus.emit('entity:died', { id: e.id, type: e.type, by, x: p.x, y: p.y, z: p.z });
+    sound('mob:die', p.x, c, p.z);
+    const colours = (T.scraps || ['#efe3cf']).concat(['#f5ebdb']);
+    if (e.type === 'sheep' && e.shorn <= 0) colours.unshift(WOOL_HEX[e.wool]);
+    view.particles.puff(p.x, c, p.z, colours, 24, e.body.hw * 2);
+    const attacker = by != null ? game.players.get(by) : null;
+    if (T.loot && attacker) game.memories.collect(attacker, T.loot, { source: 'mob' });
+  }
+
+  function damage(id, amount, { by, dir } = {}) {
+    const e = byId.get(id);
+    if (!e || !targetable(e)) return false;
+    const attacker = by != null ? game.players.get(by) || null : null;
+    const d = hitDir(e, dir, attacker);
+    const p = e.body.pos;
+    if (e.type === 'sheep' && e.shorn <= 0 && attacker) { shear(e, attacker, d); return true; }
+    if (!(amount > 0)) return false;
+    e.hurtTime = now();
+    knock(e, d);
+    bus.emit('entity:hurt', { id: e.id, type: e.type, by, x: p.x, y: p.y, z: p.z });
+    sound('mob:hurt', p.x, p.y + e.body.h * 0.6, p.z);
+    if (e.type === 'player') {
+      // A remote player's model: their health lives with their Player, changed only by the authority.
+      if (e.playerId && game.players.has(e.playerId)) game.authority.damagePlayer(e.playerId, amount, { type: 'player', by, dir: d });
+      return true;
+    }
+    e.health -= amount;
+    const T = TYPES[e.type];
+    if (T.kind === 'animal') {
+      const from = attacker ? attacker.body.pos : { x: p.x - d.x, z: p.z - d.z };
+      startFlee(e, from.x, from.z, between(3.5, 5));
+    }
+    if (e.health <= 0) die(e, by);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- per-frame helpers
+  function playersView() {
+    const out = [];
+    for (const p of game.players.values()) {
+      const b = p.body;
+      out.push({ id: p.id, x: b.pos.x, y: b.pos.y, z: b.pos.z, eyeY: b.pos.y + config.player.eye, dead: !!p.dead, hw: b.hw, h: b.h });
+    }
+    return out;
+  }
+
+  function lineOfSight(e, pl) {
+    const ox = e.body.pos.x, oy = e.body.pos.y + e.body.h * 0.85, oz = e.body.pos.z;
+    const dx = pl.x - ox, dy = pl.eyeY - 0.2 - oy, dz = pl.z - oz, d = Math.hypot(dx, dy, dz);
+    return !raycastVoxels(world, { x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }, d, solid);
+  }
+
+  function groundBelow(e) {
+    const p = e.body.pos, x = Math.floor(p.x), z = Math.floor(p.z);
+    let y = Math.floor(p.y + 0.01);
+    for (let k = 0; k < 6; k++, y--) {
+      const id = world.get(x, y - 1, z);
+      if (id === WATER) return y - 1 + 0.86;
+      if (solid(id)) return y;
+    }
+    return p.y - 6;
+  }
+
+  // Brightness at the entity: the renderer's light when it has one, otherwise the light grid and time.
+  function lightTint(e, out, k) {
+    const p = e.body.pos, y = p.y + e.body.h * 0.6;
+    let L;
+    const r = game.renderer;
+    if (r && typeof r.lightAt === 'function' && !r.isStub) L = r.lightAt(p.x, y, p.z);
+    else {
+      const x = Math.floor(p.x), yy = Math.floor(y), z = Math.floor(p.z);
+      const sky = game.light.getSky(x, yy, z) / 15, blk = game.light.getBlock(x, yy, z) / 15;
+      L = Math.max(sky * (1 - 0.62 * game.time.nightAmount()), blk * 0.95);
+    }
+    L = Math.max(0, Math.min(1, L));
+    // Animals sink into the indigo night with the world; the pale nightmares stay pale.
+    const monster = TYPES[e.type].kind === 'monster', n = palette.night;
+    const t = monster ? 0.5 + 0.5 * L : 0.16 + 0.84 * L;
+    const g = monster ? NIGHT_GRADE_MONSTER : NIGHT_GRADE;
+    const cool = (1 - L) * 0.18;
+    out[0] += (t * (1 - cool) * (1 + (g[0] - 1) * n) - out[0]) * k;
+    out[1] += (t * (1 - cool * 0.6) * (1 + (g[1] - 1) * n) - out[1]) * k;
+    out[2] += (t * (1 + (g[2] - 1) * n) - out[2]) * k;
+  }
+
+  function physics(e, T, dt) {
+    const b = e.body;
+    const sp = e.moveSpeed || 0;
+    const k = 1 - Math.exp(-dt * 10);
+    e.vx += ((sp ? e.moveX * sp : 0) - e.vx) * k;
+    e.vz += ((sp ? e.moveZ * sp : 0) - e.vz) * k;
+    const kd = Math.exp(-dt * 7);
+    e.kx *= kd; e.kz *= kd;
+    b.vel.x = e.vx + e.kx; b.vel.z = e.vz + e.kz;
+    const goal = e.faceYaw != null ? e.faceYaw : sp > 0.05 ? yawTo(e.moveX, e.moveZ) : e.yaw;
+    e.yaw = turnToward(e.yaw, goal, (T.turn || 5) * dt);
+    if (b.inWater) b.vel.y = Math.min(b.vel.y + 24 * dt, 2.2);
+    e.jumpCool -= dt;
+    if (b.hitWall && b.onGround && sp > 0 && e.jumpCool <= 0) { b.vel.y = 7.4; e.jumpCool = 0.7; }
+    if (b.hitWall && e.state === 'wander') e.stateT = Math.min(e.stateT, 0.4);
+    moveBody(world, b, dt, { gravity: config.player.gravity });
+    if (T.flutter && !b.onGround && !b.inWater && b.vel.y < -2.2) b.vel.y = -2.2;
+    if (b.pos.y < -8) e.gone = true;
+  }
+
+  // Soft pushes so herds do not stack and creatures make room for players.
+  function separate(dt, players) {
+    const n = list.length;
+    for (let i = 0; i < n; i++) {
+      const a = list[i];
+      if (!targetable(a) || a.frozen) continue;
+      const pa = a.body.pos;
+      for (let j = i + 1; j < n; j++) {
+        const c = list[j];
+        if (!targetable(c) || c.frozen) continue;
+        const pc = c.body.pos, dx = pc.x - pa.x, dz = pc.z - pa.z, min = a.body.hw + c.body.hw;
+        if (Math.abs(dx) >= min || Math.abs(dz) >= min || Math.abs(pc.y - pa.y) > 1.5) continue;
+        const d = Math.hypot(dx, dz) || 1e-3, f = ((min - d) / min) * 14 * dt;
+        a.kx -= (dx / d) * f; a.kz -= (dz / d) * f; c.kx += (dx / d) * f; c.kz += (dz / d) * f;
+      }
+      for (const p of players) {
+        if (p.dead) continue;
+        const dx = pa.x - p.x, dz = pa.z - p.z, min = a.body.hw + p.hw;
+        if (Math.abs(dx) >= min || Math.abs(dz) >= min || pa.y > p.y + p.h || p.y > pa.y + a.body.h) continue;
+        const d = Math.hypot(dx, dz) || 1e-3, f = ((min - d) / min) * 24 * dt;
+        a.kx += (dx / d) * f; a.kz += (dz / d) * f;
+      }
+    }
+  }
+
+  function shoot(e, T, targetId) {
+    const pl = game.players.get(targetId);
+    if (!pl) return;
+    const f = { x: -Math.sin(e.yaw), z: -Math.cos(e.yaw) };
+    const from = { x: e.body.pos.x + f.x * 0.5, y: e.body.pos.y + 1.45, z: e.body.pos.z + f.z * 0.5 };
+    const to = { x: pl.body.pos.x, y: pl.body.pos.y + 1.1, z: pl.body.pos.z };
+    const d = Math.hypot(to.x - from.x, to.z - from.z);
+    const vel = aimArrow(from, to, T.arrowSpeed, TYPES.arrow.gravity, 0.05 + d * 0.005, rand);
+    spawn('arrow', from.x, from.y, from.z, { vel, shooter: e.id });
+    sound('arrow', from.x, from.y, from.z);
+  }
+
+  function strike(e, T, targetId) {
+    const pl = game.players.get(targetId);
+    if (!pl) return;
+    const d = hitDir(pl, null, e);
+    game.authority.damagePlayer(pl.id, T.hit, { type: e.type, dir: d });
+    sound('attack-hit', pl.body.pos.x, pl.body.pos.y + 1, pl.body.pos.z);
+  }
+
+  function updateArrow(e, dt, players) {
+    const T = TYPES.arrow, v = e.vel, p = e.body.pos;
+    e.life += dt;
+    if (e.life > T.life) { e.gone = true; return; }
+    v.y -= T.gravity * dt;
+    const sx = v.x * dt, sy = v.y * dt, sz = v.z * dt, len = Math.hypot(sx, sy, sz);
+    if (len > 1e-6) {
+      const u = { x: sx / len, y: sy / len, z: sz / len };
+      const hit = raycastVoxels(world, p, u, len, solid);
+      let tHit = hit ? hit.dist : Infinity, victim = null;
+      for (const pl of players) {
+        if (pl.dead) continue;
+        const t = rayBox(p, u, pl.x - pl.hw, pl.y, pl.z - pl.hw, pl.x + pl.hw, pl.y + pl.h, pl.z + pl.hw, len);
+        if (t >= 0 && t < tHit) { tHit = t; victim = pl; }
+      }
+      if (victim || hit) {
+        const hx = p.x + u.x * tHit, hy = p.y + u.y * tHit, hz = p.z + u.z * tHit;
+        if (victim) {
+          const l = Math.hypot(v.x, v.z) || 1;
+          game.authority.damagePlayer(victim.id, T.damage, { type: 'arrow', dir: { x: v.x / l, z: v.z / l } });
+        } else {
+          view.particles.dust(hx, hy - 0.05, hz, 0.08, 0.1, 5);
+        }
+        sound('arrow-hit', hx, hy, hz);
+        e.gone = true;
+        return;
+      }
+      p.x += sx; p.y += sy; p.z += sz;
+    }
+    e.yaw = yawTo(v.x, v.z);
+    e.pitch = Math.atan2(v.y, Math.hypot(v.x, v.z));
+    e.look.ground = groundBelow(e);
+  }
+
+  // Dawn: the nightmare stops, trembles and dissolves into ink dust over 2-4 s.
+  function beginDissolve(e) {
+    e.state = 'dissolve';
+    e.dissolveT = 0;
+    e.dissolveFor = between(2, 4);
+    e.moveSpeed = 0; e.lookAt = null; e.faceYaw = null; e.target = null;
+    const p = e.body.pos;
+    sound(TYPES[e.type].call, p.x, p.y + 1.5, p.z, { volume: 0.5 });
+  }
+  function updateDissolve(e, dt) {
+    e.dissolveT += dt;
+    const f = Math.min(1, e.dissolveT / e.dissolveFor);
+    e.dissolve = f < 0.18 ? 0.002 : (f - 0.18) / 0.82;      // a moment of trembling first
+    e.moveSpeed = 0;
+    const p = e.body.pos;
+    if (f > 0.15) view.particles.dust(p.x, p.y, p.z, e.body.hw, e.body.h, Math.random() < dt * 40 ? 2 : 0);
+    if (f >= 1) { view.particles.dust(p.x, p.y, p.z, e.body.hw, e.body.h, 14); e.gone = true; }
+  }
+
+  // ---------------------------------------------------------------- update
+  const stats = { ms: 0, last: 0, count: 0, active: 0 };
+  const ctx = { world, players: null, rand, dt: 0, los: lineOfSight };
+
+  function update(dt) {
+    const t0 = performance.now();
+    const players = playersView();
+    const night = game.time.isNight();
+    const tNow = now();
+    const local = game.localPlayer && game.localPlayer.body.pos;
+    const lk = 1 - Math.exp(-dt * 6);
+    ctx.players = players; ctx.dt = dt;
+    let active = 0;
+
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i], T = TYPES[e.type];
+      if (e.gone) continue;
+      if (e.type === 'arrow') { updateArrow(e, dt, players); continue; }
+      if (e.dying) { e.dieT += dt; if (e.dieT > 0.22) e.gone = true; continue; }
+
+      // Nightmares end at dawn wherever they are, even out of reach of every player.
+      if (T.kind === 'monster') {
+        if (!night && e.state !== 'dissolve') beginDissolve(e);
+        if (e.state === 'dissolve') { e.frozen = false; updateDissolve(e, dt); lightTint(e, e.look.light, lk); continue; }
+      }
+
+      let near = Infinity;
+      for (const p of players) near = Math.min(near, Math.hypot(p.x - e.body.pos.x, p.z - e.body.pos.z));
+      e.frozen = near > FREEZE_DISTANCE;
+      if (e.frozen) continue;
+      active++;
+      if (T.kind === 'player') { lightTint(e, e.look.light, lk); e.look.ground = groundBelow(e); continue; }
+
+      if (e.type === 'sheep' && e.shorn > 0) e.shorn = Math.max(0, e.shorn - dt);
+      const act = think(e, T, ctx);
+      if (act) {
+        if (act.attack) strike(e, T, act.attack);
+        else if (act.shoot) shoot(e, T, act.shoot);
+      }
+      physics(e, T, dt);
+      lightTint(e, e.look.light, lk);
+      e.look.ground = groundBelow(e);
+
+      if (T.call) {
+        e.callIn -= dt;
+        if (e.callIn <= 0) {
+          e.callIn = between(T.callEvery[0], T.callEvery[1]);
+          if (local && Math.hypot(local.x - e.body.pos.x, local.z - e.body.pos.z) < CALL_RANGE) sound(T.call, e.body.pos.x, e.body.pos.y + e.body.h * 0.8, e.body.pos.z);
+        }
+      }
+    }
+
+    separate(dt, players);
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].gone) remove(list[i].id);
+    spawner.update(dt);
+    view.sync(list, dt, tNow);
+
+    const ms = performance.now() - t0;
+    stats.last = ms;
+    stats.ms += (ms - stats.ms) * 0.05;
+    stats.count = list.length;
+    stats.active = active;
+  }
+
+  const api = {
+    list, stats, view,
+    update, raycast, damage, occupies, spawn, remove,
+    get: id => byId.get(id) || null,
+  };
+  const spawner = createSpawner(game, api, rand);
+  api.spawner = spawner;
+
+  spawner.prefill();
+  view.sync(list, 0, 0, false);
+  return api;
+}
