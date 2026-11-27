@@ -18,7 +18,7 @@ const SPRINT_FOV = 6;           // degrees added while sprinting
 const SWIM_UP = 3.4;            // m/s rising while Space is held in water
 const SWIM_PUSH = 30;           // m/s^2 towards that speed
 const BANK_CLIMB = 7.2;         // m/s up when swimming at the surface into a bank, so you can climb out
-const LAND_SOUND = 7;           // landing speed (m/s) that makes a thud
+const LAND_SOUND = 9.5;         // landing speed (m/s) that makes a thud; a normal jump lands at ~8.6
 const ACCEL = { ground: 14, air: 4, water: 6 };
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
