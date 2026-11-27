@@ -66,6 +66,7 @@ test('first-minute goals step from trees to planks to stone, then stop', () => {
 test('toasts merge bursts and speak the memory language', () => {
   assert.equal(unlockText(['Oak Log']), 'You remember: Oak Log');
   assert.equal(unlockText(['Grass', 'Soil']), 'You remember: Grass and Soil');
+  assert.equal(unlockText(['Lantern', 'Sand', 'Torch']), 'You remember: Lantern, Sand and Torch');
   assert.equal(unlockText(['A', 'B', 'C', 'D']), 'You remember: A, B and 2 more');
   assert.deepEqual(groupText('Woodworking'), { text: 'You remember woodworking', sub: 'Open your satchel (E) to take them.' });
   assert.equal(phaseText('day', 3), 'Day 3');

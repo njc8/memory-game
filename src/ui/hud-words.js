@@ -92,6 +92,7 @@ export function unlockText(names) {
   if (!names.length) return '';
   if (names.length === 1) return 'You remember: ' + names[0];
   if (names.length === 2) return 'You remember: ' + names[0] + ' and ' + names[1];
+  if (names.length === 3) return 'You remember: ' + names[0] + ', ' + names[1] + ' and ' + names[2];
   return 'You remember: ' + names[0] + ', ' + names[1] + ' and ' + (names.length - 2) + ' more';
 }
 
