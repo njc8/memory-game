@@ -6,7 +6,7 @@
 import { SUNSET } from '../core/time.js';
 import { h, uiRoot, drawIcon } from './hud-dom.js';
 import { CROSS_SVG, HEART_SVG, DIAL_SVG, DIAL_R, DIAL_CX, DIAL_CY, paintWash } from './hud-art.js';
-import { CONTROLS, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName } from './hud-words.js';
+import { controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName } from './hud-words.js';
 
 const SHOW = new Set(['play', 'inventory', 'note', 'resuming']);
 const TOAST_LIFE = 3, TOAST_OUT = 0.45, TOAST_MAX = 3, TOAST_HURRY = 1.5, BURST = 0.15, NAME_LIFE = 1.5;
@@ -15,6 +15,7 @@ const HINT_REPEAT = 4;
 
 export function createHud(game) {
   const me = () => game.localPlayer;
+  const creative = !!(game.config && game.config.creative);
   const mine = id => { const p = me(); return !p || id == null || id === p.id; };
   const toolOf = key => { try { return key && game.items && game.items.toolOf ? game.items.toolOf(key) : null; } catch (e) { return null; } };
   const heldKey = () => { const p = me(); return p && p.inventory ? p.inventory.slots[p.inventory.selected] || null : null; };
@@ -36,7 +37,7 @@ export function createHud(game) {
   const context = h('div.lh-context', { 'aria-live': 'polite' }, ctxMain, ctxSub);
   const panel = h('aside.lh-panel', { 'aria-label': 'How to play' },
     h('h2.lh-panel-title', null, 'How to play'),
-    h('ul.lh-keys', null, CONTROLS.map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action)))),
+    h('ul.lh-keys', null, controlsFor({ creative }).map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action)))),
     context);
 
   const dialBody = (() => { const d = document.createElement('div'); d.innerHTML = DIAL_SVG; return d.firstChild; })();
@@ -268,7 +269,7 @@ export function createHud(game) {
     addToast({ text, kind: 'hint' });
   });
   bus.on('time:phase', e => {
-    const text = phaseText(e.phase, e.day);
+    const text = phaseText(e.phase, e.day, { creative });
     if (text) addToast({ text, kind: e.phase === 'day' ? 'day' : 'dusk' });
   });
   bus.on('player:damaged', e => { if (mine(e.id)) hurt(); });

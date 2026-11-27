@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BLOCK } from '../src/world/blocks.js';
 import {
-  CONTROLS, contextText, hintText, goalText, unlockText, groupText, phaseText, noteLabel, itemName, neededTier,
+  CONTROLS, controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, noteLabel, itemName, neededTier,
 } from '../src/ui/hud-words.js';
 
 const EM_DASH = '\u2014';
@@ -14,6 +14,13 @@ test('the controls panel lists exactly the agreed rows, in order', () => {
     'W A S D walk', 'W W (double tap) sprint', 'Mouse look', 'Space jump / swim', 'Shift crouch', 'Left click (hold) break / hit',
     'Right click place', 'Middle click pick block', '1-9 / scroll choose', 'Q empty slot', 'E satchel and crafting', 'Esc pause',
   ]);
+});
+
+test('multiplayer adds flying to the panel: double tap Space, Shift to come down', () => {
+  assert.equal(controlsFor(), CONTROLS);
+  const rows = controlsFor({ creative: true }).map(r => r.keys.join(' ') + (r.tag ? ' (' + r.tag + ')' : '') + ' ' + r.action);
+  assert.deepEqual(rows.slice(3, 6), ['Space jump / swim', 'Space Space (double tap) fly', 'Shift crouch / fly down']);
+  assert.equal(rows.length, CONTROLS.length + 1);
 });
 
 test('context line: signs, animals, night monsters', () => {
@@ -73,6 +80,7 @@ test('toasts merge bursts and speak the memory language', () => {
   assert.equal(phaseText('day', 3), 'Day 3');
   assert.equal(phaseText('dusk', 3), 'The light is going. Night things wake up after dark.');
   assert.equal(phaseText('night', 3), '');
+  assert.equal(phaseText('dusk', 3, { creative: true }), 'The light is going.', 'no night things in multiplayer');
 });
 
 test('note labels and item names', () => {
@@ -85,7 +93,7 @@ test('note labels and item names', () => {
 
 test('nothing the HUD says uses an em dash or talks about lanterns', () => {
   const all = [
-    ...CONTROLS.map(r => r.action),
+    ...controlsFor({ creative: true }).map(r => r.action),
     goalText(new Set()), groupText('x').sub, phaseText('dusk', 1),
     hintText({ key: 'needs-tool', blockId: BLOCK.stone.id }, null),
     contextText({ kind: 'block', id: BLOCK.sign.id }), noteLabel({ text: 'x', by: 'Ada' }, 'You'),

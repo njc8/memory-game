@@ -18,6 +18,17 @@ export const CONTROLS = [
   { keys: ['Esc'], action: 'pause' },
 ];
 
+// The panel for this world's rules. Multiplayer (creative) flies: a double tap on Space, Shift to come down.
+export function controlsFor({ creative = false } = {}) {
+  if (!creative) return CONTROLS;
+  const rows = [];
+  for (const r of CONTROLS) {
+    rows.push(r.keys[0] === 'Shift' ? { ...r, action: 'crouch / fly down' } : r);
+    if (r.keys.length === 1 && r.keys[0] === 'Space') rows.push({ keys: ['Space', 'Space'], tag: 'double tap', action: 'fly' });
+  }
+  return rows;
+}
+
 // By harvest tier (blocks.js): gold tools harvest like wood, so they never name a tier.
 export const TIER_NAMES = ['bare hands', 'wooden', 'stone', 'iron', 'diamond'];
 export const HOSTILE = new Set(['zombie', 'skeleton']);
@@ -100,9 +111,10 @@ export function groupText(name) {
   return { text: 'You remember ' + String(name || 'something new').toLowerCase(), sub: 'Open your satchel (E) to take them.' };
 }
 
-export function phaseText(phase, day) {
+// creative: multiplayer, where nothing wakes up after dark.
+export function phaseText(phase, day, { creative = false } = {}) {
   if (phase === 'day') return 'Day ' + day;
-  if (phase === 'dusk') return 'The light is going. Night things wake up after dark.';
+  if (phase === 'dusk') return creative ? 'The light is going.' : 'The light is going. Night things wake up after dark.';
   return '';
 }
 
