@@ -10,11 +10,13 @@
 //   terrain  heightmap, regions, the cabin yard and the lookout ledge, soil, stone, water
 //   caves    spaghetti tunnels, caverns, entrance tunnels near spawn
 //   ores     veins by depth, cliff-face coal and iron, diamonds in cave walls
+//   places   the cabin, garden, path, boulders with ore, memory lanterns, spawn
 import { BLOCK } from './blocks.js';
 import { makeNoise, mixSeed, rng } from './noise.js';
 import { shapeTerrain, fillTerrain } from './gen-terrain.js';
 import { carveCaves } from './gen-caves.js';
 import { placeOres } from './gen-ores.js';
+import { buildPlaces, placeSpawn } from './gen-places.js';
 
 // Offsets in blocks from the world centre; +x is east, -z is north.
 export const LAYOUT = {
@@ -58,12 +60,6 @@ function createContext(world, seed) {
   };
 }
 
-// Spawn on the cabin yard, south of the cabin.
-function placeSpawn(ctx) {
-  const c = ctx.info.cabin, x = c.x + 4, z = c.z + 9;
-  return { x: x + 0.5, y: ctx.world.topY(x, z) + 1, z: z + 0.5, yaw: 0 };
-}
-
 // generate(world, seed) -> { spawn: {x, y, z, yaw}, notes: [{x, y, z, text}] }
 export function generate(world, seed) {
   const t0 = now();
@@ -75,6 +71,7 @@ export function generate(world, seed) {
   phase('fill', fillTerrain);
   phase('caves', carveCaves);
   phase('ores', placeOres);
+  phase('places', buildPlaces);
   phase('tops', () => world.recomputeTops());
   const spawn = placeSpawn(ctx);
   world.spawn = spawn;

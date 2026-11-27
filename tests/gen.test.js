@@ -177,3 +177,96 @@ test('at least ten diamond veins show in cave walls', () => {
   }
   assert.ok(showing >= 10, 'diamond veins touching cave air: ' + showing);
 });
+
+test('spawn is standable and looks straight at the cabin', () => {
+  for (const seed of [SEED, 777, 31337]) {
+    const { world, res } = gen(seed);
+    const s = res.spawn, x = Math.floor(s.x), y = Math.floor(s.y), z = Math.floor(s.z);
+    assert.ok(solid(world, x, y - 1, z), 'solid ground under spawn');
+    assert.equal(world.get(x, y, z), AIR);
+    assert.equal(world.get(x, y + 1, z), AIR);
+    assert.deepEqual(world.spawn, s);
+    const c = res.info.cabin;
+    const dx = c.x + 0.5 - s.x, dz = c.z + 0.5 - s.z, d = Math.hypot(dx, dz);
+    assert.ok(d >= 8 && d <= 11, 'spawn ' + d + ' from the cabin');
+    assert.ok(-Math.sin(s.yaw) * dx / d - Math.cos(s.yaw) * dz / d > 0.97, 'yaw faces the cabin');
+    // line of sight from the eye to the cabin's middle: the first solid block belongs to the cabin
+    const ex = s.x, ey = s.y + 1.62, ez = s.z, tx = c.x + 0.5, ty = c.y + 2.5, tz = c.z + 0.5;
+    let hit = null;
+    for (let t = 0; t <= 1 && !hit; t += 0.005) {
+      const px = Math.floor(ex + (tx - ex) * t), py = Math.floor(ey + (ty - ey) * t), pz = Math.floor(ez + (tz - ez) * t);
+      if (solid(world, px, py, pz)) hit = { px, py, pz };
+    }
+    assert.ok(hit, 'the ray reaches the cabin');
+    assert.ok(Math.abs(hit.px - c.x) <= 2 && Math.abs(hit.pz - c.z) <= 2, 'first thing seen is the cabin: ' + JSON.stringify(hit));
+  }
+});
+
+test('the cabin holds a lantern, a crafting table and a chest under a stepped clay roof', () => {
+  const { world, res } = gen();
+  const c = res.info.cabin;
+  const inside = key => {
+    for (let y = c.y + 1; y <= c.y + 3; y++) for (let z = c.z - 1; z <= c.z + 1; z++) for (let x = c.x - 1; x <= c.x + 1; x++) {
+      if (world.get(x, y, z) === BLOCK[key].id) return true;
+    }
+    return false;
+  };
+  assert.ok(inside('lantern') && inside('crafting_table') && inside('chest'));
+  for (let k = 0; k < 4; k++) assert.equal(world.get(c.x + 3 - k, c.y + 4 + k, c.z), BLOCK.clay.id);
+  assert.equal(world.get(c.x + 2, c.y + 1, c.z), AIR, 'door gap');
+  assert.equal(world.get(c.x + 2, c.y + 2, c.z), AIR, 'door gap');
+  assert.equal(world.get(c.x + 2, c.y + 1, c.z + 2), BLOCK.oak_log.id, 'log corner');
+  let hay = 0;
+  for (let y = c.y + 1; y <= c.y + 3; y++) for (let z = c.z - 6; z <= c.z + 6; z++) for (let x = c.x - 6; x <= c.x + 6; x++) if (world.get(x, y, z) === BLOCK.hay_bale.id) hay++;
+  assert.ok(hay >= 2 && hay <= 3, 'hay bales ' + hay);
+});
+
+test('five example memories hang on lantern posts at their landmarks', () => {
+  for (const seed of [SEED, 777, 31337]) {
+    const { world, res } = gen(seed);
+    const notes = res.notes, c = res.info.cabin;
+    assert.equal(notes.length, 5);
+    const by = {};
+    for (const n of notes) {
+      assert.equal(world.get(n.x, n.y, n.z), BLOCK.lantern.id);
+      assert.equal(world.get(n.x, n.y - 1, n.z), BLOCK.oak_log.id);
+      assert.equal(world.get(n.x, n.y + 1, n.z), AIR);
+      assert.ok(!n.text.includes('—'), 'no em dash');
+      by[n.text.split(' ').slice(0, 3).join(' ')] = n;
+    }
+    const near = (n, x, z, r) => Math.hypot(n.x - x, n.z - z) <= r;
+    assert.ok(near(by['I built my'], c.door.x, c.door.z, 4), 'door lantern');
+    const lake = by['The music always'];
+    let water = false, path = false;
+    for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
+      if (world.get(lake.x + dx, world.sea, lake.z + dz) === WATER) water = true;
+      if (Math.abs(dx) <= 2 && Math.abs(dz) <= 2 && world.get(lake.x + dx, world.topY(lake.x + dx, lake.z + dz), lake.z + dz) === BLOCK.path.id) path = true;
+    }
+    assert.ok(water && path, 'lake lantern by the water at the end of the path');
+    const nearest = res.info.mouths.slice().sort((a, b) => a.d - b.d)[0];
+    assert.ok(near(by['My cousin and'], nearest.x, nearest.z, 8), 'cave lantern by the nearest mouth');
+    const g = { x: world.sx / 2 + 36, z: world.sz / 2 + 30 };
+    assert.ok(near(by['We named every'], g.x, g.z, 12), 'grove lantern');
+    assert.ok(by['From up here'].y >= 52, 'lookout high on the mountain: y ' + by['From up here'].y);
+  }
+});
+
+test('stone outcrops near spawn show coal and iron to the sky', () => {
+  for (const seed of [SEED, 777, 31337]) {
+    const { world, res } = gen(seed);
+    const s = res.spawn;
+    const seen = { coal_ore: 0, iron_ore: 0 };
+    for (let z = Math.floor(s.z) - 30; z <= s.z + 30; z++) for (let x = Math.floor(s.x) - 30; x <= s.x + 30; x++) {
+      if (Math.hypot(x - s.x, z - s.z) > 30) continue;
+      for (let y = 26; y < 45; y++) {
+        const key = BLOCKS[world.get(x, y, z)].key;
+        if (!(key in seen)) continue;
+        for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]]) {
+          if (world.get(x + dx, y + dy, z + dz) === AIR && world.topY(x + dx, z + dz) < y + dy) { seen[key]++; break; }
+        }
+      }
+    }
+    assert.ok(seen.coal_ore >= 2 && seen.iron_ore >= 1, 'seed ' + seed + ' ' + JSON.stringify(seen));
+    assert.ok(res.info.boulders.length >= 3 && res.info.boulders.length <= 4);
+  }
+});
