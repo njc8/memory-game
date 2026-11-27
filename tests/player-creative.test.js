@@ -4,9 +4,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createController } from '../src/player/controller.js';
+import { createInteraction, breakTime } from '../src/player/interaction.js';
+import { createAuthority } from '../src/core/authority.js';
+import { items } from '../src/items/items.js';
+import { createInventory } from '../src/items/inventory.js';
 import { configFor, parseLaunch } from '../src/config.js';
-import { WATER } from '../src/world/blocks.js';
-import { flatWorld, makeGame, run } from './player-helpers.mjs';
+import { BLOCK, AIR, WATER } from '../src/world/blocks.js';
+import { flatWorld, makeGame, run, DT } from './player-helpers.mjs';
 
 const HOST = () => configFor(parseLaunch('?mode=host'));
 const flyer = ({ creative = true, world, at } = {}) => {
@@ -116,4 +120,88 @@ test('flying through water does not swim', () => {
   s.inp.keys.KeyW = true; run(s.game, 1, { controller: s.ctl });
   assert.equal(s.ctl.flying, true);
   assert.ok(Math.hypot(s.b.vel.x, s.b.vel.z) > 10, 'full flying speed in water');
+});
+
+// ---------------------------------------------------------------- breaking, creatures, PvP
+// The player at (16.5, 10, 16.5) looks along -z at a wall of `wall` blocks at z = 14 (target (16, 11, 14)).
+function facing({ wall = 'stone', creative = true, held = null } = {}) {
+  const world = flatWorld();
+  for (let x = 0; x < 32; x++) for (let y = 10; y <= 13; y++) world.setRaw(x, y, 14, BLOCK[wall].id);
+  const game = makeGame(world);
+  if (creative) game.config = HOST();
+  const p = game.localPlayer;
+  p.inventory = createInventory();
+  game.items = items;
+  game.memories = { collect(pl, keys) { for (const k of keys) pl.unlocked.add(k); } };
+  game.renderer.effects = { burst() {}, setBreaking() {}, popBlock() {}, setHighlight() {} };
+  game.entities = { raycast: () => null, damage: () => true, occupies: () => false };
+  game.authority = createAuthority(game);
+  if (held) { p.unlocked.add(held); p.inventory.set(0, held); }
+  game.renderer.camera.position.set(16.5, 10 + game.config.player.eye, 16.5);
+  game.renderer.camera.rotation.set(0, 0, 0);
+  return { game, world, p, it: createInteraction(game), inp: game.input };
+}
+// Hold left from now on; returns the seconds until the target block is gone (or Infinity).
+function secondsToBreak(s, max = 3) {
+  s.inp.click('left');
+  for (let i = 1; i <= Math.round(max / DT); i++) {
+    run(s.game, DT, { interaction: s.it });
+    if (s.world.get(16, 11, 14) === AIR) return i * DT;
+  }
+  return Infinity;
+}
+
+test('breakTime: creative caps every breakable block at 0.12 s, quicker blocks stay quicker, bedrock stays put', () => {
+  const C = HOST().creative;
+  assert.equal(breakTime(BLOCK.diamond_ore, null, C), 0.12);
+  assert.equal(breakTime(BLOCK.stone, null, C), 0.12);
+  assert.ok(breakTime(BLOCK.stone, null, null) > 1, 'survival stone by hand is slow');
+  assert.ok(breakTime(BLOCK.flower_red, null, C) <= 0.05, 'flowers still go in one click');
+  assert.equal(breakTime(BLOCK.deep_stone, null, C), Infinity);
+});
+
+test('creative: holding left breaks diamond ore by hand in about 0.12 s, with no needs-a-tool mark', () => {
+  const s = facing({ wall: 'diamond_ore' });
+  run(s.game, DT, { interaction: s.it });
+  assert.equal(s.it.target.needsTier, 0);
+  const t = secondsToBreak(s);
+  assert.ok(t >= 0.11 && t <= 0.15, 'broke in ' + t);
+
+  const story = facing({ wall: 'diamond_ore', creative: false });
+  run(story.game, DT, { interaction: story.it });
+  assert.equal(story.it.target.needsTier, 3, 'story still asks for an iron pickaxe');
+  assert.equal(secondsToBreak(story, 1), Infinity);
+});
+
+test('right click on a creature calls entities.interact once, and places nothing behind it', () => {
+  const s = facing({ held: 'dirt' });
+  s.world.setRaw(16, 11, 14, AIR);
+  const calls = [];
+  const sheep = { id: 'sheep-7', type: 'sheep' };
+  s.game.entities = { raycast: () => ({ entity: sheep, dist: 2 }), damage: () => true, occupies: () => false, interact: (...a) => calls.push(a) };
+  s.inp.click('right');
+  run(s.game, 0.6, { interaction: s.it });
+  assert.deepEqual(calls, [['sheep-7', 'local']], 'once, with the player id; holding does not repeat');
+  assert.equal(s.world.get(16, 11, 14), AIR);
+  assert.equal(s.world.get(16, 11, 15), AIR);
+
+  delete s.game.entities.interact;                          // the phase 1 stub has no interact
+  s.inp.buttons.right = false; run(s.game, DT, { interaction: s.it });
+  s.inp.click('right');
+  assert.doesNotThrow(() => run(s.game, DT, { interaction: s.it }));
+});
+
+test('PvP: another player is hit only while config.creative.pvp is on', () => {
+  for (const [mode, pvp, want] of [['host', true, 1], ['host', false, 0], ['story', null, 0]]) {
+    const s = facing({ creative: mode === 'host' });
+    if (pvp === false) s.game.config.creative.pvp = false;
+    s.world.setRaw(16, 11, 14, AIR);
+    const hits = [];
+    const friend = { id: 'player-2', type: 'player' };
+    s.game.entities = { raycast: () => ({ entity: friend, dist: 2 }), damage: id => { hits.push(id); return true; }, occupies: () => false };
+    s.inp.click('left');
+    run(s.game, DT, { interaction: s.it });
+    assert.equal(hits.length, want, mode + ' pvp ' + pvp);
+    assert.ok(s.game.sounds.some(x => x.name === 'swing'), 'the mitten still swings');
+  }
 });
