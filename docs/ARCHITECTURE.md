@@ -107,6 +107,7 @@ New files are fine inside your own directory or with your lane's prefix.
 | `player:died` / `player:respawned` | `{id, source?}` | authority |
 | `entity:spawned` / `entity:removed` | `{id, type}` | entities |
 | `entity:hurt` / `entity:died` | `{id, type, by, x, y, z}` | entities |
+| `entity:sheared` | `{id, by, wool}` | entities, when a sheep is shorn |
 | `note:changed` | `{x,y,z,text,by}` | authority |
 | `time:phase` | `{phase, day}` | main.js |
 | `input:lock` | `{locked, drag?}` | input |
