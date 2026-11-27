@@ -6,7 +6,7 @@ import {
   CONTROLS, contextText, hintText, goalText, unlockText, groupText, phaseText, noteLabel, itemName, neededTier,
 } from '../src/ui/hud-words.js';
 
-const EM_DASH = '—';
+const EM_DASH = '\u2014';
 
 test('the controls panel lists exactly the agreed rows, in order', () => {
   const rows = CONTROLS.map(r => r.keys.join(r.join ? ' ' + r.join + ' ' : ' ') + (r.tag ? ' (' + r.tag + ')' : '') + ' ' + r.action);
