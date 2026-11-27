@@ -167,15 +167,7 @@ if (room) {
     for (let i = 0; i < host.world.data.length; i++) if (host.world.data[i] !== client.world.data[i]) diff++;
     check('net: host and client hold the same world', diff === 0, { differentCells: diff });
 
-    // flying with a real double tap of Space in the client
-    const cw = joinF.contentWindow, cp = client.localPlayer;
-    client.debugPlay(); await sleep(200);
-    const y0 = cp.body.pos.y;
-    key(cw, 'keydown', 'Space'); await sleep(90); key(cw, 'keyup', 'Space'); await sleep(90);
-    key(cw, 'keydown', 'Space'); await sleep(700); key(cw, 'keyup', 'Space'); await sleep(300);
-    check('join: a double tap of Space flies and Space climbs', client.controller.flying === true && cp.body.pos.y > y0 + 2,
-      { flying: client.controller.flying, climbed: +(cp.body.pos.y - y0).toFixed(2) });
-    await sleep(400);
+    client.debugPlay(); await sleep(600);
     await shot('modes-03-host-and-join');
   }
 }
@@ -185,12 +177,13 @@ if (host) {
   const hw = hostF.contentWindow, hp = host.localPlayer, canvas = hostF.contentDocument.getElementById('game');
   host.debugPlay(); await sleep(150);
   host.authority.respawn(hp.id); await sleep(400);
-  // an open cell at the player's feet level, 2 to 3 blocks away, with a clear line to it
+  // an open cell (air, water or plants) at the player's feet level, 2 to 3 blocks away, with a clear line to it
+  const open = (x, y, z) => freeAt(host, x, y, z) || /water/.test(keyOf(host, host.world.get(x, y, z)) || '');
   const fx = Math.floor(hp.body.pos.x), fy = Math.floor(hp.body.pos.y), fz = Math.floor(hp.body.pos.z);
   let cell = null;
   for (const [dx, dz] of [[0, -2], [2, 0], [-2, 0], [0, 2], [0, -3], [3, 0], [-3, 0], [0, 3]]) {
     const x = fx + dx, z = fz + dz;
-    if (freeAt(host, x, fy, z) && freeAt(host, x, fy + 1, z) && freeAt(host, fx + Math.sign(dx), fy, fz + Math.sign(dz))) { cell = { x, y: fy, z }; break; }
+    if (open(x, fy, z) && open(x, fy + 1, z) && open(fx + Math.sign(dx), fy, fz + Math.sign(dz))) { cell = { x, y: fy, z }; break; }
   }
   const stone = host.items.blockOf('stone');
   const placed = !!cell && host.authority.placeBlock(hp.id, cell.x, cell.y, cell.z, 'stone');
@@ -207,6 +200,20 @@ if (host) {
   }
   check('host: holding left breaks stone by hand in a moment (creative)', ms !== null && ms < 700,
     { ms, cell, placed, target: host.interaction.target && host.interaction.target.kind, mode: host.mode });
+
+  // flying with a real double tap of Space, then Shift down until it lands
+  replay(host); await sleep(200);
+  const y0 = hp.body.pos.y;
+  key(hw, 'keydown', 'Space'); await sleep(90); key(hw, 'keyup', 'Space'); await sleep(90);
+  key(hw, 'keydown', 'Space'); await sleep(700); key(hw, 'keyup', 'Space'); await sleep(300);
+  const climbed = hp.body.pos.y - y0;
+  check('host: a double tap of Space flies and Space climbs', host.controller.flying === true && hp.flying === true && climbed > 2,
+    { flying: host.controller.flying, climbed: +climbed.toFixed(2) });
+  await shot('modes-04-host-flying');
+  key(hw, 'keydown', 'ShiftLeft');
+  const landed = await until(() => host.controller.flying === false, 4000, 50);
+  key(hw, 'keyup', 'ShiftLeft');
+  check('host: Shift sinks and touching down ends the flight', !!landed && hp.body.onGround, { flying: host.controller.flying, y: +hp.body.pos.y.toFixed(2) });
 }
 
 // a room nobody hosts: the client says so on the loading screen and offers the way back
@@ -215,7 +222,7 @@ if (room) {
   const said = await until(() => /could not be found/i.test(loadingText(lostF) || ''), 40000, 250);
   const back = lostF.contentDocument && lostF.contentDocument.querySelector('#loading a');
   check('join: an unknown room says so, with a way back to the title', !!said && !!back && !/mode=join/.test(back.href), { text: loadingText(lostF), back: back && back.href });
-  await shot('modes-04-unknown-room');
+  await shot('modes-05-unknown-room');
 }
 
 for (const f of frames) f.remove();
