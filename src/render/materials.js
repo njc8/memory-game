@@ -1,0 +1,208 @@
+// The memory material: the prototype's watercolour-and-pencil shader (memory-walk.html MEM_PARS / MEM_MAIN)
+// on top of MeshStandardMaterial, ported to the packed chunk vertices (see mesher.js) and extended with
+//   - the pattern library (patterns.js) with accent colours,
+//   - sky light and block light from the light grid (caves dark and torch-lit, never pure black: a pitch-dark
+//     spot becomes a deep indigo wash drawn in chalk, the same language as night),
+//   - emissive vertices (lantern bodies, torch flames) that stay painted and glow,
+//   - a shadow strength uniform (shadows fade out as the sun or moon reaches the horizon).
+// Variants: solid, water (IS_WATER, transparent) and glass (IS_GLASS, transparent).
+import * as THREE from 'three';
+import { GLSL_TONE, GLSL_NOISE, palette } from './shared.js';
+import { GLSL_PATTERNS } from './patterns.js';
+
+export function createMemoryUniforms(config) {
+  const r = config.render;
+  return {
+    uPaper: { value: palette.paper }, uInk: { value: palette.ink },
+    uDarkPaper: { value: new THREE.Vector3() }, uChalk: { value: new THREE.Vector3() },
+    uMem: { value: null }, uWorld: { value: new THREE.Vector2(config.world.sx, config.world.sz) },
+    uPaint: { value: new THREE.Vector2(r.paint[0], r.paint[1]) }, uSketch: { value: new THREE.Vector2(r.sketch[0], r.sketch[1]) },
+    uExposure: palette.exposure, uTime: { value: 0 }, uNight: { value: 0 }, uShadowTint: { value: new THREE.Vector3(0.8, 0.82, 0.95) },
+    uBlockLight: { value: new THREE.Color(1, 0.6, 0.25) }, uEmitI: { value: 1 }, uShadowK: { value: 1 },
+  };
+}
+
+const VERT_PARS = /* glsl */`
+attribute vec4 acol; attribute vec4 aacc; attribute vec4 aface; attribute vec4 alight;
+varying vec3 vCol; varying vec3 vAcc; varying float vAo; varying vec2 vUvf; varying vec4 vEdges; varying float vKind;
+varying vec3 vWorld; varying vec3 vWN; varying vec3 vLit;
+vec3 memLin(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+`;
+const VERT_MAIN = /* glsl */`
+vCol = memLin(acol.rgb); vAcc = memLin(aacc.rgb); vAo = alight.z; vLit = alight.xyw;
+vUvf = aface.xy / 255.0; vKind = aface.z;
+float eb = aface.w;
+vEdges = vec4(mod(eb, 2.0), mod(floor(eb / 2.0), 2.0), mod(floor(eb / 4.0), 2.0), floor(eb / 8.0));
+vWN = normalize(mat3(modelMatrix) * normal);
+vWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+`;
+
+const FRAG_PARS = /* glsl */`
+uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uDarkPaper; uniform vec3 uChalk;
+uniform sampler2D uMem; uniform vec2 uWorld; uniform vec2 uPaint; uniform vec2 uSketch;
+uniform float uExposure; uniform float uTime; uniform float uNight; uniform vec3 uShadowTint;
+uniform vec3 uBlockLight; uniform float uEmitI; uniform float uShadowK;
+varying vec3 vCol; varying vec3 vAcc; varying float vAo; varying vec2 vUvf; varying vec4 vEdges; varying float vKind;
+varying vec3 vWorld; varying vec3 vWN; varying vec3 vLit;
+${GLSL_TONE}
+${GLSL_NOISE}
+float memLum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+${GLSL_PATTERNS}
+float gDist; vec3 gPat; float gDark;
+`;
+
+// After the shadow helpers: let uShadowK fade every directional shadow toward none.
+const SHADOW_FADE = /* glsl */`
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+float memGetShadow(sampler2D sm, vec2 size, float bias, float radius, vec4 coord){ return mix(1.0, getShadow(sm, size, bias, radius, coord), uShadowK); }
+#define getShadow memGetShadow
+#endif
+`;
+
+// Albedo: base colour, accent where the pattern puts it, ambient occlusion. Emissive vertices glow.
+const COLOR_STAGE = /* glsl */`
+gDist = distance(vWorld, cameraPosition);
+vec2 fw = fwidth(vUvf);
+vec3 cell = floor(vWorld - vWN * 0.5);
+vec3 accCol = vAcc;
+gPat = vec3(0.0);
+#ifndef IS_WATER
+int kind = int(vKind + 0.5);
+if (gDist < 64.0) gPat = memPattern(kind, vUvf, vWorld, fw, cell, vWN, accCol);
+float pf = 1.0 - smoothstep(16.0, 38.0, gDist);
+gPat.y = mix(gPat.y, memAccAvg(kind), smoothstep(26.0, 60.0, gDist));
+gPat.x *= pf; gPat.z *= pf;
+#endif
+vec3 albedo = vCol;
+#ifndef IS_GLASS
+albedo = mix(albedo, accCol, gPat.y);
+#endif
+diffuseColor.rgb = albedo * vAo;
+totalEmissiveRadiance += albedo * vLit.z * uEmitI;
+`;
+
+// Light from the grid: sun and sky scaled by a curve of the sky light that reaches this spot, warm block light added.
+const LIGHT_STAGE = /* glsl */`
+float skyK = pow(vLit.x, 1.6);
+reflectedLight.directDiffuse *= skyK; reflectedLight.indirectDiffuse *= skyK;
+reflectedLight.directSpecular *= skyK; reflectedLight.indirectSpecular *= skyK;
+float blkK = pow(vLit.y, 1.5);
+reflectedLight.indirectDiffuse += diffuseColor.rgb * uBlockLight * blkK;
+gDark = (1.0 - smoothstep(0.03, 0.5, max(pow(vLit.x, 1.4), blkK * 1.15))) * (1.0 - vLit.z);
+`;
+
+// Paint where you are and where you have been; pencil sketch farther out; blank paper beyond.
+const MEM_MAIN = /* glsl */`
+{
+  vec3 lin = gl_FragColor.rgb;
+  float d = gDist;
+  float glow = vLit.z;
+  float n = mFbm(vWorld * 0.13);
+  float mem = texture2D(uMem, vWorld.xz / uWorld).r;
+  float paintNear = 1.0 - smoothstep(uPaint.x, uPaint.y, d + (n - 0.5) * 10.0);
+  float paint = clamp(max(max(paintNear, mem), glow), 0.0, 1.0);
+  float sketch = 1.0 - smoothstep(uSketch.x, uSketch.y, d + (n - 0.5) * 20.0);
+  sketch = max(max(sketch, smoothstep(0.02, 0.2, mem)), glow);
+  float lightF = memLum(totalDiffuse) / max(memLum(diffuseColor.rgb), 0.02);
+  float shade = clamp(1.0 - smoothstep(0.25, 0.9, lightF), 0.0, 1.0) * (1.0 - glow);
+  float shadeAo = clamp(max(shade, (1.0 - vAo) * 1.2), 0.0, 1.0);
+  vec3 pig = memSRGB(clamp(diffuseColor.rgb, 0.0, 1.0));
+  vec3 col = memSRGB(memACES(lin));
+  col = mix(col, pig * uShadowTint, shadeAo * 0.6);
+  col *= 0.87 + 0.26 * mFbm(vWorld * 0.32 + 5.0);
+  col *= 0.94 + 0.12 * mNoise(vWorld * 5.3);
+  // darkness: away from sky and lamps the paper turns to deep indigo and the ink to chalk
+  float dark = gDark;
+  vec3 paperL = mix(uPaper, uDarkPaper, dark);
+  vec3 inkL = mix(uInk, uChalk, dark);
+  col = mix(col, mix(uDarkPaper, pig, 0.2) * (0.9 + 0.2 * n), dark);
+  col = mix(col, paperL, 0.1);
+  float rim = smoothstep(0.1, 0.4, paint) * (1.0 - smoothstep(0.4, 0.8, paint));
+  col *= 1.0 - 0.17 * rim;
+  float L = 0.0; float hatch = 0.0;
+#ifdef IS_WATER
+  float rows = vWorld.z * 0.9 + sin(vWorld.x * 0.45) * 0.35;
+  float rr = abs(fract(rows) - 0.5);
+  float seg = step(0.5, mNoise(vec3(vWorld.x * 0.5, floor(rows), 3.0)));
+  L = smoothstep(0.43, 0.48, rr) * seg * 0.85;
+  col *= 0.93 + 0.12 * smoothstep(0.45, 0.62, mNoise(vec3(vWorld.x * 0.25, 0.0, vWorld.z * 1.6 + uTime * 0.15)));
+#else
+  vec2 fw2v = fwidth(vUvf);
+  float lw = 0.03 + (mNoise(vWorld * 2.3) - 0.5) * 0.035;
+  L = max(L, vEdges.x * (1.0 - smoothstep(lw, lw + fw2v.x * 1.5 + 0.004, vUvf.x)));
+  L = max(L, vEdges.y * (1.0 - smoothstep(lw, lw + fw2v.x * 1.5 + 0.004, 1.0 - vUvf.x)));
+  L = max(L, vEdges.z * (1.0 - smoothstep(lw, lw + fw2v.y * 1.5 + 0.004, vUvf.y)));
+  L = max(L, vEdges.w * (1.0 - smoothstep(lw, lw + fw2v.y * 1.5 + 0.004, 1.0 - vUvf.y)));
+  L *= 0.6 + 0.4 * smoothstep(0.3, 0.6, mNoise(vWorld * 1.9 + 4.0));
+  float fw2 = (fw2v.x + fw2v.y) * 4.0;
+  float hs = (vUvf.x + vUvf.y) * 4.0 + (mNoise(vWorld * 3.0) - 0.5) * 0.5;
+  float hl = abs(fract(hs) - 0.5);
+  hatch = smoothstep(0.43 - fw2, 0.465, hl) * step(0.4, mNoise(vWorld * 1.3 + floor(hs) * 3.1)) * smoothstep(0.45, 0.85, max(shade, dark));
+  hatch *= 1.0 - smoothstep(20.0, 45.0, d);
+#endif
+  L *= 1.0 - smoothstep(55.0, 88.0, d);
+  float soft = 1.0 - 0.45 * max(uNight, dark);
+  vec3 painted = mix(col, inkL, max(L * 0.55, gPat.x * 0.38) * soft);
+  vec3 sketchC = mix(paperL, inkL, 0.025 + max(shade, dark * 0.6) * 0.045);
+  sketchC = mix(sketchC, inkL, hatch * 0.22);
+  sketchC = mix(sketchC, inkL, max(L * 0.75, max(gPat.x, gPat.z) * 0.42));
+  vec3 memC = mix(sketchC, painted, pow(paint, 0.8));
+  gl_FragColor.rgb = mix(paperL, memC, sketch);
+#ifdef IS_WATER
+  gl_FragColor.a = mix(0.96, 0.84, paint);
+#endif
+#ifdef IS_GLASS
+  float glint = gPat.y * (1.0 - 0.5 * dark);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(vec3(1.0, 0.99, 0.96), paperL, 0.25), glint * 0.85);
+  gl_FragColor.a = clamp(mix(0.16, 0.28, sketch) + max(L, gPat.x) * 0.7 + glint * 0.65, 0.0, 0.95);
+#endif
+}
+`;
+
+// variant: 'solid' | 'water' | 'glass'
+export function createMemoryMaterial(uniforms, variant = 'solid') {
+  const water = variant === 'water', glass = variant === 'glass';
+  const m = new THREE.MeshStandardMaterial({
+    roughness: water ? 0.4 : glass ? 0.3 : 0.95, metalness: 0,
+    transparent: water || glass, depthWrite: !(water || glass),
+  });
+  if (water) m.defines = { IS_WATER: '' };
+  if (glass) m.defines = { IS_GLASS: '' };
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + VERT_PARS)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_MAIN);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
+      .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + SHADOW_FADE)
+      .replace('#include <color_fragment>', COLOR_STAGE)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + LIGHT_STAGE)
+      .replace('#include <colorspace_fragment>', '#include <colorspace_fragment>\n' + MEM_MAIN);
+  };
+  m.customProgramCacheKey = () => 'lantern-memory-' + variant;
+  return m;
+}
+
+// Buffers from mesher.js -> a BufferGeometry with the attribute names the memory material reads.
+// The CPU copies are dropped once uploaded (the mesher keeps its own scratch), and the bounds are set
+// from the chunk extents so nothing walks the vertices again.
+function dropArray() { this.array = null; }
+export function geometryFromMesh(m, bounds) {
+  const g = new THREE.BufferGeometry();
+  const attr = (arr, size, normalized) => new THREE.BufferAttribute(arr, size, normalized).onUpload(dropArray);
+  g.setAttribute('position', attr(m.position, 3, false));
+  g.setAttribute('normal', attr(m.normal, 4, true));
+  g.setAttribute('acol', attr(m.color, 4, true));
+  g.setAttribute('aacc', attr(m.accent, 4, true));
+  g.setAttribute('aface', attr(m.face, 4, false));
+  g.setAttribute('alight', attr(m.light, 4, true));
+  g.setIndex(attr(m.index, 1, false));
+  if (bounds) {
+    g.boundingBox = new THREE.Box3(new THREE.Vector3(bounds.x0, m.minY, bounds.z0), new THREE.Vector3(bounds.x1, m.maxY, bounds.z1));
+    g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
+  } else {
+    g.computeBoundingBox(); g.computeBoundingSphere();
+  }
+  return g;
+}
