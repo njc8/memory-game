@@ -6,7 +6,7 @@ import {
   cleanRoom, cleanName, cleanEntityName, modeHref, readLaunch, nameHeading,
 } from '../src/ui/story-words.js';
 
-const EM_DASH = '—';
+const EM_DASH = '\u2014';
 
 test('the play list ids match the story engine contract, in display order', () => {
   assert.deepEqual(ITEM_IDS, ['punch_tree', 'bad_house', 'name_sheep', 'sunset', 'first_night', 'dig_down',
