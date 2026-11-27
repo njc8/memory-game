@@ -9,7 +9,7 @@ import { CROSS_SVG, HEART_SVG, DIAL_SVG, DIAL_R, DIAL_CX, DIAL_CY, paintWash } f
 import { CONTROLS, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName } from './hud-words.js';
 
 const SHOW = new Set(['play', 'inventory', 'note', 'resuming']);
-const TOAST_LIFE = 3, TOAST_OUT = 0.45, TOAST_MAX = 3, BURST = 0.15, NAME_LIFE = 1.5;
+const TOAST_LIFE = 3, TOAST_OUT = 0.45, TOAST_MAX = 3, TOAST_HURRY = 1.5, BURST = 0.15, NAME_LIFE = 1.5;
 const WASH_RISE = 0.08, WASH_FADE = 0.6, LOW_HP = 4, LOW_WASH = 0.3;
 const HINT_REPEAT = 4;
 
@@ -71,7 +71,7 @@ export function createHud(game) {
   let health = -1, washLevel = 0, washTarget = 0, washRising = 0, washShown = -1;
   let ctxText = null, dialTimer = 0, dialDay = -1, dialT = -1;
   let goalNow = null;
-  const toasts = [];
+  const toasts = [], waiting = [];
   const burst = { keys: [], left: 0 };
   const lastHint = { text: '', at: -99 };
 
@@ -81,7 +81,7 @@ export function createHud(game) {
     root.hidden = !visible;
     top.hidden = !visible;
     root.dataset.mode = top.dataset.mode = m;
-    if (visible) { refreshGoal(); dialTimer = 0; }
+    if (visible) { refreshGoal(); dialTimer = 0; pumpToasts(); }
   }
 
   // ---------------------------------------------------------------- toasts
@@ -91,14 +91,24 @@ export function createHud(game) {
     const el = h('div.lh-toast', { dataset: { kind } },
       iconEls.length ? h('span.lh-toast-icons', null, iconEls) : null,
       h('span.lh-toast-text', null, h('span.lh-toast-main', null, text), sub ? h('span.lh-toast-sub', null, sub) : null));
-    stack.append(el);
-    toasts.push({ el, life: TOAST_LIFE + (sub ? 1 : 0), out: false });
-    while (toasts.length > TOAST_MAX) toasts.shift().el.remove();
-    // The stack grows upward from the goal line; drop the oldest toasts rather than run off the screen.
+    waiting.push({ el, life: TOAST_LIFE + (sub ? 1 : 0), shown: 0, out: false });
+    pumpToasts();
+  }
+
+  // The stack grows upward from the goal line. A toast is never dropped: one that does not fit waits its
+  // turn, and while anything waits the oldest toast steps aside once it has been up for TOAST_HURRY seconds.
+  function pumpToasts() {
     const room = stack.clientHeight;
-    let used = 0;
-    for (const t of toasts) used += t.el.offsetHeight + 2;
-    while (toasts.length > 1 && used > room) { const t = toasts.shift(); used -= t.el.offsetHeight + 2; t.el.remove(); }
+    while (waiting.length && toasts.length < TOAST_MAX) {
+      const t = waiting[0];
+      stack.append(t.el);
+      if (toasts.length) {
+        let used = t.el.offsetHeight + 2;
+        for (const v of toasts) used += v.el.offsetHeight + 2;
+        if (used > room) { t.el.remove(); break; }
+      }
+      toasts.push(waiting.shift());
+    }
   }
 
   function flushBurst() {
@@ -109,12 +119,17 @@ export function createHud(game) {
 
   function tickToasts(dt) {
     if (burst.keys.length && (burst.left -= dt) <= 0) flushBurst();
+    let freed = false;
     for (let i = toasts.length - 1; i >= 0; i--) {
       const t = toasts[i];
-      t.life -= dt;
+      t.life -= dt; t.shown += dt;
       if (!t.out && t.life <= TOAST_OUT) { t.out = true; t.el.classList.add('is-out'); }
-      if (t.life <= 0) { t.el.remove(); toasts.splice(i, 1); }
+      if (t.life <= 0) { t.el.remove(); toasts.splice(i, 1); freed = true; }
     }
+    if (!waiting.length) return;
+    if (freed) pumpToasts();
+    const oldest = toasts[0];
+    if (waiting.length && oldest && !oldest.out && oldest.shown >= TOAST_HURRY) oldest.life = Math.min(oldest.life, TOAST_OUT);
   }
 
   // ---------------------------------------------------------------- goal line
