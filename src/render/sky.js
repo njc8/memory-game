@@ -31,7 +31,9 @@ export function createSky(paper, time) {
       '  gl_FragColor = vec4(c, 1.0);',
       '}'].join('\n'),
   }));
+  // Drawn after the opaque world (depth-tested, never writing depth): its noise only runs on the pixels
+  // where the sky actually shows. The dome (radius 400) is always behind the world (view distance ~120).
   mesh.frustumCulled = false;
-  mesh.renderOrder = -1;
+  mesh.renderOrder = 1000;
   return { mesh, uniforms };
 }
