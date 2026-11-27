@@ -3,10 +3,11 @@
 //
 // Fields
 //   id, key, name
-//   render      'none' | 'cube' | 'glass' | 'water' | 'cross' | 'torch' | 'lantern'
+//   render      'none' | 'cube' | 'glass' | 'water' | 'cross' | 'torch' | 'lantern' | 'sign'
 //               cube = full opaque cube; glass = transparent cube (transparent pass);
 //               water = top surface only, transparent; cross = small decoration (flowers, tall grass);
-//               torch / lantern = small emissive models built by the mesher.
+//               torch / lantern = small emissive models built by the mesher; sign = a post with a
+//               plank board (players write on it; the text is drawn by the notes overlay).
 //   opaque      hides the neighbour's touching face (meshing) - true only for 'cube'
 //   solid       collides with bodies
 //   lightBlock  stops light completely
@@ -142,6 +143,7 @@ def(50, 'wool_pink', 'Pink Wool', { hardness: 0.6, colors: '#f0a3b8', accent: '#
 def(51, 'wool_charcoal', 'Charcoal Wool', { hardness: 0.6, colors: '#4d4a4a', accent: '#363434', kinds: P.WOOL, sound: 'wool', category: 'wool' });
 def(52, 'path', 'Worn Path', { ...soil, hardness: 0.5, colors: { top: '#c9ad7f', side: '#a07a58' }, kinds: { top: P.PATH, side: P.DIRT } });
 def(53, 'deep_stone', 'Deep Stone', { colors: '#6f6f6b', kinds: P.STONE, hardness: Infinity, breakable: false, drops: [], category: 'nature' });
+def(54, 'sign', 'Sign', { render: 'sign', solid: false, hardness: 1.0, tool: 'axe', colors: '#cc9d66', accent: '#8c6a4c', kinds: P.PLANKS, sound: 'wood', category: 'furniture' });
 
 export const AIR = 0;
 export const WATER = BLOCK.water.id;

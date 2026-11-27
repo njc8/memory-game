@@ -15,7 +15,7 @@ Reference: `prototypes/memory-walk.html` (input, movement feel, the mitten, hand
 | W W (double tap, keep holding W) | sprint; stops when W is released, when you crouch, or when you run into a wall |
 | Shift (hold) | crouch: slow, never walk off an edge (like the genre's sneak), eye 0.15 lower |
 | Left click (hold) | break the block / hit what you are looking at |
-| Right click | place the held block; on a lantern, write a memory (Shift + right click places instead) |
+| Right click | place the held block; on a sign, write on it (Shift + right click places instead) |
 | Middle click | pick the looked-at block into your hand, if remembered |
 | 1-9, scroll wheel | choose a hotbar slot |
 | Q | empty the selected slot (it stays remembered) |
@@ -40,7 +40,7 @@ Sounds: `game.audio.play('step', {block})` every stride (block id under the feet
 - Breaking: hold left on a block, progress += dt / `breakInfo(block, tool).time` (`src/world/blocks.js`; tool from `game.items.toolOf(held)`), `effects.setBreaking({x, y, z, progress})`, `game.audio.play('hit', {block})` every 0.22 s, hand swings while mining. On completion: `game.authority.breakBlock(...)`, then `effects.popBlock(x, y, z, id, false)`, `effects.burst(x, y, z, id, 14)`, `game.audio.play('break', {block: id})`. Changing target resets progress; keep holding to start the next block after 0.15 s.
 - Attacking: left click (not hold) on an entity: `game.authority.attackEntity(playerId, entity.id)`, swing, `'swing'` sound.
 - Placing: right click with a block item held: `game.authority.placeBlock(id, px, py, pz, key)`; on success `effects.popBlock(px, py, pz, blockId, true)`, `effects.burst(..., 6)`, `game.audio.play('place', {block, y: py})`, swing. Holding right repeats every 0.22 s.
-- Lantern memories: right click on a lantern (not crouching): `game.openOverlay('note')` then `game.notes.openEditor(x, y, z)`.
+- Signs: right click on a sign (not crouching): `game.openOverlay('note')` then `game.notes.openEditor(x, y, z)`. Placing a sign opens the editor for it right away, like the genre does. Lanterns have no special interaction: they are just a light block.
 - Middle click: pick block. If the block's item is remembered: select it if it is already in the hotbar, else put it in the selected slot with `game.authority.setSlot`.
 
 ## hand.js

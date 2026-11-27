@@ -1,6 +1,6 @@
 # Rules for every build lane
 
-You are one of eight agents building Lantern Hour in parallel, all in ONE shared git worktree:
+You are one of eight agents building Memory Game in parallel, all in ONE shared git worktree:
 `/Users/nolanconnolly/gallery-game/.claude/worktrees/game-v1` (branch `game-v1`).
 Read `docs/ARCHITECTURE.md` first, then your lane file in this folder, then `prototypes/memory-walk.html` if your lane touches looks, sound, the hand or the player (it is the approved art and feel reference; reuse its code freely).
 

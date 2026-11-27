@@ -33,7 +33,7 @@ export function createAuthority(game) {
       }
       world.set(x, y, z, fill, { by: playerId });
       const above = world.get(x, y + 1, z), ab = BLOCKS[above];
-      if (ab.render === 'cross' || ab.render === 'torch' || ab.render === 'lantern') {
+      if (ab.render === 'cross' || ab.render === 'torch' || ab.render === 'lantern' || ab.render === 'sign') {
         world.set(x, y + 1, z, AIR, { by: playerId });
         bus.emit('block:broken', { x, y: y + 1, z, id: above, by: playerId, harvest: false });
       }
@@ -127,10 +127,10 @@ export function createAuthority(game) {
       return true;
     },
 
-    // Write (or clear, with empty text) the memory note on a lantern.
+    // Write (or clear, with empty text) the words on a sign.
     writeNote(playerId, x, y, z, text) {
       const p = player(playerId);
-      if (!p || BLOCKS[world.get(x, y, z)].key !== 'lantern' || !near(p, x, y, z, 2)) return false;
+      if (!p || BLOCKS[world.get(x, y, z)].key !== 'sign' || !near(p, x, y, z, 2)) return false;
       const key = x + ',' + y + ',' + z, clean = String(text || '').trim().slice(0, 140);
       if (clean) world.notes.set(key, { text: clean, by: p.name || playerId, at: Date.now() });
       else world.notes.delete(key);
@@ -139,7 +139,7 @@ export function createAuthority(game) {
     },
   };
 
-  // A lantern that disappears takes its note with it.
+  // A sign that disappears takes its words with it.
   bus.on('block:broken', e => {
     const key = e.x + ',' + e.y + ',' + e.z;
     if (world.notes.has(key)) { world.notes.delete(key); bus.emit('note:changed', { x: e.x, y: e.y, z: e.z, text: '', by: e.by }); }

@@ -47,24 +47,16 @@ Water exists only at or below sea level and only where terrain is below it (lake
 ## The cabin (the first house) and spawn
 
 Rebuild the cabin from `prototypes/memory-walk.html` (search for "the cabin from the first night") on a flattened plateau ~10 blocks north of the meadow centre:
-log corners, plank walls, a door gap and windows, a stepped clay roof (4 layers), a lantern inside, plus a `crafting_table` and a `chest` inside.
-A lantern post (two oak logs + lantern) by the door, a `path` from the door toward the lake, and a small garden of hay bales and pumpkins.
+log corners, plank walls, a door gap and windows, a stepped clay roof (4 layers), a `torch` inside, plus a `crafting_table` and a `chest` inside.
+A `torch` on a single oak log by the door, a `path` from the door toward the lake, and a small garden of hay bales and pumpkins. No lanterns anywhere in the generated world.
 Spawn: 8-10 blocks south of the cabin on solid ground with two air blocks above, facing the cabin (yaw so the camera looks at it; forward = (-sin yaw, 0, -cos yaw)).
 
 ## Example memories
 
-Return these as `notes`, each on a lantern post (oak log post of 1-2 blocks with a `lantern` on top) at a landmark:
-
-| Where | Text |
-|---|---|
-| post by the cabin door | I built my first house before dark and sat inside listening to the rain. |
-| lake shore at the end of the path | The music always seemed to start right as the sun went down. |
-| the cave mouth nearest spawn | My cousin and I tried to dig all the way to the bottom of the world. |
-| birch grove | We named every sheep. I still remember Biscuit. |
-| a lookout ledge high on the mountain | From up here you could see the whole world we made. |
+Removed (design change): generate no lantern posts and no notes. Return `notes: []`.
 
 ## Budget and tests
 
 - Deterministic: same seed, same bytes. Under 2.5 s in Chrome on an M4 for the full world (log the time in the smoke run with `console.info`).
-- `tests/gen.test.js` (node): determinism (hash two runs), spawn is standable (solid below, 2 air above, inside the cabin's view), ore counts meet the table, at least 3 cave mouths within 45 blocks, the cabin's lantern and crafting table exist, no water above sea level, generation time.
+- `tests/gen.test.js` (node): determinism (hash two runs), spawn is standable (solid below, 2 air above, inside the cabin's view), ore counts meet the table, at least 3 cave mouths within 45 blocks, the cabin's torch and crafting table exist, no water above sea level, generation time.
 - Smoke screenshots (eval script): from spawn looking at the cabin, from 40 blocks up looking down over spawn, at a cave mouth, at the mountain. Use `game.localPlayer.body.pos` and `game.localPlayer.yaw/pitch` to place the camera, and `game.renderer` as is (the render lane may still be landing; stub output is fine for checking layout).

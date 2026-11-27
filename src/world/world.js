@@ -12,7 +12,7 @@ export class World {
     this.data = new Uint8Array(sx * sy * sz);
     this.top = new Int16Array(sx * sz).fill(-1);   // highest non-air, non-decoration block per column
     this.edits = new Map();                         // index -> id, every change made through set()
-    this.notes = new Map();                         // "x,y,z" -> { text, by, at } memories written on lanterns
+    this.notes = new Map();                         // "x,y,z" -> { text, by, at } words players wrote on signs
     this.spawn = { x: sx / 2 + 0.5, y: sy - 10, z: sz / 2 + 0.5, yaw: 0 };
     this.listeners = [];
   }

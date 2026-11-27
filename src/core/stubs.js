@@ -160,7 +160,7 @@ export function createMenus(game) {
   let el = null;
   const hide = () => { if (el) { el.remove(); el = null; } };
   return {
-    showTitle() { hide(); el = overlay('Lantern Hour (stub menu)', 'Begin', () => game.start()); },
+    showTitle() { hide(); el = overlay('Memory Game (stub menu)', 'Begin', () => game.start()); },
     showPause() { hide(); el = overlay('Paused', 'Resume', () => game.resume()); },
     showDeath() { hide(); el = overlay('You lost the thread.', 'Wake up', () => game.wake()); },
     showResume() { hide(); el = overlay('', 'Click to continue', () => game.resume()); },

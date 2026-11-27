@@ -1,6 +1,6 @@
 # Multiplayer plan
 
-The goal for the gallery: one laptop hosts the world, classmates scan a QR code or type a short room code and join from their own laptops, everyone builds in the same remembered island, fights a little if they want (PvP with keep-inventory), and leaves memories on lanterns.
+The goal for the gallery: one laptop hosts the world, classmates scan a QR code or type a short room code and join from their own laptops, everyone builds in the same remembered island, fights a little if they want (PvP with keep-inventory), and writes on signs for each other.
 Single-player is built first, but its seams are already cut for this (see "What is already in place").
 
 ## Hosting on GitHub Pages
@@ -58,7 +58,7 @@ Remote players are entities of type `player` (lane E already builds the model wi
 
 ## The shared memory
 
-Everyone's footsteps paint the same memory map, so by the end of the gallery the island shows where the class went. Lantern notes from every player float above their lanterns with "written by <name>".
+Everyone's footsteps paint the same memory map, so by the end of the gallery the island shows where the class went. Words on signs from every player float above their signs with "written by <name>".
 
 ## Work to do (after single-player is solid)
 

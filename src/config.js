@@ -12,6 +12,6 @@ export const CONFIG = {
   render: { pixelRatioMax: 1.25, viewChunks: 7, paint: [9, 23], sketch: [40, 88], fov: 70 },
   mobs: { hostileCap: 10, passiveCap: 24, despawnDistance: 80 },
   combat: { attackCooldown: 0.4, reach: 3.5, knockback: 6 },
-  save: { key: 'lantern-hour-save-v1', autosaveSeconds: 30 },
+  save: { key: 'memory-game-save-v1', autosaveSeconds: 30 },
   debug: hasLocation && (new URLSearchParams(location.search).has('debug') || location.hash === '#debug'),
 };

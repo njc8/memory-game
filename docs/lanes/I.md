@@ -29,7 +29,7 @@ Three kinds of rule:
 |---|---|
 | grass, dirt, sand, gravel, clay, snow, path, oak_log, birch_log, pine_log, oak_leaves, birch_leaves, pine_leaves, the four flowers, tall_grass, pumpkin, hay_bale, stone, cobblestone, sandstone, coal_ore, iron_ore, gold_ore, diamond_ore, coal, raw_iron, raw_gold, diamond, wool_white, leather, crafting_table, chest | collect |
 | oak_planks / birch_planks / pine_planks | craft, needs the matching log |
-| **Woodworking** group, trigger any planks: stick, crafting_table, chest, wood_pickaxe, wood_axe, wood_shovel, wood_sword | group |
+| **Woodworking** group, trigger any planks: stick, crafting_table, chest, sign, wood_pickaxe, wood_axe, wood_shovel, wood_sword | group |
 | bookshelf | craft: oak_planks + leather |
 | **Stoneworking** group, trigger cobblestone: stone_pickaxe, stone_axe, stone_shovel, stone_sword, furnace, stone_bricks | group |
 | torch | craft: stick + coal |
