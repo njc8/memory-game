@@ -53,7 +53,8 @@ game.setSetting('sound', true);
 await sleep(600);
 out.live.soundOn = audio.stats().state;
 game.setSetting('volume', 0.5);
-out.live.masterAtHalf = +audio.engine.master.gain.value.toFixed(3);
+await sleep(250);
+out.live.masterAtHalf = +audio.engine.master.gain.value.toFixed(3);   // volume squared: 0.25
 game.setSetting('volume', 0.8);
 
 // ---- offline renders: every sound alone
