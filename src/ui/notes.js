@@ -10,8 +10,8 @@ import { raycastVoxels } from '../world/raycast.js';
 import { h, uiRoot, play, clamp, smooth } from './hud-dom.js';
 import { noteLabel } from './hud-words.js';
 
-// Floating notes rest while the editor is open, so the card is the only writing on screen.
-const SHOW = new Set(['play', 'inventory', 'resuming']);
+// Floating notes rest while the satchel or the editor is open, so the card is the only writing on screen.
+const SHOW = new Set(['play', 'resuming']);
 const MAX_NODES = 12, RANGE = 10, FADE_FROM = 5, LIFT = 1.35, MAX_LEN = 140, FADE_RATE = 5;
 const opaque = id => { const b = BLOCKS[id]; return !!(b && b.opaque); };
 

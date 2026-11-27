@@ -136,6 +136,9 @@
 .lh-cross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; color: var(--ink); opacity: 0.85; filter: drop-shadow(0 0 1.5px rgba(var(--paper-rgb), 0.9)); }
 .lh-cross svg { display: block; width: 100%; height: 100%; }
 .lh-hud:not([data-mode="play"]):not([data-mode="resuming"]) .lh-cross { display: none; }
+/* The satchel card has its own hotbar and shows remembered things in its header, so while it is open the
+   HUD keeps only what the card does not: the time dial and the hurt wash. */
+.lh-hud[data-mode="inventory"] .lh-bottom, .lh-hud[data-mode="inventory"] .lh-panel, #ui > .lh-top[data-mode="inventory"] { visibility: hidden; }
 
 /* ---------------------------------------------------------------- controls panel (always on screen in play) */
 .lh-panel {
