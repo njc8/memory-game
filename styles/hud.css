@@ -1,4 +1,4 @@
-/* Lane U: HUD, controls panel, menus and lantern memories.
+/* Lane U: HUD, controls panel, menus and the words written on signs.
    Paper and ink come only from the tokens in base.css (--paper, --ink, --paper-rgb, --ink-rgb), which the
    renderer rewrites as the day turns, so everything here follows the time of day on its own.
    Stacking inside #ui: HUD 0 (under the satchel screen), notes 1, toasts 4, note editor 6, menus 10.
@@ -93,18 +93,17 @@
 
 .lh-card--title { width: min(420px, 100%); justify-items: center; text-align: center; padding: 26px 30px 22px; gap: 12px; }
 .lh-card--title .lh-actions, .lh-card--title .lh-stack { width: 100%; }
-.lh-lantern { width: 46px; height: 64px; color: var(--ink); position: relative; margin-top: -4px; }
-.lh-lantern::before {
-  content: ""; position: absolute; left: 50%; top: 56%; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 210, 122, 0.55) 0%, rgba(255, 210, 122, 0.18) 42%, rgba(255, 210, 122, 0) 70%);
-  animation: lh-flicker 3.2s ease-in-out infinite;
+.lh-emblem { width: 92px; height: 52px; color: var(--ink); position: relative; margin: -2px 0 -4px; }
+.lh-emblem::before {
+  content: ""; position: absolute; left: 64%; top: 34%; width: 96px; height: 96px; margin: -48px 0 0 -48px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 210, 122, 0.42) 0%, rgba(255, 210, 122, 0.14) 45%, rgba(255, 210, 122, 0) 70%);
 }
-.lh-lantern svg { position: relative; display: block; width: 100%; height: 100%; }
-.lh-lantern .l-glass { fill: var(--glow); fill-opacity: 0.8; }
-.lh-lantern .l-metal { fill: var(--ink); fill-opacity: 0.82; }
-.lh-lantern .l-flame { fill: #e8913a; stroke: none; transform-origin: 20px 36px; animation: lh-flame 2.6s ease-in-out infinite; }
-@keyframes lh-flicker { 50% { opacity: 0.7; transform: scale(0.94); } }
-@keyframes lh-flame { 30% { transform: scale(0.92, 1.06) rotate(-3deg); } 70% { transform: scale(1.05, 0.95) rotate(2deg); } }
+.lh-emblem svg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; }
+.lh-emblem .e-sun { fill: var(--glow); }
+.lh-emblem .e-rays { stroke-width: 1.4; transform-origin: 62px 18px; animation: lh-turn 60s linear infinite; }
+.lh-emblem .e-hill { fill: #8fbf6a; fill-opacity: 0.55; }
+.lh-emblem .e-tree { fill: #5f9a55; fill-opacity: 0.6; }
+@keyframes lh-turn { to { transform: rotate(360deg); } }
 .lh-title { margin: 0; font: 700 66px/0.9 var(--font-hand); letter-spacing: 0.005em; }
 .lh-card--title .lh-lede { font-size: 27px; opacity: 0.86; margin-top: -6px; }
 .lh-card--title .lh-fine { margin-top: 2px; }
@@ -170,7 +169,7 @@
   opacity: 0; transform: translateY(-4px); transition: opacity 0.2s, transform 0.2s;
 }
 .lh-context.is-on { opacity: 1; transform: none; }
-.lh-ctx-main { font: 700 20px/1.05 var(--font-hand); }
+.lh-ctx-main { font: 700 18.5px/1.05 var(--font-hand); text-wrap: balance; }
 .lh-ctx-sub { font: 500 11.5px/1.3 var(--font-body); opacity: 0.75; }
 .lh-ctx-sub:empty { display: none; }
 
@@ -266,10 +265,10 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .lh-slot, .lh-toast, .lh-held, .lh-context { transition: none; }
-  .lh-toast, .lh-goal.is-new, .lh-menu, .lh-menu .lh-card, .lh-lantern::before, .lh-lantern .l-flame, .lh-hearts.is-low .lh-heart { animation: none !important; }
+  .lh-toast, .lh-goal.is-new, .lh-menu, .lh-menu .lh-card, .lh-emblem .e-rays, .lh-hearts.is-low .lh-heart { animation: none !important; }
 }
 
-/* ================================================================ lantern memories */
+/* ================================================================ words on signs */
 #ui > .lh-notes { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
 .lh-note {
   position: absolute; left: 0; top: 0; width: 300px; display: grid; justify-items: center; text-align: center;

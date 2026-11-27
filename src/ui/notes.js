@@ -1,7 +1,7 @@
-// Lantern memories: the handwritten notes that float above lanterns, and the card for writing one. Lane U.
+// Words on signs: the handwriting that floats just above a sign, and the card for writing it. Lane U.
 //
-// Floating notes: every world.notes entry within RANGE blocks of the camera, in view and not hidden behind
-// an opaque block, shows above its lantern. At most MAX_NODES DOM nodes exist; each keeps its note while it
+// Floating notes: every world.notes entry that sits on a sign within RANGE blocks of the camera, in view
+// and not hidden behind an opaque block, shows just above its sign. At most MAX_NODES DOM nodes exist; each keeps its note while it
 // stays near so its text is written once, and per frame only transform and opacity change (no layout).
 // Writing goes through game.authority.writeNote; nothing here touches the world directly.
 import * as THREE from 'three';
@@ -12,8 +12,10 @@ import { noteLabel } from './hud-words.js';
 
 // Floating notes rest while the satchel or the editor is open, so the card is the only writing on screen.
 const SHOW = new Set(['play', 'resuming']);
-const MAX_NODES = 12, RANGE = 10, FADE_FROM = 5, LIFT = 1.35, MAX_LEN = 140, FADE_RATE = 5;
+// LIFT: the text's bottom edge sits this far above the sign block's base, just clear of the board.
+const MAX_NODES = 12, RANGE = 10, FADE_FROM = 5, LIFT = 1.15, MAX_LEN = 140, FADE_RATE = 5;
 const opaque = id => { const b = BLOCKS[id]; return !!(b && b.opaque); };
+const SIGN = BLOCKS.findIndex(b => b && b.key === 'sign');
 
 export function createNotes(game) {
   const { bus } = game;
@@ -61,7 +63,8 @@ export function createNotes(game) {
     for (const n of list) {
       const dx = n.x + 0.5 - cp.x, dy = n.y + LIFT - cp.y, dz = n.z + 0.5 - cp.z;
       n.d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (n.d < RANGE) near.push(n);
+      // Words live only on signs: anything else under a key (an old save, a stale entry) stays silent.
+      if (n.d < RANGE && game.world.get(n.x, n.y, n.z) === SIGN) near.push(n);
     }
     if (near.length > MAX_NODES) { near.sort((a, b) => a.d - b.d); near.length = MAX_NODES; }
 
@@ -102,11 +105,11 @@ export function createNotes(game) {
   }
 
   // ---------------------------------------------------------------- the editor card
-  const area = h('textarea.lh-text', { maxlength: String(MAX_LEN), rows: '3', spellcheck: 'true', placeholder: 'Something you want to remember here', 'aria-label': 'Your memory' });
+  const area = h('textarea.lh-text', { maxlength: String(MAX_LEN), rows: '3', spellcheck: 'true', placeholder: 'Something you want to remember here', 'aria-label': 'Words on the sign' });
   const count = h('span.lh-count', { 'aria-live': 'polite' }, '0 / ' + MAX_LEN);
   const writeBtn = h('button.lh-go', { type: 'button' }, 'Write it');
   const leaveBtn = h('button.lh-ghost', { type: 'button' }, 'Leave it');
-  const heading = h('h2.lh-heading.lh-note-heading', { id: 'lh-note-heading' }, 'Write a memory on this lantern');
+  const heading = h('h2.lh-heading.lh-note-heading', { id: 'lh-note-heading' }, 'Write on this sign');
   const card = h('div.lh-card.lh-card--note', null,
     heading,
     area,

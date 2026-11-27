@@ -31,15 +31,15 @@ export const DIAL_SVG =
   '<g class="d-moon"><path class="d-crescent" d="M2.6 -6.2 C-3.4 -6.6 -7.2 -1.6 -5.8 3.2 C-4.6 7 0.6 8.4 4.4 5.6 C0.4 5.2 -2.4 2.2 -1.8 -1.6 C-1.4 -4 0.4 -5.6 2.6 -6.2 Z"/></g>' +
   '</g></svg>';
 
-// A small drawn lantern for the title card.
-export const LANTERN_SVG =
-  '<svg viewBox="0 0 40 56" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
-  '<path d="M16.6 7 C16.4 2.8 23.4 2.6 23.3 7.1"/>' +
-  '<path class="l-metal" d="M12.6 13.1 L15.3 7.3 L24.8 7.1 L27.5 13.2 Z"/>' +
-  '<path class="l-glass" d="M13.1 13.5 C12.4 22 12.3 33 13.3 42.3 L26.8 42.1 C27.7 33 27.6 22 26.9 13.3 Z"/>' +
-  '<path class="l-flame" d="M20 36.4 C17.4 33.2 18 29.4 20.3 26.4 C22 29.4 22.8 32.8 20 36.4 Z"/>' +
-  '<path d="M13.2 18.6 L26.9 18.4"/>' +
-  '<path class="l-metal" d="M11.3 42.5 L28.7 42.3 L27.6 47.2 L12.5 47.3 Z"/>' +
+// A small pencil sketch for the title card: an afternoon sun over a green hill, like a remembered day.
+export const EMBLEM_SVG =
+  '<svg viewBox="0 0 96 54" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path class="e-rays" d="M62 3.6 V6.8 M62 29.2 V32.4 M47.6 18 H50.8 M73.2 18 H76.4 M51.8 7.8 L54 10 M70 26 L72.2 28.2 M51.8 28.2 L54 26 M70 10 L72.2 7.8"/>' +
+  '<circle class="e-sun" cx="62" cy="18" r="7.4"/>' +
+  '<path class="e-hill" d="M8 46 C17 33.5 29 28.2 41.4 34.6 C51 26.8 69 27.4 88 46 Z"/>' +
+  '<path d="M27.4 44.8 L27.8 35.6"/>' +
+  '<path class="e-tree" d="M27.6 36.4 C22.2 36.6 21.6 29.4 25.2 27.6 C25.6 23.4 31.4 23 32 27.2 C35.4 28.8 34 36.6 27.6 36.4 Z"/>' +
+  '<path d="M3 46.2 C21 45.4 35 46.8 49 46 C63 45.2 77 46.6 93 45.7"/>' +
   '</g></svg>';
 
 // Paint the red-ink wash for the screen edges into `canvas` at a quarter of the screen size (the

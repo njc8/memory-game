@@ -3,7 +3,7 @@
 // Every button calls a game.* mode function (start, resume, wake, forgetWorld) or game.setSetting;
 // nothing here changes shared state directly.
 import { h, uiRoot, play } from './hud-dom.js';
-import { LANTERN_SVG } from './hud-art.js';
+import { EMBLEM_SVG } from './hud-art.js';
 
 export function createMenus(game) {
   const root = h('section.lh-menu', { hidden: true, role: 'dialog', 'aria-modal': 'true' });
@@ -54,14 +54,14 @@ export function createMenus(game) {
     };
     fill();
     const card = h('div.lh-card.lh-card--title', null,
-      h('div.lh-lantern', { html: LANTERN_SVG }),
-      h('h1.lh-title', { id: 'lh-title' }, 'Lantern Hour'),
+      h('div.lh-emblem', { html: EMBLEM_SVG }),
+      h('h1.lh-title', { id: 'lh-title' }, 'Memory Game'),
       h('p.lh-lede', null, 'a memory you can play'),
       actions,
       h('p.lh-fine', null, 'Best with headphones. Click to begin, Esc to pause.'));
     // No autofocus on the first screen: a focus ring before anyone has pressed a key reads as noise.
     // Tab still reaches the buttons, and the card's own confirm moves focus when it opens.
-    show('title', card, 'Lantern Hour', null);
+    show('title', card, 'Memory Game', null);
   }
 
   // ---------------------------------------------------------------- pause

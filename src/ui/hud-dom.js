@@ -1,4 +1,4 @@
-// Small DOM helpers shared by the HUD, menus and lantern notes. Lane U.
+// Small DOM helpers shared by the HUD, menus and sign notes. Lane U.
 
 // h('button.lh-go', {type: 'button', onclick}, 'Text', childNode, ...)
 export function h(spec, attrs, ...children) {
