@@ -6,7 +6,7 @@
 //                 o.block = block id (material family), o.x/y/z = positional relative to the camera.
 //   update(dt)    listener, voice cleanup, ambience (ambience.js) and day-shaped music (music.js).
 //                 Cheap: a few microseconds a frame, plus the voices a due note creates.
-// Extras: stats() for the structural proofs, names(), and renderOffline() for OfflineAudioContext checks.
+// Extras: stats() and names() for the structural proofs (offline.js renders through an OfflineAudioContext).
 //
 // The module also listens on game.bus for the sounds no other lane plays: "you remember" chimes
 // (item:unlocked, memory:group), hurt, death and wake. Those names are de-duplicated, so a lane that
@@ -45,6 +45,7 @@ export function createAudio(game) {
     catch (e) { warn('could not start the audio engine', e); E = null; return false; }
     try { amb = createAmbience(E, game, S); } catch (e) { warn('ambience failed to start', e); amb = null; }
     try { mus = createMusic(E, game, S, amb); } catch (e) { warn('music failed to start', e); mus = null; }
+    applyDim(); setLevels();                     // a death or a dive that happened while sound was off
     return true;
   }
 
