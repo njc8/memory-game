@@ -1,5 +1,5 @@
 // Ores: veins grown through stone by depth band, exposed coal and iron on the mountain's cliff faces,
-// and diamond veins set into cave walls so a lantern-lit cave shows a few.
+// and diamond veins set into cave walls so a torch-lit cave shows a few.
 // Veins keep being added until each ore reaches its goal, so the counts hold for every seed.
 import { hash2 } from './noise.js';
 

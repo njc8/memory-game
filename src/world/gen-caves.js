@@ -63,12 +63,6 @@ function computeMaxCarve(ctx) {
     const i = z * sx + x;
     maxCarve[i] = Math.min(maxCarve[i], H[i] - 10);
   }
-  // the lookout ledge stays whole
-  const lk = ctx.info.lookout;
-  if (lk) for (let z = lk.z - 4; z <= lk.z + 4; z++) for (let x = lk.x - 4; x <= lk.x + 4; x++) {
-    const i = z * sx + x;
-    maxCarve[i] = Math.min(maxCarve[i], H[i] - 6);
-  }
 }
 
 // Tunnels where two noise fields are both near zero: the intersection of two surfaces is a curve.

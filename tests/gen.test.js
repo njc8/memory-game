@@ -202,7 +202,7 @@ test('spawn is standable and looks straight at the cabin', () => {
   }
 });
 
-test('the cabin holds a lantern, a crafting table and a chest under a stepped clay roof', () => {
+test('the cabin holds a torch, a crafting table and a chest under a stepped brick roof', () => {
   const { world, res } = gen();
   const c = res.info.cabin;
   const inside = key => {
@@ -211,11 +211,17 @@ test('the cabin holds a lantern, a crafting table and a chest under a stepped cl
     }
     return false;
   };
-  assert.ok(inside('lantern') && inside('crafting_table') && inside('chest'));
-  for (let k = 0; k < 4; k++) assert.equal(world.get(c.x + 3 - k, c.y + 4 + k, c.z), BLOCK.clay.id);
+  assert.ok(inside('torch') && inside('crafting_table') && inside('chest'));
+  for (let k = 0; k < 4; k++) assert.equal(world.get(c.x + 3 - k, c.y + 4 + k, c.z), BLOCK.bricks.id);
   assert.equal(world.get(c.x + 2, c.y + 1, c.z), AIR, 'door gap');
   assert.equal(world.get(c.x + 2, c.y + 2, c.z), AIR, 'door gap');
   assert.equal(world.get(c.x + 2, c.y + 1, c.z + 2), BLOCK.oak_log.id, 'log corner');
+  // a torch on a single oak log by the door
+  const t = c.doorTorch;
+  assert.ok(Math.hypot(t.x - c.door.x, t.z - c.door.z) <= 4, 'door torch near the door');
+  assert.equal(world.get(t.x, t.y, t.z), BLOCK.torch.id);
+  assert.equal(world.get(t.x, t.y - 1, t.z), BLOCK.oak_log.id);
+  assert.ok(BLOCKS[world.get(t.x, t.y - 2, t.z)].solid && world.get(t.x, t.y - 2, t.z) !== BLOCK.oak_log.id, 'a single log');
   let hay = 0;
   for (let y = c.y + 1; y <= c.y + 3; y++) for (let z = c.z - 6; z <= c.z + 6; z++) for (let x = c.x - 6; x <= c.x + 6; x++) if (world.get(x, y, z) === BLOCK.hay_bale.id) hay++;
   assert.ok(hay >= 2 && hay <= 3, 'hay bales ' + hay);
@@ -238,33 +244,14 @@ test('a worn path leads from the door to the lake shore', () => {
   }
 });
 
-test('five example memories hang on lantern posts at their landmarks', () => {
+test('no lanterns and no written notes in the generated world', () => {
   for (const seed of [SEED, 777, 31337]) {
     const { world, res } = gen(seed);
-    const notes = res.notes, c = res.info.cabin;
-    assert.equal(notes.length, 5);
-    const by = {};
-    for (const n of notes) {
-      assert.equal(world.get(n.x, n.y, n.z), BLOCK.lantern.id);
-      assert.equal(world.get(n.x, n.y - 1, n.z), BLOCK.oak_log.id);
-      assert.equal(world.get(n.x, n.y + 1, n.z), AIR);
-      assert.ok(!n.text.includes('\u2014'), 'no em dash');
-      by[n.text.split(' ').slice(0, 3).join(' ')] = n;
-    }
-    const near = (n, x, z, r) => Math.hypot(n.x - x, n.z - z) <= r;
-    assert.ok(near(by['I built my'], c.door.x, c.door.z, 4), 'door lantern');
-    const lake = by['The music always'];
-    let water = false, path = false;
-    for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
-      if (world.get(lake.x + dx, world.sea, lake.z + dz) === WATER) water = true;
-      if (Math.abs(dx) <= 2 && Math.abs(dz) <= 2 && world.get(lake.x + dx, world.topY(lake.x + dx, lake.z + dz), lake.z + dz) === BLOCK.path.id) path = true;
-    }
-    assert.ok(water && path, 'lake lantern by the water at the end of the path');
-    const nearest = res.info.mouths.slice().sort((a, b) => a.d - b.d)[0];
-    assert.ok(near(by['My cousin and'], nearest.x, nearest.z, 8), 'cave lantern by the nearest mouth');
-    const g = { x: world.sx / 2 + 36, z: world.sz / 2 + 30 };
-    assert.ok(near(by['We named every'], g.x, g.z, 12), 'grove lantern');
-    assert.ok(by['From up here'].y >= 52, 'lookout high on the mountain: y ' + by['From up here'].y);
+    assert.deepEqual(res.notes, []);
+    const L = BLOCK.lantern.id;
+    let lanterns = 0;
+    for (let i = 0; i < world.data.length; i++) if (world.data[i] === L) lanterns++;
+    assert.equal(lanterns, 0, 'seed ' + seed);
   }
 });
 
@@ -291,7 +278,7 @@ test('stone outcrops near spawn show coal and iron to the sky', () => {
 test('trees grow by region, on soil, clear of the cabin and spawn', () => {
   for (const seed of [SEED, 777]) {
     const { world, res } = gen(seed);
-    const c = res.info.cabin, s = res.spawn, posts = new Set(res.notes.map(n => n.x + ',' + n.z));
+    const c = res.info.cabin, s = res.spawn, t = c.doorTorch;
     const LOGS = new Set([BLOCK.oak_log.id, BLOCK.birch_log.id, BLOCK.pine_log.id]);
     const LEAVES = new Set([BLOCK.oak_leaves.id, BLOCK.birch_leaves.id, BLOCK.pine_leaves.id]);
     const fromCabin = (x, z) => Math.max(Math.abs(x - c.x) - 2, Math.abs(z - c.z) - 2, 0);
@@ -301,7 +288,7 @@ test('trees grow by region, on soil, clear of the cabin and spawn', () => {
         const id = world.get(x, y, z);
         if (LEAVES.has(id)) assert.ok(fromCabin(x, z) >= 8, 'leaves ' + fromCabin(x, z) + ' from the cabin');
         if (!LOGS.has(id) || LOGS.has(world.get(x, y - 1, z))) continue;
-        if (fromCabin(x, z) === 0 || posts.has(x + ',' + z)) continue;   // cabin corners and lantern posts
+        if (fromCabin(x, z) === 0 || (x === t.x && z === t.z)) continue;   // cabin corners and the door torch's log
         const below = world.get(x, y - 1, z);
         assert.ok(below === BLOCK.grass.id || below === BLOCK.dirt.id, 'trunk on ' + BLOCKS[below].key);
         assert.ok(fromCabin(x, z) >= 8 && Math.hypot(x + 0.5 - s.x, z + 0.5 - s.z) >= 4, 'tree too close at ' + x + ',' + z);

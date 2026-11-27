@@ -7,10 +7,10 @@
 //
 // Phases, each in its own module and each with its own random streams (changing one phase never
 // reshuffles another):
-//   terrain  heightmap, regions, the cabin yard and the lookout ledge, soil, stone, water
+//   terrain  heightmap, regions, the cabin yard, soil, stone, water
 //   caves    spaghetti tunnels, caverns, entrance tunnels near spawn
 //   ores     veins by depth, cliff-face coal and iron, diamonds in cave walls
-//   places   the cabin, garden, path, boulders with ore, memory lanterns, spawn
+//   places   the cabin, garden, path, boulders with ore, spawn
 //   plants   trees, pumpkins, flowers, tall grass
 import { BLOCK } from './blocks.js';
 import { makeNoise, mixSeed, rng } from './noise.js';
@@ -57,12 +57,12 @@ function createContext(world, seed) {
     lakeD: new Float32Array(n),    // normalised distance from the lake centre (1 = water's edge)
     maxCarve: new Int16Array(n),   // caves may not carve above this y in the column
     reserved: new Uint8Array(n),   // 1 = keep clear of trees and flowers (cabin yard, path, posts, mouths)
-    notes: [],
     info: { mouths: [] },
   };
 }
 
-// generate(world, seed) -> { spawn: {x, y, z, yaw}, notes: [{x, y, z, text}] }
+// generate(world, seed) -> { spawn: {x, y, z, yaw}, notes: [] }
+// The generated world plants no written notes; players write their own on signs.
 export function generate(world, seed) {
   const t0 = now();
   const ctx = createContext(world, seed | 0);
@@ -84,5 +84,5 @@ export function generate(world, seed) {
   // Read by tests and the smoke run (game.world.genInfo); not part of the saved world.
   world.genInfo = ctx.info;
   if (typeof console !== 'undefined' && console.info) console.info('[gen] island generated in ' + total + ' ms', JSON.stringify(ms));
-  return { spawn, notes: ctx.notes, info: ctx.info };
+  return { spawn, notes: [], info: ctx.info };
 }

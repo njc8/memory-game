@@ -3,7 +3,7 @@ import { clamp, lerp, smooth, hash2 } from './noise.js';
 
 const dist = (x, z, p) => { const dx = x - p.x, dz = z - p.z; return Math.sqrt(dx * dx + dz * dz); };
 
-// Fills ctx.H and the region weights, then flattens the cabin yard and cuts the mountain lookout.
+// Fills ctx.H and the region weights, then flattens the cabin yard.
 export function shapeTerrain(ctx) {
   const { sx, sz, L, H } = ctx;
   const nWarp = ctx.noise(1), nWarp2 = ctx.noise(2), nRoll = ctx.noise(3), nDet = ctx.noise(4), nLake = ctx.noise(5);
@@ -60,7 +60,6 @@ export function shapeTerrain(ctx) {
     ctx.land[i] = land; ctx.lakeD[i] = ld;
   }
   flattenCabinYard(ctx);
-  cutLookout(ctx);
 }
 
 // The cabin sits on a flat yard; the yard stretches south over the spawn point so the first view is clear.
@@ -73,33 +72,6 @@ function flattenCabinYard(ctx) {
     if (k > 0) H[z * sx + x] = Math.round(lerp(H[z * sx + x], hb, k));
   }
   ctx.info.cabin = { x: c.x, z: c.z, y: hb };
-}
-
-// A small flat ledge high on the mountain's spawn-facing side, for the lookout lantern.
-function cutLookout(ctx) {
-  const { sx, H, L } = ctx, hi = L.highlands;
-  const tx = L.cx + L.cabin.dx - hi.x, tz = L.cz - hi.z, tl = Math.sqrt(tx * tx + tz * tz);
-  const ux = tx / tl, uz = tz / tl;
-  // highest point on the mountain's spawn side, then walk downhill toward spawn to a good height
-  let best = null;
-  for (let s = 0; s <= 34; s++) for (let side = -10; side <= 10; side += 2) {
-    const x = Math.round(hi.x + ux * s - uz * side), z = Math.round(hi.z + uz * s + ux * side);
-    const h = H[z * sx + x];
-    if (h >= 57 && h <= 64 && (!best || s * 0.4 + h > best.score)) best = { x, z, h, score: s * 0.4 + h };
-  }
-  if (!best) {   // no slope in range (unusual seed): use the highest spawn-side column, clamped
-    for (let s = 6; s <= 30; s++) {
-      const x = Math.round(hi.x + ux * s), z = Math.round(hi.z + uz * s), h = H[z * sx + x];
-      if (!best || h > best.h) best = { x, z, h };
-    }
-  }
-  const y = clamp(best.h, 50, 66);
-  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-    if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
-    H[(best.z + dz) * sx + best.x + dx] = y;
-  }
-  // the post stands on the ledge's spawn-facing edge
-  ctx.info.lookout = { x: Math.round(best.x + ux * 1.4), z: Math.round(best.z + uz * 1.4), y };
 }
 
 // Writes the columns: deep stone, stone, then soil / sand / snow on top, and water up to sea level.
