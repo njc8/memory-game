@@ -22,7 +22,7 @@ Read `docs/ARCHITECTURE.md` first, then your lane file in this folder, then `pro
 
 - Your local server port is in your lane file. Smoke test: `node tests/smoke.mjs --lane <X> --port <port> --out <absolute dir>` (add `--eval <file>` to script the page). It manages the heavy slot itself. Never launch headless Chrome any other way, and never run two at once.
 - Put screenshots and scratch output under `/private/tmp/claude-501/gallery-<lane>/`.
-- Pure-logic tests go in `tests/<your-lane-prefix>*.test.js` and run with `node --test tests/`.
+- Pure-logic tests go in `tests/<your-lane-prefix>*.test.js` and run with `node --test 'tests/*.test.js'`.
 - Never change the Mac's system volume. Headless Chrome is launched muted.
 
 ## Quality bar

@@ -17,7 +17,7 @@ If something here is ambiguous, ask the orchestrator; do not guess.
 ## Tech
 
 - Plain ES modules, no build step, served as static files (GitHub Pages ready). `index.html` maps `three` to `vendor/three.module.js` (three.js r159).
-- Pure-logic modules (`world/*`, `items/items.js`, `items/memories.js`, `items/inventory.js`, `player/physics.js`, `core/time.js`) must not touch the DOM or WebGL so they can be unit-tested in node with `node --test tests/`.
+- Pure-logic modules (`world/*`, `items/items.js`, `items/memories.js`, `items/inventory.js`, `player/physics.js`, `core/time.js`) must not touch the DOM or WebGL so they can be unit-tested in node with `node --test 'tests/*.test.js'`.
 - Text the player sees never uses the em dash. Use a plain hyphen or rewrite the sentence.
 - UI rule: never put a coloured strip on one edge of a card or row. Carry colour with a dot, an icon, a fill or a glyph.
 
@@ -44,7 +44,7 @@ New files are fine inside your own directory or with your lane's prefix.
 - Serve: `python3 -m http.server <port> --bind 127.0.0.1` from the repo root, open `http://127.0.0.1:<port>/?debug`.
 - `?debug` exposes `window.__game` and `game.debugPlay()` (enter play without pointer lock), and the N key skips time forward.
 - Smoke test: `node tests/smoke.mjs --lane <X> --port <your port> --out <abs dir> [--eval <file>] [--size 1280x800]`. It serves the repo, boots headless Chrome, enters play, runs your eval script (the body of an async function receiving `game`, `sleep`, `shot`), saves screenshots and prints page errors. It takes and returns a heavy slot automatically (`~/.claude/scripts/heavy-slot.sh`); never run headless Chrome any other way.
-- Unit tests: `node --test tests/` (pure modules only).
+- Unit tests: `node --test 'tests/*.test.js'` (pure modules only).
 - A lane module that fails to load shows up in the smoke output as `[boot] lane X: ... using the stub`. Your lane is not done while that line names your lane.
 
 ## The game object
