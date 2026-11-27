@@ -44,15 +44,15 @@ export function createMenus(game) {
       const fresh = button(canContinue ? 'lh-ghost.lh-ghost--wide' : 'lh-go', 'Start a new memory', () => {
         if (!canContinue) { game.start({ fresh: true }); return; }
         const { row, focus } = confirmRow('This forgets the old memory. Start over?', 'Start over', 'Keep it',
-          () => game.start({ fresh: true }), () => { fill(); });
+          () => game.start({ fresh: true }), () => fill().focus({ preventScroll: true }));
         actions.replaceChildren(row);
         focus.focus({ preventScroll: true });
       });
       const cont = canContinue ? button('lh-go', 'Return to the memory', () => game.start({ fresh: false })) : null;
       actions.replaceChildren(h('div.lh-stack', null, cont, fresh));
-      return cont || fresh;
+      return fresh;
     };
-    const first = fill();
+    fill();
     const card = h('div.lh-card.lh-card--title', null,
       h('div.lh-lantern', { html: LANTERN_SVG }),
       h('h1.lh-title', { id: 'lh-title' }, 'Lantern Hour'),
@@ -61,7 +61,6 @@ export function createMenus(game) {
       h('p.lh-fine', null, 'Best with headphones. Click to begin, Esc to pause.'));
     // No autofocus on the first screen: a focus ring before anyone has pressed a key reads as noise.
     // Tab still reaches the buttons, and the card's own confirm moves focus when it opens.
-    void first;
     show('title', card, 'Lantern Hour', null);
   }
 
@@ -113,11 +112,12 @@ export function createMenus(game) {
     const fillForget = () => {
       const btn = button('lh-quiet', 'Forget this world', () => {
         const { row, focus } = confirmRow('Forget this world for good? It cannot be remembered again.', 'Forget it', 'Keep it',
-          () => game.forgetWorld(), () => { fillForget(); });
+          () => game.forgetWorld(), () => fillForget().focus({ preventScroll: true }));
         forgetSlot.replaceChildren(row);
         focus.focus({ preventScroll: true });
       });
       forgetSlot.replaceChildren(btn);
+      return btn;
     };
     fillForget();
 
