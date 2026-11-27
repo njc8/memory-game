@@ -130,12 +130,12 @@ function carveCaverns(ctx) {
   return out;
 }
 
-// Carve a ball, never above the column's maxCarve and never into the bottom of the world.
+// Carve a ball, never above the column's maxCarve and never below y 6 (caves keep off the world floor).
 function carveBall(ctx, px, py, pz, r) {
   const { sx, sz, plane, data, maxCarve } = ctx, r2 = r * r;
   const x0 = Math.max(0, Math.floor(px - r)), x1 = Math.min(sx - 1, Math.floor(px + r));
   const z0 = Math.max(0, Math.floor(pz - r)), z1 = Math.min(sz - 1, Math.floor(pz + r));
-  const y0 = Math.max(4, Math.floor(py - r)), y1 = Math.floor(py + r);
+  const y0 = Math.max(6, Math.floor(py - r)), y1 = Math.floor(py + r);
   for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
     const i = z * sx + x, yTop = Math.min(y1, maxCarve[i]);
     const dx = x + 0.5 - px, dz = z + 0.5 - pz, dh = dx * dx + dz * dz;
