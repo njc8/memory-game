@@ -423,7 +423,9 @@ export function createEntities(game) {
       hurt(e) { e.hurtTime = now(); const p = e.body.pos; sound('mob:hurt', p.x, p.y + e.body.h * 0.6, p.z); },
       died(e) { deathPuff(e); },
       sheared(e) { const p = e.body.pos; view.particles.tufts(p.x, p.y + 0.85, p.z, WOOL_HEX[e.wool] || '#f2eee6', 14); sound('mob:sheep', p.x, p.y + 1, p.z); },
-      named(e) { bus.emit('entity:named', { id: e.id, type: e.type, name: e.name, by: null }); },
+      // The new name is already on e (from the snapshot). The net replays the host's own entity:named, with
+      // its author, so announcing it again here would fire it twice on a client.
+      named() {},
       down(e) { const p = e.body.pos; view.particles.puff(p.x, p.y + 0.9, p.z, TYPES.player.scraps.concat(['#f5ebdb', e.scarf || '#c4574a']), 24, 0.6); },
       up() {},
     },

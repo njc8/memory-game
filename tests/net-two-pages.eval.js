@@ -133,6 +133,13 @@ const sheep = host.entities.spawn('sheep', spot.x + 0.5 - 1.5, y0 + 1, spot.z - 
 check('client: the host\'s sheep appears as a puppet', !!await until(() => { const e = cg.entities.get(sheep.id); return e && e.puppet; }, 3000));
 check('client: names it', cg.authority.nameEntity('local', sheep.id, 'Woolbert') === true);
 check('host: the name is the host\'s now', !!await until(() => sheep.name === 'Woolbert', 3000));
+const heard = [];
+const offNamed = cg.bus.on('entity:named', e => { if (e.id === sheep.id) heard.push(e); });
+check('host: renames it', host.authority.nameEntity('local', sheep.id, 'Woolbert Two') === true);
+await until(() => { const e = cg.entities.get(sheep.id); return e && e.name === 'Woolbert Two'; }, 3000);
+await sleep(400);
+check('client: hears the rename once, with its author', heard.length === 1 && heard[0].by === 'host' && cg.entities.get(sheep.id).name === 'Woolbert Two', heard);
+if (offNamed) offNamed();
 await sleep(700);
 await shot('two-02-built-sign-sheep');
 
