@@ -384,41 +384,6 @@ export function createView(game) {
 
   const particles = createParticles(scene, camera);
 
-  // Name tags for remote players: a paper label in the hand font.
-  const tags = new Map();
-  let tagKey = '', tagTimer = 0;
-  function cssVar(name, fallback) {
-    try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback; } catch (e) { return fallback; }
-  }
-  function drawTag(sprite, name) {
-    const c = sprite.material.map.image, g = c.getContext('2d');
-    g.clearRect(0, 0, c.width, c.height);
-    const paperRgb = cssVar('--paper-rgb', '245, 235, 219'), ink = cssVar('--ink', '#4f3f35');
-    g.font = '700 40px ' + cssVar('--font-hand', 'cursive');
-    const w = Math.min(c.width - 8, g.measureText(name).width + 36);
-    g.fillStyle = 'rgba(' + paperRgb + ', 0.82)';
-    g.beginPath();
-    if (g.roundRect) g.roundRect((c.width - w) / 2, 6, w, 52, 18); else g.rect((c.width - w) / 2, 6, w, 52);
-    g.fill();
-    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(name, c.width / 2, 34);
-    sprite.material.map.needsUpdate = true;
-  }
-  function tagFor(e) {
-    let s = tags.get(e.id);
-    if (s) return s;
-    const c = document.createElement('canvas'); c.width = 320; c.height = 64;
-    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-    s = new THREE.Sprite(displayOut(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }), false));
-    s.scale.set(1.25, 0.25, 1);
-    s.renderOrder = 3;
-    s.userData.name = e.name;
-    drawTag(s, e.name);
-    scene.add(s);
-    tags.set(e.id, s);
-    return s;
-  }
-
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eu = new THREE.Euler(0, 0, 0, 'YXZ');
   const around = paintAround(1);
   const v3 = new THREE.Vector3(), sc = new THREE.Vector3(), dye = new THREE.Color(), sunTmp = { x: 0, y: 1, z: 0 };
@@ -489,11 +454,6 @@ export function createView(game) {
       };
     },
 
-    forget(id) {
-      const s = tags.get(id);
-      if (s) { scene.remove(s); s.material.map.dispose(); s.material.dispose(); tags.delete(id); }
-    },
-
     sync(list, dt, now, animateOn = true) {
       game.time.sunDirection(sunTmp);
       shared.uSun.value.set(sunTmp.x, sunTmp.y, sunTmp.z);
@@ -507,20 +467,10 @@ export function createView(game) {
       shared.uGrey.value = 1 - level;
       for (const type in batches) batches[type].n = 0;
       let ns = 0;
-      // name tags follow the paper and ink colours; look them up about once a second, only when needed
-      let retag = false;
-      tagTimer -= dt;
-      if (tags.size && tagTimer <= 0) {
-        tagTimer = 1;
-        const key = cssVar('--paper-rgb', '') + cssVar('--ink', '');
-        retag = key !== tagKey;
-        tagKey = key;
-      }
-
       for (let idx = 0; idx < list.length; idx++) {
         const e = list[idx], b = batches[e.type];
         if (!b || !e.look) continue;
-        if (e.hidden) { const tag = tags.get(e.id); if (tag) tag.visible = false; continue; }   // a friend who is down
+        if (e.hidden) continue;   // a friend who is down
         if (animateOn && !e.frozen) animate(e, dt, now);
         if (b.n >= b.cap) { alloc(b, b.cap * 2); }
         const i = b.n++, L = e.look, p = e.body.pos;
@@ -559,13 +509,6 @@ export function createView(game) {
           shadows.setMatrixAt(ns++, m4);
         }
 
-        // name tag
-        if (e.type === 'player') {
-          const tag = tagFor(e);
-          if (retag || tag.userData.name !== e.name) { tag.userData.name = e.name; drawTag(tag, e.name); }
-          tag.position.set(x, y + e.body.h + 0.42, z);
-          tag.visible = !e.dying;
-        }
       }
 
       for (const type in batches) {

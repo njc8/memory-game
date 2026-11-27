@@ -99,7 +99,6 @@ export function createEntities(game) {
     byId.delete(id);
     const i = list.indexOf(e);
     if (i >= 0) list.splice(i, 1);
-    view.forget(id);
     bus.emit('entity:removed', { id, type: e.type });
     return true;
   }

@@ -1,6 +1,8 @@
 // Words on signs: the handwriting that floats just above a sign, and the card for writing it. Lane U.
 // Names (lane J, phase 2): the card for naming a creature (openNameEditor, saved through
 // game.authority.nameEntity) and every named creature's name floating above it, like words on a sign.
+// Other players' names float the same way (a dot in their scarf colour instead of the heart), so every
+// name in the world is written in one hand.
 //
 // Floating notes: every world.notes entry that sits on a sign within RANGE blocks of the camera, in view
 // and not hidden behind an opaque block, shows just above its sign. At most MAX_NODES DOM nodes exist; each keeps its note while it
@@ -18,8 +20,10 @@ import { paintDoodle, grain } from './story-crayon.js';
 const SHOW = new Set(['play', 'resuming']);
 // LIFT: the text's bottom edge sits this far above the sign block's base, just clear of the board.
 const MAX_NODES = 12, RANGE = 10, FADE_FROM = 5, LIFT = 1.15, MAX_LEN = 140, FADE_RATE = 5;
-// Floating names: fewer nodes, seen from farther (a named sheep is someone you look for).
-const NAME_NODES = 8, NAME_RANGE = 22, NAME_FADE_FROM = 12, NAME_LIFT = 0.35;
+// Floating names: seen from farther than signs (a named sheep is someone you look for), and a friend's
+// name from farther still, so you can find each other across the lawn.
+const NAME_NODES = 16, NAME_RANGE = 22, NAME_FADE_FROM = 12, NAME_LIFT = 0.35;
+const FRIEND_RANGE = 48, FRIEND_FADE_FROM = 30;
 const HEART_SVG = '<svg viewBox="0 0 12 11" aria-hidden="true"><path d="M6 10.2 C4.6 9.1 1.2 6.8 1.1 4.1 C1 2.3 2.3 1.2 3.7 1.3 C4.8 1.4 5.6 2.1 6 3.1 C6.5 2.1 7.4 1.2 8.5 1.3 C9.9 1.4 11 2.5 10.8 4.2 C10.6 6.8 7.3 9.1 6 10.2 Z"/></svg>';
 const opaque = id => { const b = BLOCKS[id]; return !!(b && b.opaque); };
 const SIGN = BLOCKS.findIndex(b => b && b.key === 'sign');
@@ -112,14 +116,14 @@ export function createNotes(game) {
   }
 
   // ---------------------------------------------------------------- floating names
-  // Every entity with a name (players carry their own name tag in 3D, so they are left out).
+  // Every named creature, and every other player (their model's name) unless they are down.
   const tags = [];
   for (let i = 0; i < NAME_NODES; i++) {
-    const text = h('span.lh-name-text');
-    const el = h('div.lh-name', null, h('span.lh-name-heart', { html: HEART_SVG }), text);
+    const text = h('span.lh-name-text'), dot = h('span.lh-name-dot');
+    const el = h('div.lh-name', null, h('span.lh-name-heart', { html: HEART_SVG }), dot, text);
     el.style.opacity = '0';
     layer.append(el);
-    tags.push({ el, text, id: null, name: null, op: 0, shownOp: -1, tx: '', want: 0, alive: false });
+    tags.push({ el, text, dot, id: null, name: null, scarf: null, op: 0, shownOp: -1, tx: '', want: 0, alive: false });
   }
   const named = [];
   let tagsHidden = true;
@@ -139,26 +143,28 @@ export function createNotes(game) {
     const cp = cam.position;
     named.length = 0;
     for (const e of ents) {
-      if (!e || !e.name || e.type === 'player' || e.playerId || e.dying || e.gone) continue;
+      if (!e || !e.name || e.dying || e.gone || e.hidden) continue;
+      const friend = e.type === 'player';
       const p = posOf(e);
       const dx = p.x - cp.x, dy = p.y + heightOf(e) + NAME_LIFT - cp.y, dz = p.z - cp.z;
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (d < NAME_RANGE) named.push({ e, d });
+      if (d < (friend ? FRIEND_RANGE : NAME_RANGE)) named.push({ e, d, friend });
     }
     if (named.length > NAME_NODES) { named.sort((a, b) => a.d - b.d); named.length = NAME_NODES; }
 
     for (const t of tags) t.alive = false;
-    for (const { e, d } of named) {
+    for (const { e, d, friend } of named) {
       let t = tags.find(x => x.id === e.id);
       if (!t) t = tags.find(x => !x.alive && x.op <= 0.01) || tags.find(x => !x.alive);
       if (!t) continue;
       t.alive = true;
-      if (t.id !== e.id) { t.id = e.id; t.op = 0; t.name = null; }
+      if (t.id !== e.id) { t.id = e.id; t.op = 0; t.name = null; t.scarf = null; t.el.classList.toggle('is-friend', friend); }
       if (t.name !== e.name) { t.name = e.name; t.text.textContent = e.name; }
+      if (friend && t.scarf !== (e.scarf || null)) { t.scarf = e.scarf || null; t.dot.style.background = t.scarf || ''; }
       const p = posOf(e);
       v.set(p.x, p.y + heightOf(e) + NAME_LIFT, p.z);
       const pr = r.project(v);
-      let want = pr && pr.visible ? 1 - smooth(NAME_FADE_FROM, NAME_RANGE, d) : 0;
+      let want = pr && pr.visible ? 1 - (friend ? smooth(FRIEND_FADE_FROM, FRIEND_RANGE, d) : smooth(NAME_FADE_FROM, NAME_RANGE, d)) : 0;
       if (want > 0.01) {
         dir.x = v.x - cp.x; dir.y = v.y - cp.y; dir.z = v.z - cp.z;
         if (raycastVoxels(game.world, cp, dir, Math.max(0, d - 0.9), opaque)) want = 0;

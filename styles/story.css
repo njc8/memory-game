@@ -192,3 +192,7 @@
 }
 .lh-name-heart { display: block; width: 15px; height: 14px; margin-top: 2px; }
 .lh-name-heart svg { display: block; width: 100%; height: 100%; fill: var(--hurt); stroke: var(--ink); stroke-width: 0.9; overflow: visible; }
+/* another player: a dot in their scarf colour (set inline) instead of the heart */
+.lh-name-dot { display: none; width: 12px; height: 12px; margin-top: 2px; border-radius: 50%; border: 1.5px solid var(--ink); background: var(--hurt); }
+.lh-name.is-friend .lh-name-heart { display: none; }
+.lh-name.is-friend .lh-name-dot { display: block; }
