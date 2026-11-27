@@ -1,11 +1,11 @@
 // What the local player does to the world: the hotbar, targeting, hold-to-break, placing, attacking,
-// pick block and lantern memories. Shared state changes only through game.authority. No three.js
+// pick block and writing on signs. Shared state changes only through game.authority. No three.js
 // import, so node tests drive it with the real authority and world.
 //
 //   Left (hold)     break the targeted block; progress += dt / breakInfo(block, tool).time
 //   Left (click)    hit the targeted entity (or swipe at the air)
-//   Right           place the held block (repeats every 0.22 s while held); on a lantern, write a memory
-//   Shift + Right   place even on a lantern
+//   Right           place the held block (repeats every 0.22 s while held); on a sign, write on it
+//   Shift + Right   place even on a sign. Placing a sign opens its editor straight away.
 //   Middle          pick the targeted block into your hand, if remembered
 //   1-9, wheel, Q   choose a hotbar slot; empty the selected slot (it stays remembered)
 import { BLOCKS, breakInfo } from '../world/blocks.js';
@@ -164,7 +164,11 @@ export function createInteraction(game) {
     }
   }
 
-  // ---------------------------------------------------------------- placing and lantern memories
+  // ---------------------------------------------------------------- placing and writing on signs
+  const write = (x, y, z) => {
+    if (game.openOverlay && game.openOverlay('note') && game.notes && game.notes.openEditor) game.notes.openEditor(x, y, z);
+  };
+
   function use(p, inp, dt) {
     const click = inp.clicked('right');
     if (!inp.buttons.right && !click) { placeTimer = 0; return; }
@@ -176,8 +180,8 @@ export function createInteraction(game) {
     const t = interaction.target;
     if (!t || t.kind !== 'block') return;
     const hit = BLOCKS[t.id];
-    if (hit.key === 'lantern' && !shiftHeld(inp)) {
-      if (click && game.openOverlay && game.openOverlay('note') && game.notes && game.notes.openEditor) game.notes.openEditor(t.x, t.y, t.z);
+    if (hit.key === 'sign' && !shiftHeld(inp)) {
+      if (click) write(t.x, t.y, t.z);
       return;
     }
     const key = heldKey(p);
@@ -192,6 +196,7 @@ export function createInteraction(game) {
     audio('place', { block: blockId, y });
     swing();
     retarget(p);
+    if (BLOCKS[blockId].key === 'sign') write(x, y, z);
   }
 
   // ---------------------------------------------------------------- pick block

@@ -217,18 +217,39 @@ test('place: tall grass gives way; non-block items place nothing', () => {
   assert.equal(t.world.get(16, 11, 15), AIR);
 });
 
-test('lanterns: right click writes a memory, Shift + right click places', () => {
-  const s = setup({ wall: 'lantern', held: 'oak_planks' });
+test('signs: right click writes on one, Shift + right click places; lanterns are just blocks', () => {
+  const s = setup({ wall: 'sign', held: 'oak_planks' });
+  run(s.game, DT, { interaction: s.it });
+  assert.equal(s.it.target.kind, 'block');
+  assert.equal(s.it.target.id, BLOCK.sign.id);
   s.inp.click('right');
   run(s.game, DT, { interaction: s.it });
   assert.deepEqual(s.notes, ['note', [16, 11, 14]]);
   assert.equal(s.world.get(16, 11, 15), AIR);
-  const t = setup({ wall: 'lantern', held: 'oak_planks' });
+  run(s.game, 0.5, { interaction: s.it });               // holding right does not reopen it or place
+  assert.equal(s.notes.length, 2);
+  assert.equal(s.world.get(16, 11, 15), AIR);
+
+  const t = setup({ wall: 'sign', held: 'oak_planks' });
   t.inp.keys.ShiftLeft = true;
   t.inp.click('right');
   run(t.game, DT, { interaction: t.it });
   assert.deepEqual(t.notes, []);
   assert.equal(t.world.get(16, 11, 15), BLOCK.oak_planks.id);
+
+  const l = setup({ wall: 'lantern', held: 'oak_planks' });
+  l.inp.click('right');
+  run(l.game, DT, { interaction: l.it });
+  assert.deepEqual(l.notes, [], 'no special interaction on a lantern');
+  assert.equal(l.world.get(16, 11, 15), BLOCK.oak_planks.id);
+});
+
+test('placing a sign opens the editor for it right away', () => {
+  const s = setup({ held: 'sign' });
+  s.inp.click('right');
+  run(s.game, DT, { interaction: s.it });
+  assert.equal(s.world.get(16, 11, 15), BLOCK.sign.id);
+  assert.deepEqual(s.notes, ['note', [16, 11, 15]]);
 });
 
 test('pick block: selects it in the hotbar, swaps it out of the satchel, ignores what is not remembered', () => {
