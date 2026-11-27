@@ -1,0 +1,170 @@
+// The first-person mitten (ported from prototypes/memory-walk.html) and whatever it holds, drawn in
+// game.renderer.handScene on top of the world. It bobs with the walk, sways with the view, swings on
+// break / place / attack, dips to change items, breathes when idle, and is lit like the world around
+// the player: the prototype's time-of-day light, darkened in caves, warmed by nearby lanterns.
+import * as THREE from 'three';
+import { buildMitten, buildHeld } from './hand-models.js';
+
+const REST = [0.27, -0.25, -0.5];
+const REST_ROT = [-0.12, -0.42, 0.18];
+const SWING_TIME = 0.24;        // seconds; mining ticks come every 0.22 s so the swings run together
+const DIP_SPEED = 4;            // the item-change dip runs 1 -> 0 at this rate per second
+const SHOWN_IN = new Set(['play', 'inventory', 'note', 'resuming']);
+
+// The prototype's light keys (afternoon, golden hour, dusk, night), placed by game.time.look().
+const KEYS = [
+  { t: 0, sun: '#fff3df', sunI: 2.7, hs: '#e3ecf7', hg: '#a49b85', hI: 1.55 },
+  { t: 0.4, sun: '#ffd29c', sunI: 3.0, hs: '#f1dfc6', hg: '#8c7a66', hI: 1.4 },
+  { t: 0.7, sun: '#ff9f78', sunI: 1.3, hs: '#aa9cc2', hg: '#4f4352', hI: 1.0 },
+  { t: 1, sun: '#a9bdf0', sunI: 0.9, hs: '#55679f', hg: '#272b42', hI: 1.05 },
+].map(k => Object.assign(k, { sunC: new THREE.Color(k.sun), hsC: new THREE.Color(k.hs), hgC: new THREE.Color(k.hg) }));
+const LAMP = new THREE.Color('#ffc98a');
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+// Swing shape: a fast stroke out and a slower return. ease(u) = 1 - (1 - u)^2, height = sin(pi * ease).
+const swingEase = u => 1 - (1 - u) * (1 - u);
+const swingHeight = u => Math.sin(Math.PI * swingEase(u));
+const risingAt = h => 1 - Math.sqrt(1 - Math.asin(clamp(h, 0, 1)) / Math.PI);
+
+export function createHand(game) {
+  const R = game.renderer;
+  const reduceMotion = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 1);
+  const sun = new THREE.DirectionalLight(0xffffff, 2);
+  const glow = new THREE.PointLight(0xffc46b, 0, 0.5, 2);     // a held torch or lantern lights the mitten
+  const rig = new THREE.Group(), hand = new THREE.Group(), slot = new THREE.Group();
+  rig.add(hand); hand.add(buildMitten()); hand.add(slot); hand.add(glow);
+  rig.position.set(...REST); rig.rotation.set(...REST_ROT);
+  R.handScene.add(hemi, sun, rig);
+
+  const models = new Map();
+  let wantKey, shownKey = null, shown = null, glowPower = 0;
+  let dip = 0, swingU = 1, swinging = false, clock = 0, light = 1, warm = 0;
+  const sway = { x: 0, y: 0 };
+  const stillMotion = { bobPhase: 0, amount: 0, landKick: 0, sprint: 0 };
+  const sunDir = new THREE.Vector3(), camInv = new THREE.Quaternion();
+
+  function model(key) {
+    if (!key) return null;
+    if (!models.has(key)) {
+      let m = null;
+      try { m = buildHeld(game, key); } catch (e) { console.error('[hand] could not build a model for ' + key, e); }
+      models.set(key, m);
+    }
+    return models.get(key);
+  }
+
+  function show(key) {
+    shownKey = key;
+    slot.clear();
+    shown = model(key);
+    glow.removeFromParent();
+    glowPower = 0;
+    if (!shown) { hand.add(glow); return; }
+    shown.group.position.set(...shown.pose.pos);
+    shown.group.rotation.set(...shown.pose.rot);
+    slot.add(shown.group);
+    if (shown.light) { glow.color.set(shown.light.color); glow.position.set(...shown.light.at); shown.group.add(glow); glowPower = shown.light.power; }
+    else hand.add(glow);
+  }
+
+  // Change what the mitten holds: it dips out of view, the item changes at the bottom, it rises again.
+  function setHeld(key, instant = false) {
+    key = key || null;
+    if (key === wantKey) return;
+    wantKey = key;
+    if (instant) { dip = 0; show(key); return; }
+    if (dip === 0) dip = 1;
+    else if (dip < 0.5) dip = 1 - dip;            // already rising: go back down from the same height
+  }
+
+  function swing() {
+    swingU = swinging ? risingAt(swingHeight(swingU)) : 0;
+    swinging = true;
+  }
+
+  const heldOf = p => (p && p.inventory ? p.inventory.slots[p.inventory.selected] || null : null);
+  const sync = e => { const p = game.localPlayer; if (p && (!e || e.id === p.id)) setHeld(heldOf(p)); };
+  if (game.bus) { game.bus.on('inventory:selected', sync); game.bus.on('inventory:changed', sync); }
+  setHeld(heldOf(game.localPlayer), true);
+
+  function lightUp(dt, p) {
+    const time = game.time;
+    const look = time && time.look ? time.look() : 0;
+    let i = 0;
+    while (i < KEYS.length - 2 && look > KEYS[i + 1].t) i++;
+    const a = KEYS[i], b = KEYS[i + 1], f = smooth((look - a.t) / (b.t - a.t));
+    hemi.color.lerpColors(a.hsC, b.hsC, f);
+    hemi.groundColor.lerpColors(a.hgC, b.hgC, f);
+    sun.color.lerpColors(a.sunC, b.sunC, f);
+
+    // How lit the player's eye is compared with open sky right now (1 outdoors, low in a cave).
+    const cam = R.camera, e = cam.position;
+    let here = 1, sky = 1, skyLight = 15, blockLight = 0;
+    try {
+      if (R.lightAt) { here = R.lightAt(e.x, e.y, e.z); sky = R.lightAt(e.x, game.world.sy + 2, e.z); }
+      if (game.light && game.light.getSky) {
+        const x = Math.floor(e.x), y = Math.floor(e.y), z = Math.floor(e.z);
+        skyLight = game.light.getSky(x, y, z); blockLight = game.light.getBlock(x, y, z);
+      }
+    } catch (err) { /* a light lane mid-rewrite must not take the hand down */ }
+    const night = time && time.nightAmount ? time.nightAmount() : 0;
+    const k = 1 - Math.exp(-5 * dt);
+    light += (clamp(sky > 0.02 ? here / sky : here, 0.14, 1.15) - light) * k;
+    warm += ((blockLight / 15) * (1 - (skyLight / 15) * (1 - night)) - warm) * k;
+
+    hemi.color.lerp(LAMP, clamp(warm, 0, 0.8));
+    hemi.intensity = (a.hI + (b.hI - a.hI) * f) * 1.1 * light + warm * 0.9;
+    sun.intensity = (a.sunI + (b.sunI - a.sunI) * f) * 0.8 * light * (skyLight / 15) ** 2;
+    glow.intensity = glowPower * 0.045 * (0.94 + 0.06 * Math.sin(clock * 7.3));
+
+    if (time && time.sunDirection) {
+      time.sunDirection(sunDir);
+      camInv.copy(cam.quaternion).invert();
+      sun.position.copy(sunDir).applyQuaternion(camInv);
+    }
+  }
+
+  function update(dt) {
+    const p = game.localPlayer;
+    clock += dt;
+    rig.visible = !!p && !p.dead && SHOWN_IN.has(game.mode);
+    if (!rig.visible) return;
+
+    const key = heldOf(p);
+    if (key !== wantKey) setHeld(key);
+    if (dip > 0) dip = Math.max(0, dip - dt * DIP_SPEED);
+    if (wantKey !== shownKey && dip <= 0.5) show(wantKey);
+    if (swinging) { swingU += dt / SWING_TIME; if (swingU >= 1) { swingU = 1; swinging = false; } }
+
+    const m = (game.controller && game.controller.motion) || stillMotion;
+    const bobScale = reduceMotion ? 0.3 : 1;
+    const amt = Math.min(1, m.amount || 0) * bobScale, ph = m.bobPhase || 0;
+    const s = swinging ? swingHeight(swingU) : 0, follow = swinging ? Math.sin(2 * Math.PI * swingEase(swingU)) : 0;
+    const isTool = !!(shown && shown.tool);
+    const ld = game.input && game.input.lookDelta;
+    const kSway = 1 - Math.exp(-10 * dt);
+    sway.x += (clamp(ld ? -ld.x * 0.00016 : 0, -0.025, 0.025) - sway.x) * kSway;
+    sway.y += (clamp(ld ? ld.y * 0.00016 : 0, -0.02, 0.02) - sway.y) * kSway;
+    const breathe = Math.sin(clock * 1.3);
+    const sprint = m.sprint || 0, land = Math.min(1, m.landKick || 0);
+
+    rig.position.set(
+      REST[0] + Math.cos(ph) * 0.012 * amt + sway.x - s * 0.05,
+      REST[1] + Math.abs(Math.sin(ph)) * 0.014 * amt - Math.sin(dip * Math.PI) * 0.12 + breathe * 0.004 + sway.y
+        - land * 0.035 - sprint * 0.012 + s * 0.015,
+      REST[2] - s * 0.07,
+    );
+    rig.rotation.set(
+      REST_ROT[0] - s * (isTool ? 0.8 : 0.45) + breathe * 0.01 - sprint * 0.06,
+      REST_ROT[1] + s * 0.2 + follow * 0.04,
+      REST_ROT[2] + s * (isTool ? 0.32 : 0.15),
+    );
+    lightUp(dt, p);
+  }
+
+  // `debug` is for smoke scripts: the rig and the current item group, to check poses.
+  return { update, setHeld: key => setHeld(key), swing, get held() { return shownKey; }, debug: { rig, slot, get item() { return shown; } } };
+}
