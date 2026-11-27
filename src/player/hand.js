@@ -5,7 +5,10 @@
 import * as THREE from 'three';
 import { buildMitten, buildHeld } from './hand-models.js';
 
-const REST = [0.27, -0.25, -0.5];
+// The mitten sits at a fixed place on screen whatever the window's shape: ANCHOR is where its centre
+// lands in normalised screen coordinates (x right, y up), at DEPTH in front of the hand camera. It is
+// drawn at SCALE of the prototype's size so it never crowds the hotbar.
+const ANCHOR = [0.63, -0.8], DEPTH = 0.5, SCALE = 0.75;
 const REST_ROT = [-0.12, -0.42, 0.18];
 const SWING_TIME = 0.24;        // seconds; mining ticks come every 0.22 s so the swings run together
 const DIP_SPEED = 4;            // the item-change dip runs 1 -> 0 at this rate per second
@@ -19,6 +22,7 @@ const KEYS = [
   { t: 1, sun: '#a9bdf0', sunI: 0.9, hs: '#55679f', hg: '#272b42', hI: 1.05 },
 ].map(k => Object.assign(k, { sunC: new THREE.Color(k.sun), hsC: new THREE.Color(k.hs), hgC: new THREE.Color(k.hg) }));
 const LAMP = new THREE.Color('#ffc98a');
+const NIGHT = KEYS[KEYS.length - 1];
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
@@ -36,7 +40,7 @@ export function createHand(game) {
   const glow = new THREE.PointLight(0xffc46b, 0, 0.5, 2);     // a held torch or lantern lights the mitten
   const rig = new THREE.Group(), hand = new THREE.Group(), slot = new THREE.Group();
   rig.add(hand); hand.add(buildMitten()); hand.add(slot); hand.add(glow);
-  rig.position.set(...REST); rig.rotation.set(...REST_ROT);
+  rig.scale.setScalar(SCALE); rig.rotation.set(...REST_ROT);
   R.handScene.add(hemi, sun, rig);
 
   const models = new Map();
@@ -112,13 +116,16 @@ export function createHand(game) {
     } catch (err) { /* a light lane mid-rewrite must not take the hand down */ }
     const night = time && time.nightAmount ? time.nightAmount() : 0;
     const k = 1 - Math.exp(-5 * dt);
-    light += (clamp(sky > 0.02 ? here / sky : here, 0.14, 1.15) - light) * k;
+    light += (clamp(sky > 0.02 ? here / sky : here, 0.2, 1.15) - light) * k;
     warm += ((blockLight / 15) * (1 - (skyLight / 15) * (1 - night)) - warm) * k;
 
+    // The world draws darkness as indigo paper, so a dark mitten turns indigo rather than black.
+    const dark = clamp((0.6 - light) / 0.4, 0, 1) * 0.75;
+    hemi.color.lerp(NIGHT.hsC, dark); hemi.groundColor.lerp(NIGHT.hgC, dark);
     hemi.color.lerp(LAMP, clamp(warm, 0, 0.8));
     hemi.intensity = (a.hI + (b.hI - a.hI) * f) * 1.1 * light + warm * 0.9;
     sun.intensity = (a.sunI + (b.sunI - a.sunI) * f) * 0.8 * light * (skyLight / 15) ** 2;
-    glow.intensity = glowPower * 0.045 * (0.94 + 0.06 * Math.sin(clock * 7.3));
+    glow.intensity = glowPower * 0.11 * (0.94 + 0.06 * Math.sin(clock * 7.3));
 
     if (time && time.sunDirection) {
       time.sunDirection(sunDir);
@@ -151,11 +158,14 @@ export function createHand(game) {
     const breathe = Math.sin(clock * 1.3);
     const sprint = m.sprint || 0, land = Math.min(1, m.landKick || 0);
 
+    const hc = R.handCamera, halfH = DEPTH * Math.tan(((hc && hc.fov) || 70) * Math.PI / 360);
+    const aspect = clamp((hc && hc.aspect) || 1.6, 1.2, 2.4);
+    const k = SCALE;
     rig.position.set(
-      REST[0] + Math.cos(ph) * 0.012 * amt + sway.x - s * 0.05,
-      REST[1] + Math.abs(Math.sin(ph)) * 0.014 * amt - Math.sin(dip * Math.PI) * 0.12 + breathe * 0.004 + sway.y
-        - land * 0.035 - sprint * 0.012 + s * 0.015,
-      REST[2] - s * 0.07,
+      ANCHOR[0] * halfH * aspect + (Math.cos(ph) * 0.012 * amt + sway.x - s * 0.05) * k,
+      ANCHOR[1] * halfH + (Math.abs(Math.sin(ph)) * 0.014 * amt - Math.sin(dip * Math.PI) * 0.12 + breathe * 0.004 + sway.y
+        - land * 0.035 - sprint * 0.012 + s * 0.015) * k,
+      -DEPTH - s * 0.07 * k,
     );
     rig.rotation.set(
       REST_ROT[0] - s * (isTool ? 0.8 : 0.45) + breathe * 0.01 - sprint * 0.06,

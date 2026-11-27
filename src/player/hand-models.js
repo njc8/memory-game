@@ -187,7 +187,16 @@ function lantern(block) {
   return { group: g, pose: { pos: [0.004, 0.09, -0.03], rot: [0.08, 0.55, 0] }, light: { color: '#ffcf7a', at: [0, 0.045, 0], power: 1.3 } };
 }
 
+// A little sign: a plank board on a post, painted with the sign's own plank pattern.
+function sign(block) {
+  const g = new THREE.Group();
+  part(g, roundedBox(0.016, 0.085, 0.016, 0.006, 3), paint(block.accent || '#8c6a4c'), [0, 0.04, 0]);
+  part(g, roundedBox(0.115, 0.072, 0.014, 0.006, 3), faceMaterial(block, 'side', 1), [0, 0.11, 0]);
+  return { group: g, pose: { pos: [0.0, 0.06, -0.02], rot: [-0.08, 0.45, -0.06] } };
+}
+
 function blockModel(block) {
+  if (block.render === 'sign') return sign(block);
   if (block.render === 'cross') return block.key === 'tall_grass' ? tallGrass(block) : flower(block);
   if (block.render === 'torch') return torch(block);
   if (block.render === 'lantern') return lantern(block);
