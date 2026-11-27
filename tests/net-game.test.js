@@ -49,6 +49,17 @@ async function session(kind = 'relay') {
 }
 
 const front = (g, dz = -2) => { const p = g.localPlayer.body.pos; return { x: Math.floor(p.x), y: GROUND, z: Math.floor(p.z) + dz }; };
+// Walk a client's body to a point at a believable pace (the host sends back jumps no one could make).
+async function walkTo(g, to) {
+  const p = g.localPlayer.body.pos;
+  for (;;) {
+    const dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz);
+    if (d < 0.01) return;
+    const step = Math.min(d, 0.4);
+    p.x += dx / d * step; p.z += dz / d * step;
+    await sleep(50);
+  }
+}
 const sameWorld = (a, b) => a.world.data.length === b.world.data.length && a.world.data.every((v, i) => v === b.world.data[i]);
 
 test('a client gets the host\'s world: edits, light, notes, time, players', async () => {
@@ -180,8 +191,11 @@ test('PvP: a client hits the host, the host hits back, the client is shoved, fal
     await sleep(150);
     assert.equal(sam.count('player:respawned', e => e.id === 'local'), 1, 'its own wake-up, no echo from the host');
     assert.equal(sam.localPlayer.dead, false);
-    const sp = host.world.spawn;
-    await until(() => Math.hypot(host.players.get('c1').body.pos.x - sp.x, host.players.get('c1').body.pos.z - sp.z) < 0.6, 2000, 'the host sees Sam at the spawn');
+    const woke = { ...sam.localPlayer.body.pos };
+    assert.ok(Math.hypot(woke.x - host.world.spawn.x, woke.z - host.world.spawn.z) > 2, 'on Sam\'s own spot, not on top of the host');
+    await until(() => Math.hypot(host.players.get('c1').body.pos.x - woke.x, host.players.get('c1').body.pos.z - woke.z) < 0.05, 2000, 'the host agrees where Sam woke');
+    await sleep(150);
+    assert.ok(Math.hypot(sam.localPlayer.body.pos.x - woke.x, sam.localPlayer.body.pos.z - woke.z) < 0.05, 'and Sam was never moved after waking');
   } finally { await s.end(); }
 });
 
@@ -246,7 +260,9 @@ test('words on a sign travel with their author', async () => {
     assert.ok(kim.saw('note:changed', e => e.text === 'meet at the pond' && e.by === 'c1'));
     assert.ok(sam.saw('note:changed', e => e.text === 'meet at the pond' && e.by === 'local'));
 
-    kim.authority.breakBlock('local', c.x, c.y + 1, c.z);         // the sign goes, its words with it
+    await walkTo(kim, sam.localPlayer.body.pos);                           // Kim walks over to the sign
+    await until(() => Math.abs(host.players.get(kim.net.id).body.pos.z - sam.localPlayer.body.pos.z) < 0.05);
+    assert.equal(kim.authority.breakBlock('local', c.x, c.y + 1, c.z), true);   // the sign goes, its words with it
     await until(() => !host.world.notes.has(key) && !sam.world.notes.has(key) && !kim.world.notes.has(key));
   } finally { await s.end(); }
 });

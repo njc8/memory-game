@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeGame, GROUND } from './net-harness.mjs';
-import { cleanName, NAME_MAX, WAKE_PROTECTION, knockback } from '../src/core/authority.js';
+import { cleanName, NAME_MAX, WAKE_PROTECTION, WAKE_RING, knockback, wakeSpot } from '../src/core/authority.js';
 import { BLOCK } from '../src/world/blocks.js';
 
 function twoPlayers(mode = 'host') {
@@ -101,6 +101,40 @@ test('in multiplayer every break harvests and there is no needs-tool hint', () =
   assert.ok(g.saw('block:broken', e => e.harvest === true));
   assert.equal(g.saw('hint'), false);
   assert.equal(me.unlocked.has('diamond'), true);
+});
+
+test('in multiplayer each player wakes on their own spot around the spawn, the same one every time', () => {
+  const g = makeGame({ mode: 'host' });
+  const s = g.world.spawn;
+  const names = ['Ada', 'Sam', 'Kim', 'Lou', 'Mo', 'Noor'];
+  const spots = names.map(n => { const p = g.makePlayer('x' + n, n); g.players.set(p.id, p); g.authority.respawn(p.id); return { ...p.body.pos }; });
+  for (const at of spots) {
+    assert.ok(Math.abs(Math.hypot(at.x - s.x, at.z - s.z) - WAKE_RING.radius) < 1, 'on the ring');
+    assert.equal(at.y, GROUND + 1, 'standing on the ground');
+  }
+  assert.ok(new Set(spots.map(a => a.x + ',' + a.z)).size >= 4, 'spread out');
+  const sam = g.players.get('xSam');
+  sam.body.pos.x += 9;
+  g.authority.respawn('xSam');
+  assert.deepEqual({ ...sam.body.pos }, spots[1], 'the same spot again');
+  assert.deepEqual(wakeSpot(g.world, { name: 'Sam' }, true), spots[1], 'what a client computes for itself');
+
+  // A block on the spot is just ground a step up; a pillar too tall to stand on is passed over.
+  const at = spots[1], bx = Math.floor(at.x), bz = Math.floor(at.z);
+  g.world.set(bx, GROUND + 1, bz, BLOCK.stone.id);
+  assert.deepEqual(wakeSpot(g.world, { name: 'Sam' }, true), { ...at, y: GROUND + 2 });
+  for (let y = GROUND + 2; y <= GROUND + 3; y++) g.world.set(bx, y, bz, BLOCK.stone.id);
+  const moved = wakeSpot(g.world, { name: 'Sam' }, true);
+  assert.notDeepEqual([moved.x, moved.z], [at.x, at.z]);
+  assert.equal(moved.y, GROUND + 1);
+});
+
+test('in story the player wakes exactly at the spawn', () => {
+  const g = makeGame({ mode: 'story' });
+  const s = g.world.spawn, p = g.localPlayer;
+  p.body.pos.x += 5;
+  g.authority.respawn(p.id);
+  assert.deepEqual([p.body.pos.x, p.body.pos.z], [s.x, s.z]);
 });
 
 test('knockback pushes along the hit and lifts', () => {

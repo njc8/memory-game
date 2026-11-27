@@ -8,6 +8,32 @@ import { hitsWorld } from '../player/physics.js';
 
 export const NAME_MAX = 32;                 // longest name a creature can carry
 export const WAKE_PROTECTION = 3;           // seconds a player who just woke up cannot be hurt in multiplayer
+export const WAKE_RING = { radius: 3, spots: 12 };   // multiplayer: where players wake around the spawn
+
+// A small stable number for a name (FNV-1a), so the same name always picks the same wake spot.
+function nameHash(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return h >>> 0;
+}
+
+// Where a player wakes. Story: the spawn. Multiplayer: their own spot on a ring around it, chosen by name,
+// so two players never wake inside each other's view and a client's own page agrees with the host on it.
+// A spot is taken only on open ground near the spawn's height; otherwise the next one, else the spawn.
+export function wakeSpot(world, p, multiplayer) {
+  const s = world.spawn;
+  if (!multiplayer) return { x: s.x, y: s.y, z: s.z };
+  const { radius, spots } = WAKE_RING, h = nameHash(String(p.name || p.id || ''));
+  for (let k = 0; k < spots; k++) {
+    const a = (((h + k) % spots) / spots) * Math.PI * 2;
+    const x = Math.floor(s.x + Math.cos(a) * radius), z = Math.floor(s.z + Math.sin(a) * radius);
+    const top = world.topY(x, z), ground = BLOCKS[world.get(x, top, z)];
+    if (top < 0 || Math.abs(top + 1 - s.y) > 2 || !ground.solid || world.get(x, top, z) === WATER) continue;
+    if (BLOCKS[world.get(x, top + 1, z)].solid || BLOCKS[world.get(x, top + 2, z)].solid) continue;
+    return { x: x + 0.5, y: top + 1, z: z + 0.5 };
+  }
+  return { x: s.x, y: s.y, z: s.z };
+}
 
 // The shove a hit gives a player. The host applies it to its own body; a client applies it to its own body
 // when the host tells it that it was hit (its body is simulated where it is played).
@@ -124,10 +150,10 @@ export function createAuthority(game) {
     respawn(playerId) {
       const p = player(playerId);
       if (!p) return false;
-      const s = world.spawn;
-      p.body.pos.x = s.x; p.body.pos.y = s.y; p.body.pos.z = s.z;
+      const s = world.spawn, at = wakeSpot(world, p, creative());
+      p.body.pos.x = at.x; p.body.pos.y = at.y; p.body.pos.z = at.z;
       p.body.vel.x = p.body.vel.y = p.body.vel.z = 0;
-      for (let i = 0; i < 40 && hitsWorld(world, s.x, p.body.pos.y, s.z, p.body.hw, p.body.h); i++) p.body.pos.y += 1;
+      for (let i = 0; i < 40 && hitsWorld(world, at.x, p.body.pos.y, at.z, p.body.hw, p.body.h); i++) p.body.pos.y += 1;
       p.yaw = s.yaw; p.pitch = 0;
       p.health = p.maxHealth; p.dead = false; p.lastHurt = -99;
       p.protectedUntil = game.clock() + WAKE_PROTECTION;
