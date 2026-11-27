@@ -1,0 +1,223 @@
+// What the local player does to the world: the hotbar, targeting, hold-to-break, placing, attacking,
+// pick block and lantern memories. Shared state changes only through game.authority. No three.js
+// import, so node tests drive it with the real authority and world.
+//
+//   Left (hold)     break the targeted block; progress += dt / breakInfo(block, tool).time
+//   Left (click)    hit the targeted entity (or swipe at the air)
+//   Right           place the held block (repeats every 0.22 s while held); on a lantern, write a memory
+//   Shift + Right   place even on a lantern
+//   Middle          pick the targeted block into your hand, if remembered
+//   1-9, wheel, Q   choose a hotbar slot; empty the selected slot (it stays remembered)
+import { BLOCKS, breakInfo } from '../world/blocks.js';
+import { raycastVoxels } from '../world/raycast.js';
+
+const HIT_EVERY = 0.22;        // seconds between mining ticks (sound + swing)
+const PLACE_EVERY = 0.22;      // seconds between placements while right is held
+const NEXT_BLOCK_DELAY = 0.15; // pause after breaking a block before the next one starts
+const INSTANT = 0.05;          // blocks this quick (flowers, grass, torches) break on a single click
+
+const NOFX = { burst() {}, setBreaking() {}, popBlock() {}, setHighlight() {} };
+
+// Unit view direction for a camera with rotation order 'YXZ' (pitch x, yaw y; roll does not matter).
+export function viewDirection(pitch, yaw, out = { x: 0, y: 0, z: 0 }) {
+  const cp = Math.cos(pitch);
+  out.x = -Math.sin(yaw) * cp; out.y = Math.sin(pitch); out.z = -Math.cos(yaw) * cp;
+  return out;
+}
+
+// Entities come first, but never through a wall: a block that is closer wins.
+export function chooseTarget(entityHit, blockHit) {
+  if (entityHit && entityHit.entity && (!blockHit || entityHit.dist <= blockHit.dist + 1e-6)) return 'entity';
+  return blockHit ? 'block' : null;
+}
+
+// The tool tier a block needs when the held tool cannot harvest (remember) it, else 0.
+export function needsTierFor(block, tool) {
+  if (!block || !block.breakable || !(block.tier > 0)) return 0;
+  return breakInfo(block, tool).harvest ? 0 : block.tier;
+}
+
+export function createInteraction(game) {
+  const cfg = game.config;
+  const fx = () => (game.renderer && game.renderer.effects) || NOFX;
+  const audio = (name, opts) => { const a = game.audio; if (a && a.play) a.play(name, opts); };
+  const swing = () => { if (game.hand && game.hand.swing) game.hand.swing(); };
+  const heldKey = p => (p.inventory && p.inventory.slots[p.inventory.selected]) || null;
+  const toolOf = key => (key && game.items && game.items.toolOf ? game.items.toolOf(key) : null);
+  const shiftHeld = inp => !!(inp.keys.ShiftLeft || inp.keys.ShiftRight);
+
+  let dir = null;
+  let breaking = null;                                  // { x, y, z, id, progress, tick }
+  const crackFx = { x: 0, y: 0, z: 0, progress: 0 };    // reused object handed to effects.setBreaking
+  let nextBlockDelay = 0, placeTimer = 0, highlightKey = '';
+
+  const interaction = { target: null, update, get breaking() { return breaking; } };
+
+  function stopBreaking() {
+    if (!breaking) return;
+    breaking = null;
+    fx().setBreaking(null);
+  }
+
+  function setHighlight(t) {
+    const key = t && t.kind === 'block' ? t.x + ',' + t.y + ',' + t.z + ',' + t.id : '';
+    if (key === highlightKey) return;
+    highlightKey = key;
+    fx().setHighlight(key ? { x: t.x, y: t.y, z: t.z } : null);
+  }
+
+  function clear() {
+    stopBreaking();
+    interaction.target = null;
+    setHighlight(null);
+    placeTimer = 0; nextBlockDelay = 0;
+  }
+  if (game.bus) game.bus.on('mode', ({ mode }) => { if (mode !== 'play') clear(); });
+
+  // ---------------------------------------------------------------- targeting
+  function retarget(p) {
+    const cam = game.renderer && game.renderer.camera;
+    if (!cam) { interaction.target = null; return; }
+    if (!dir) dir = cam.position.clone ? cam.position.clone() : { x: 0, y: 0, z: 0 };   // a Vector3 in the browser
+    viewDirection(cam.rotation.x, cam.rotation.y, dir);
+    const origin = cam.position;
+    const ents = game.entities;
+    const eHit = ents && ents.raycast ? ents.raycast(origin, dir, cfg.combat.reach) : null;
+    const bHit = raycastVoxels(game.world, origin, dir, cfg.player.reach);
+    const kind = chooseTarget(eHit, bHit);
+    const prev = interaction.target;
+    let t = null;
+    if (kind === 'entity') {
+      t = prev && prev.kind === 'entity' && prev.entity === eHit.entity ? prev : { kind: 'entity', entity: eHit.entity };
+      t.dist = eHit.dist;
+    } else if (kind === 'block') {
+      const block = BLOCKS[bHit.id];
+      const same = prev && prev.kind === 'block' && prev.x === bHit.x && prev.y === bHit.y && prev.z === bHit.z &&
+        prev.id === bHit.id && prev.px === bHit.px && prev.py === bHit.py && prev.pz === bHit.pz;
+      t = same ? prev : {
+        kind: 'block', x: bHit.x, y: bHit.y, z: bHit.z, id: bHit.id, face: bHit.face,
+        px: bHit.px, py: bHit.py, pz: bHit.pz, needsTier: 0, tool: block.tool,
+      };
+      t.needsTier = needsTierFor(block, toolOf(heldKey(p)));
+      t.dist = bHit.dist;
+    }
+    interaction.target = t;
+    setHighlight(t);
+  }
+
+  // ---------------------------------------------------------------- hotbar
+  function hotbar(p, inp) {
+    const A = game.authority;
+    for (let i = 0; i < 9; i++) {
+      if (inp.pressed('Digit' + (i + 1)) || inp.pressed('Numpad' + (i + 1))) A.selectSlot(p.id, i);
+    }
+    if (inp.wheel) A.selectSlot(p.id, p.inventory.selected + inp.wheel);
+    if (inp.pressed('KeyQ') && heldKey(p)) A.setSlot(p.id, p.inventory.selected, null);
+  }
+
+  // ---------------------------------------------------------------- breaking
+  function mine(p, inp, dt) {
+    const held = inp.buttons.left || inp.clicked('left');
+    const t = interaction.target;
+    if (!held) { nextBlockDelay = 0; stopBreaking(); return; }
+    if (!t || t.kind !== 'block') { stopBreaking(); return; }
+    if (breaking && (breaking.x !== t.x || breaking.y !== t.y || breaking.z !== t.z || breaking.id !== t.id)) stopBreaking();
+    if (nextBlockDelay > 0) { nextBlockDelay -= dt; return; }
+
+    const info = breakInfo(BLOCKS[t.id], toolOf(heldKey(p)));
+    if (!breaking) breaking = { x: t.x, y: t.y, z: t.z, id: t.id, progress: 0, tick: 0 };
+    breaking.tick -= dt;
+    if (breaking.tick <= 0) {
+      breaking.tick += HIT_EVERY;
+      if (breaking.tick <= 0) breaking.tick = HIT_EVERY;
+      audio('hit', { block: t.id });
+      swing();
+    }
+    if (!Number.isFinite(info.time)) return;            // unbreakable: the mitten still taps at it
+    breaking.progress += info.time <= INSTANT ? 1 : dt / info.time;
+    if (breaking.progress < 1) {
+      crackFx.x = t.x; crackFx.y = t.y; crackFx.z = t.z; crackFx.progress = breaking.progress;
+      fx().setBreaking(crackFx);
+      return;
+    }
+    const { x, y, z, id } = breaking;
+    stopBreaking();
+    nextBlockDelay = NEXT_BLOCK_DELAY;
+    if (game.authority.breakBlock(p.id, x, y, z)) {
+      const e = fx();
+      e.popBlock(x, y, z, id, false);
+      e.burst(x, y, z, id, 14);
+      audio('break', { block: id });
+    }
+    retarget(p);
+  }
+
+  // ---------------------------------------------------------------- attacking
+  function attack(p, inp) {
+    if (!inp.clicked('left')) return;
+    const t = interaction.target;
+    if (t && t.kind === 'entity') {
+      game.authority.attackEntity(p.id, t.entity.id);
+      swing(); audio('swing');
+    } else if (!t) {
+      swing(); audio('swing');                          // a swipe at the air
+    }
+  }
+
+  // ---------------------------------------------------------------- placing and lantern memories
+  function use(p, inp, dt) {
+    const click = inp.clicked('right');
+    if (!inp.buttons.right && !click) { placeTimer = 0; return; }
+    if (click) placeTimer = 0;
+    placeTimer -= dt;
+    if (placeTimer > 0) return;
+    placeTimer = PLACE_EVERY;
+
+    const t = interaction.target;
+    if (!t || t.kind !== 'block') return;
+    const hit = BLOCKS[t.id];
+    if (hit.key === 'lantern' && !shiftHeld(inp)) {
+      if (click && game.openOverlay && game.openOverlay('note') && game.notes && game.notes.openEditor) game.notes.openEditor(t.x, t.y, t.z);
+      return;
+    }
+    const key = heldKey(p);
+    const blockId = key && game.items ? game.items.blockOf(key) : null;
+    if (blockId == null) return;
+    // Tall grass gives way to the new block instead of the block landing in front of it.
+    const [x, y, z] = hit.replaceable ? [t.x, t.y, t.z] : [t.px, t.py, t.pz];
+    if (!game.authority.placeBlock(p.id, x, y, z, key)) return;
+    const e = fx();
+    e.popBlock(x, y, z, blockId, true);
+    e.burst(x, y, z, blockId, 6);
+    audio('place', { block: blockId, y });
+    swing();
+    retarget(p);
+  }
+
+  // ---------------------------------------------------------------- pick block
+  function pick(p, inp) {
+    const t = interaction.target;
+    if (!inp.clicked('middle') || !t || t.kind !== 'block' || !game.items) return;
+    const key = game.items.itemOfBlock(t.id);
+    if (!key || !p.unlocked.has(key)) return;
+    const A = game.authority, slots = p.inventory.slots, sel = p.inventory.selected;
+    const at = slots.indexOf(key);
+    if (at >= 0 && at < 9) { A.selectSlot(p.id, at); return; }
+    // Out of the satchel: swap with what is in the hand so nothing is ever duplicated.
+    if (at >= 9) A.setSlot(p.id, at, slots[sel] || null);
+    A.setSlot(p.id, sel, key);
+  }
+
+  function update(dt) {
+    const p = game.localPlayer, inp = game.input;
+    if (!p || !inp || p.dead) { clear(); return; }
+    hotbar(p, inp);
+    retarget(p);
+    mine(p, inp, dt);
+    attack(p, inp);
+    use(p, inp, dt);
+    pick(p, inp);
+  }
+
+  return interaction;
+}
