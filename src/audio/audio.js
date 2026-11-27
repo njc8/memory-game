@@ -12,6 +12,7 @@
 // also calls play('unlock') directly never doubles them.
 import { createEngine, clamp } from './engine.js';
 import { SOUNDS } from './sfx.js';
+import { createAmbience } from './ambience.js';
 
 // Minimum seconds between two plays of the same name (bursts of events merge into one sound).
 const DEDUPE = { unlock: 0.45, group: 0.8, hurt: 0.2, death: 3, wake: 3 };
@@ -20,14 +21,14 @@ export function createAudio(game) {
   const settings = game.settings || {};
   let enabled = settings.sound !== false;
   let volume = clamp(Number(settings.volume != null ? settings.volume : 0.8) || 0, 0, 1);
-  let E = null, unlocked = false, hidden = typeof document !== 'undefined' && document.hidden, suspendTimer = 0, warned = 0;
+  let E = null, amb = null, ambLevel = 1, unlocked = false, hidden = typeof document !== 'undefined' && document.hidden, suspendTimer = 0, warned = 0;
   const lastPlayed = new Map();
 
   // Shared state the sounds read (night softens the build notes, dim follows death and water).
   const S = {
     night: 0, sea: game.world ? game.world.sea : 26, dimmed: false, underwater: false, cutoff: 20000,
     sneak: false, sprint: false, stepSide: 1,
-    dimWorld(on) { S.dimmed = on; applyDim(); },
+    dimWorld(on) { S.dimmed = on; applyDim(); setLevels(); },
     duck(seconds) { if (E) E.duck(seconds); },
   };
 
@@ -40,6 +41,7 @@ export function createAudio(game) {
     if (!AC) return false;
     try { E = createEngine(new AC({ latencyHint: 'interactive' })); }
     catch (e) { warn('could not start the audio engine', e); E = null; return false; }
+    try { amb = createAmbience(E, game, S); } catch (e) { warn('ambience failed to start', e); amb = null; }
     return true;
   }
 
@@ -73,6 +75,14 @@ export function createAudio(game) {
     E.dim.frequency.setTargetAtTime(cut, E.ctx.currentTime, S.dimmed ? 0.9 : S.underwater ? 0.06 : 0.35);
   }
 
+  // The world's ambience steps back while paused or dimmed (death).
+  function setLevels() {
+    if (!E) return;
+    const live = game.mode === 'play' || game.mode === 'inventory' || game.mode === 'note' || game.mode === 'resuming';
+    const a = (S.dimmed ? 0.35 : 1) * (live || game.mode === 'dead' ? 1 : 0.6);
+    if (a !== ambLevel) { ambLevel = a; E.setBus('amb', a, 0.8); }
+  }
+
   const api = {
     unlock() {
       unlocked = true;
@@ -103,6 +113,8 @@ export function createAudio(game) {
         const me = game.localPlayer, under = !!(me && me.body && me.body.headInWater);
         if (me) { S.sneak = !!(me.sneaking || (me.body && me.body.sneak)); S.sprint = !!me.sprinting; }
         if (under !== S.underwater) { S.underwater = under; applyDim(); }
+        setLevels();
+        if (amb && E.ready()) amb.update(dt);
       } catch (e) { warn('update failed', e); }
     },
 
@@ -124,6 +136,7 @@ export function createAudio(game) {
       return { started: true, state: E.ctx.state, ...E.stats, voices: E.voices() };
     },
     get engine() { return E; },
+    get ambience() { return amb; },
     get state() { return S; },
   };
 

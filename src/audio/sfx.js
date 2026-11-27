@@ -374,8 +374,8 @@ export const SOUNDS = {
     const v = begin(E, o, { peak: 0.3, dur: 0.9, wet: 0.25 });
     if (!v) return;
     const t = v.t;
-    rustle(v, t, 8 + ((Math.random() * 5) | 0), 0.8, 0.45);
-    burst(v, v.out, { t, type: 'lowpass', f: 1800, f2: 200, q: 0.8, peak: 0.45, a: 0.02, d: 0.35 });
+    rustle(v, t, 8 + ((Math.random() * 5) | 0), 0.6, 0.45);
+    burst(v, v.out, { t, type: 'lowpass', f: 1800, f2: 200, q: 0.8, peak: 0.3, a: 0.02, d: 0.35 });
   },
 
   // ---- bows
@@ -415,7 +415,7 @@ export const SOUNDS = {
     const r = vary(0.08), v = begin(E, o, { bus: 'ui', peak: 0.14, dur: 0.4, wet: 0.08, jitter: 0.002 });
     if (!v) return;
     burst(v, v.out, { t: v.t, f: 3800 * r, f2: 1300 * r, q: 0.9, peak: 0.45, a: 0.03, d: 0.16 });
-    burst(v, v.out, { t: v.t + 0.15, type: 'lowpass', f: 350, q: 0.7, peak: 0.4, a: 0.002, d: 0.04 });
+    burst(v, v.out, { t: v.t + 0.15, type: 'lowpass', f: 420, q: 0.7, peak: 0.12, a: 0.002, d: 0.035 });
   },
   'note:write'(E, o) {
     const v = begin(E, o, { bus: 'ui', peak: 0.12, dur: 1.3, wet: 0.08 });

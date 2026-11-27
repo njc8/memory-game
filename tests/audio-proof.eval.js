@@ -72,4 +72,13 @@ for (const [fam, id] of Object.entries({ soft: 1, sand: 5, wood: 9, stone: 3, cl
   out.materials[fam] = { break: [b.peak, b.rms], place: [p.peak, p.rms], step: [s.peak, s.rms] };
 }
 out.allSoundsOk = Object.values(out.sounds).every(s => s.ok);
+
+// ---- offline renders: ambience beds in stand-in worlds (20 s each, the real update loop every 0.25 s)
+out.ambience = {};
+const scenes = { day: {}, night: { night: 1 }, cave: { cave: true }, shore: { water: true }, heights: { height: 30 }, dawnChorus: { chorus: true } };
+for (const [name, scene] of Object.entries(scenes)) {
+  const r = await offline.renderAmbience(scene, 20);
+  out.ambience[name] = { peak: r.peak, rms: r.rms, calls: r.stats.plays, liveNodesOverBaseline: r.stats.live - r.stats.baseline, ok: r.nonSilent && r.unclipped && !r.nan };
+}
+out.allAmbienceOk = Object.values(out.ambience).every(s => s.ok);
 return out;

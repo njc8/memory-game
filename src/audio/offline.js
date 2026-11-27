@@ -5,8 +5,11 @@
 //   renderScene(seconds, setup, {sampleRate, volume, step})           anything: setup(E, S, ctx) may return
 //                                                                    tick(now) which runs every `step` s
 //                                                                    while rendering (music, ambience, floods)
+//   renderAmbience(scene, seconds)    the ambience in a stand-in world: scene {night, cave, water, height, chorus}
 import { createEngine } from './engine.js';
 import { SOUNDS } from './sfx.js';
+import { createAmbience } from './ambience.js';
+import { WATER } from '../world/blocks.js';
 
 export function makeState(E, extra = {}) {
   return {
@@ -60,4 +63,25 @@ export function renderSound(name, opts = {}, { seconds = 3, sampleRate = 44100, 
     if (!SOUNDS[name]) throw new Error('no sound ' + name);
     SOUNDS[name](E, { ...opts, at: 0.05 }, S);
   }, { sampleRate, volume });
+}
+
+// A stand-in game for ambience renders: open ground, a cave (stone all round, no sky light), or a shore.
+export function fakeGame({ cave = false, water = false, height = 0 } = {}) {
+  const feet = 27 + height;
+  return {
+    mode: 'play',
+    world: { sea: 26, get: (x, y, z) => (cave ? 3 : water ? (y <= 25 ? WATER : 0) : y <= 26 ? 1 : 0) },
+    light: { getSky: () => (cave ? 0 : 15) },
+    localPlayer: { body: { pos: { x: 100.5, y: feet, z: 100.5 } } },
+  };
+}
+
+export function renderAmbience(scene = {}, seconds = 20, opts = {}) {
+  return renderScene(seconds, (E, S) => {
+    S.night = scene.night || 0;
+    const amb = createAmbience(E, fakeGame(scene), S);
+    if (scene.chorus) amb.dawnChorus(seconds);
+    let last = 0;
+    return now => { amb.update(now - last); last = now; };
+  }, { sampleRate: 22050, ...opts });
 }
