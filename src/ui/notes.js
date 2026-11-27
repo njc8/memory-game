@@ -1,4 +1,6 @@
 // Words on signs: the handwriting that floats just above a sign, and the card for writing it. Lane U.
+// Names (lane J, phase 2): the card for naming a creature (openNameEditor, saved through
+// game.authority.nameEntity) and every named creature's name floating above it, like words on a sign.
 //
 // Floating notes: every world.notes entry that sits on a sign within RANGE blocks of the camera, in view
 // and not hidden behind an opaque block, shows just above its sign. At most MAX_NODES DOM nodes exist; each keeps its note while it
@@ -9,11 +11,16 @@ import { BLOCKS } from '../world/blocks.js';
 import { raycastVoxels } from '../world/raycast.js';
 import { h, uiRoot, play, clamp, smooth } from './hud-dom.js';
 import { noteLabel } from './hud-words.js';
+import { cleanEntityName, nameHeading, ENTITY_NAME_MAX } from './story-words.js';
+import { paintDoodle, grain } from './story-crayon.js';
 
 // Floating notes rest while the satchel or the editor is open, so the card is the only writing on screen.
 const SHOW = new Set(['play', 'resuming']);
 // LIFT: the text's bottom edge sits this far above the sign block's base, just clear of the board.
 const MAX_NODES = 12, RANGE = 10, FADE_FROM = 5, LIFT = 1.15, MAX_LEN = 140, FADE_RATE = 5;
+// Floating names: fewer nodes, seen from farther (a named sheep is someone you look for).
+const NAME_NODES = 8, NAME_RANGE = 22, NAME_FADE_FROM = 12, NAME_LIFT = 0.35;
+const HEART_SVG = '<svg viewBox="0 0 12 11" aria-hidden="true"><path d="M6 10.2 C4.6 9.1 1.2 6.8 1.1 4.1 C1 2.3 2.3 1.2 3.7 1.3 C4.8 1.4 5.6 2.1 6 3.1 C6.5 2.1 7.4 1.2 8.5 1.3 C9.9 1.4 11 2.5 10.8 4.2 C10.6 6.8 7.3 9.1 6 10.2 Z"/></svg>';
 const opaque = id => { const b = BLOCKS[id]; return !!(b && b.opaque); };
 const SIGN = BLOCKS.findIndex(b => b && b.key === 'sign');
 
@@ -104,6 +111,75 @@ export function createNotes(game) {
     }
   }
 
+  // ---------------------------------------------------------------- floating names
+  // Every entity with a name (players carry their own name tag in 3D, so they are left out).
+  const tags = [];
+  for (let i = 0; i < NAME_NODES; i++) {
+    const text = h('span.lh-name-text');
+    const el = h('div.lh-name', null, h('span.lh-name-heart', { html: HEART_SVG }), text);
+    el.style.opacity = '0';
+    layer.append(el);
+    tags.push({ el, text, id: null, name: null, op: 0, shownOp: -1, tx: '', want: 0, alive: false });
+  }
+  const named = [];
+  let tagsHidden = true;
+  const posOf = e => (e.body && e.body.pos) || e;
+  const heightOf = e => (e.body && e.body.h) || e.h || 1;
+
+  function hideTags() {
+    if (tagsHidden) return;
+    for (const t of tags) { t.op = 0; t.shownOp = 0; t.id = null; t.alive = false; t.el.style.opacity = '0'; }
+    tagsHidden = true;
+  }
+
+  function updateNames(dt) {
+    const r = game.renderer, cam = r && r.camera, ents = game.entities && game.entities.list;
+    if (!cam || !r.project || !ents || !SHOW.has(game.mode)) { hideTags(); return; }
+    tagsHidden = false;
+    const cp = cam.position;
+    named.length = 0;
+    for (const e of ents) {
+      if (!e || !e.name || e.type === 'player' || e.playerId || e.dying || e.gone) continue;
+      const p = posOf(e);
+      const dx = p.x - cp.x, dy = p.y + heightOf(e) + NAME_LIFT - cp.y, dz = p.z - cp.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < NAME_RANGE) named.push({ e, d });
+    }
+    if (named.length > NAME_NODES) { named.sort((a, b) => a.d - b.d); named.length = NAME_NODES; }
+
+    for (const t of tags) t.alive = false;
+    for (const { e, d } of named) {
+      let t = tags.find(x => x.id === e.id);
+      if (!t) t = tags.find(x => !x.alive && x.op <= 0.01) || tags.find(x => !x.alive);
+      if (!t) continue;
+      t.alive = true;
+      if (t.id !== e.id) { t.id = e.id; t.op = 0; t.name = null; }
+      if (t.name !== e.name) { t.name = e.name; t.text.textContent = e.name; }
+      const p = posOf(e);
+      v.set(p.x, p.y + heightOf(e) + NAME_LIFT, p.z);
+      const pr = r.project(v);
+      let want = pr && pr.visible ? 1 - smooth(NAME_FADE_FROM, NAME_RANGE, d) : 0;
+      if (want > 0.01) {
+        dir.x = v.x - cp.x; dir.y = v.y - cp.y; dir.z = v.z - cp.z;
+        if (raycastVoxels(game.world, cp, dir, Math.max(0, d - 0.9), opaque)) want = 0;
+      }
+      t.want = want;
+      if (pr && pr.visible) {
+        const sc = clamp(30 - d * 0.7, 17, 30) / 30;
+        t.tx = 'translate3d(' + pr.x.toFixed(1) + 'px,' + pr.y.toFixed(1) + 'px,0) translate(-50%,-100%) scale(' + sc.toFixed(3) + ')';
+      }
+    }
+    const k = Math.min(1, dt * FADE_RATE);
+    for (const t of tags) {
+      if (!t.alive) t.want = 0;
+      t.op += (t.want - t.op) * k;
+      if (t.op < 0.005) t.op = 0;
+      if (t.op > 0 && t.tx) t.el.style.transform = t.tx;
+      if (Math.abs(t.op - t.shownOp) > 0.004) { t.shownOp = t.op; t.el.style.opacity = t.op.toFixed(3); }
+      if (!t.alive && t.op === 0) t.id = null;
+    }
+  }
+
   // ---------------------------------------------------------------- the editor card
   const area = h('textarea.lh-text', { maxlength: String(MAX_LEN), rows: '3', spellcheck: 'true', placeholder: 'Something you want to remember here', 'aria-label': 'Words on the sign' });
   const count = h('span.lh-count', { 'aria-live': 'polite' }, '0 / ' + MAX_LEN);
@@ -141,11 +217,12 @@ export function createNotes(game) {
     leave();
   }
   function leave() {
-    if (game.mode === 'note' && game.closeOverlay) game.closeOverlay();
-    else close();
+    if ((game.mode === 'note' || game.mode === 'name') && game.closeOverlay) game.closeOverlay();
+    else { close(); closeNamer(); }
   }
 
   function openEditor(x, y, z) {
+    closeNamer();
     at = { x, y, z };
     const existing = game.world.notes.get(x + ',' + y + ',' + z);
     area.value = existing && existing.text ? existing.text : '';
@@ -164,12 +241,95 @@ export function createNotes(game) {
     if (document.activeElement === area) area.blur();
   }
 
-  uiRoot().append(layer, editor);
+  // ---------------------------------------------------------------- the name card
+  const nameInput = h('input.lh-text.lh-name-input', {
+    type: 'text', maxlength: String(ENTITY_NAME_MAX), spellcheck: 'false', autocomplete: 'off',
+    placeholder: 'A name', 'aria-labelledby': 'lh-name-heading',
+  });
+  const nameBtn = h('button.lh-go', { type: 'button' }, 'Name it');
+  const nameLeave = h('button.lh-ghost', { type: 'button' }, 'Leave it');
+  const nameHead = h('h2.lh-heading.lh-note-heading', { id: 'lh-name-heading' }, 'Name this sheep');
+  const doodle = sheepDoodle();
+  const nameCard = h('div.lh-card.lh-card--note.lh-card--name', null,
+    h('div.lh-name-top', null, nameHead, doodle),
+    nameInput,
+    h('div.lh-note-meta', null, h('span.lh-keys-hint', null, 'Enter names it. It floats above them from now on.')),
+    h('div.lh-btns', null, nameBtn, nameLeave));
+  const namer = h('section.lh-editor.lh-namer', { hidden: true, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'lh-name-heading' }, nameCard);
+  namer.addEventListener('mousedown', e => e.stopPropagation());
+  namer.addEventListener('contextmenu', e => e.preventDefault());
+  nameInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveName(); }
+  });
+  nameBtn.addEventListener('click', e => { e.stopPropagation(); saveName(); });
+  nameLeave.addEventListener('click', e => { e.stopPropagation(); play(game, 'ui:click'); leave(); });
+
+  let naming = null;
+  const entityById = id => {
+    const ents = game.entities;
+    if (!ents) return null;
+    if (typeof ents.get === 'function') { const e = ents.get(id); if (e) return e; }
+    return (ents.list || []).find(e => e && e.id === id) || null;
+  };
+
+  function saveName() {
+    if (!naming) return;
+    const p = game.localPlayer, name = cleanEntityName(nameInput.value);
+    if (name && name !== naming.was && p && game.authority && typeof game.authority.nameEntity === 'function') {
+      if (game.authority.nameEntity(p.id, naming.id, name) !== false) play(game, 'note:write');
+    }
+    leave();
+  }
+
+  // Called by entities.interact (lane V2) right after game.openOverlay('name'). If the overlay is not open
+  // yet (a direct call during play), it opens it here, so the card never shows over a live game.
+  function openNameEditor(entityId) {
+    const e = entityById(entityId);
+    if (!e) return false;
+    if (game.mode === 'play' && game.openOverlay) game.openOverlay('name');
+    if (!editor.hidden) close();
+    naming = { id: entityId, was: e.name || '' };
+    nameHead.textContent = nameHeading(e.type);
+    doodle.hidden = e.type !== 'sheep';
+    nameInput.value = e.name || '';
+    namer.hidden = false;
+    requestAnimationFrame(() => {
+      if (namer.hidden) return;
+      nameInput.focus({ preventScroll: true });
+      nameInput.select();
+    });
+    return true;
+  }
+  function closeNamer() {
+    if (namer.hidden) return;
+    namer.hidden = true;
+    naming = null;
+    if (document.activeElement === nameInput) nameInput.blur();
+  }
+
+  uiRoot().append(layer, editor, namer);
 
   return {
-    update: updateFloating,
+    update(dt) { updateFloating(dt); updateNames(dt); },
     openEditor,
-    close,
-    get isOpen() { return !editor.hidden; },
+    openNameEditor,
+    close() { close(); closeNamer(); },
+    get isOpen() { return !editor.hidden || !namer.hidden; },
   };
+}
+
+// The notebook's sheep-with-a-heart, drawn small on the name card: naming one is what the doodle asks.
+function sheepDoodle() {
+  const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1)), w = 84, hgt = 59;
+  const mk = () => { const c = h('canvas', { width: Math.round(w * dpr), height: Math.round(hgt * dpr) }); c.style.width = w + 'px'; c.style.height = hgt + 'px'; return c; };
+  const colour = mk(), ink = mk();
+  try {
+    paintDoodle('name_sheep', colour.getContext('2d'), ink.getContext('2d'), dpr, { x: 0, y: 0, scale: w / 100 });
+    grain(colour.getContext('2d'), dpr, 0.5);
+    grain(ink.getContext('2d'), dpr, 0.3);
+  } catch (e) { /* a missing doodle leaves the card plain */ }
+  const mask = h('i.lh-name-ink', { 'aria-hidden': 'true' });
+  const url = 'url(' + ink.toDataURL() + ')';
+  mask.style.webkitMaskImage = url; mask.style.maskImage = url;
+  return h('div.lh-name-doodle', { 'aria-hidden': 'true' }, colour, mask);
 }
