@@ -34,7 +34,7 @@ export function createGlow(scene, chunks, light) {
     const near = [[], []];
     chunks.forEachLight((x, y, z, type) => {
       const d = (x - cam.x) ** 2 + (y - cam.y) ** 2 + (z - cam.z) ** 2;
-      if (d < RANGE * RANGE) near[type === 1 ? 0 : 1].push({ x, y, z, d, dark: light.darkAt(x, y + 0.5, z), seed: (x * 12.9898 + z * 78.233) % 6.28 });
+      if (d < RANGE * RANGE) near[type === 1 ? 0 : 1].push({ x, y, z, d, dark: light.skyDarkAt(x, y + 0.5, z), seed: (x * 12.9898 + z * 78.233) % 6.28 });
     });
     [lanterns, torches].forEach((L, k) => {
       L.list = near[k].sort((a, b) => a.d - b.d).slice(0, CAP);

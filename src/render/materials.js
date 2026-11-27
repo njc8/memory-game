@@ -19,6 +19,7 @@ export function createMemoryUniforms(config) {
     uPaint: { value: new THREE.Vector2(r.paint[0], r.paint[1]) }, uSketch: { value: new THREE.Vector2(r.sketch[0], r.sketch[1]) },
     uExposure: palette.exposure, uTime: { value: 0 }, uNight: { value: 0 }, uShadowTint: { value: new THREE.Vector3(0.8, 0.82, 0.95) },
     uBlockLight: { value: new THREE.Color(1, 0.6, 0.25) }, uEmitI: { value: 1 }, uShadowK: { value: 1 },
+    uLamp: { value: 0 }, uCamDark: { value: 0 },
   };
 }
 
@@ -41,14 +42,14 @@ const FRAG_PARS = /* glsl */`
 uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uDarkPaper; uniform vec3 uChalk;
 uniform sampler2D uMem; uniform vec2 uWorld; uniform vec2 uPaint; uniform vec2 uSketch;
 uniform float uExposure; uniform float uTime; uniform float uNight; uniform vec3 uShadowTint;
-uniform vec3 uBlockLight; uniform float uEmitI; uniform float uShadowK;
+uniform vec3 uBlockLight; uniform float uEmitI; uniform float uShadowK; uniform float uLamp; uniform float uCamDark;
 varying vec3 vCol; varying vec3 vAcc; varying float vAo; varying vec2 vUvf; varying vec4 vEdges; varying float vKind;
 varying vec3 vWorld; varying vec3 vWN; varying vec3 vLit;
 ${GLSL_TONE}
 ${GLSL_NOISE}
 float memLum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 ${GLSL_PATTERNS}
-float gDist; vec3 gPat; float gDark;
+float gDist; vec3 gPat; float gDark; float gBlk;
 `;
 
 // After the shadow helpers: let uShadowK fade every directional shadow toward none.
@@ -78,17 +79,23 @@ vec3 albedo = vCol;
 albedo = mix(albedo, accCol, gPat.y);
 #endif
 diffuseColor.rgb = albedo * vAo;
-totalEmissiveRadiance += albedo * vLit.z * uEmitI;
+// flames and lantern bodies glow at full strength wherever the sky does not reach them
+totalEmissiveRadiance += albedo * vLit.z * mix(uEmitI, 2.4, 1.0 - pow(vLit.x, 1.6));
 `;
 
-// Light from the grid: sun and sky scaled by a curve of the sky light that reaches this spot, warm block light added.
+// Light from the grid: sun and sky scaled by a curve of the sky light that reaches this spot, warm block light
+// added. Block light falls off like the prototype's lantern point lights (about 1 / distance squared, the
+// distance read back from the light level) and counts in full wherever the sky does not reach (a torch in a
+// cave at noon is as bright as at night); under open daylight it is only a warm tint.
 const LIGHT_STAGE = /* glsl */`
 float skyK = pow(vLit.x, 1.6);
 reflectedLight.directDiffuse *= skyK; reflectedLight.indirectDiffuse *= skyK;
 reflectedLight.directSpecular *= skyK; reflectedLight.indirectSpecular *= skyK;
-float blkK = pow(vLit.y, 1.5);
-reflectedLight.indirectDiffuse += diffuseColor.rgb * uBlockLight * blkK;
-gDark = (1.0 - smoothstep(0.03, 0.5, max(pow(vLit.x, 1.4), blkK * 1.15))) * (1.0 - vLit.z);
+float dB = 15.0 * (1.0 - vLit.y);
+gBlk = vLit.y > 0.004 ? min(1.6, 6.0 / ((dB + 1.0) * (dB + 1.0))) * (1.0 - smoothstep(10.0, 14.5, dB)) : 0.0;
+gBlk *= mix(0.25, 1.0, max(uLamp, 1.0 - skyK));
+reflectedLight.indirectDiffuse += diffuseColor.rgb * uBlockLight * gBlk;
+gDark = (1.0 - smoothstep(0.03, 0.5, max(pow(vLit.x, 1.4), pow(vLit.y, 1.6)))) * (1.0 - vLit.z);
 `;
 
 // Paint where you are and where you have been; pencil sketch farther out; blank paper beyond.
@@ -103,7 +110,7 @@ const MEM_MAIN = /* glsl */`
   float paint = clamp(max(max(paintNear, mem), glow), 0.0, 1.0);
   float sketch = 1.0 - smoothstep(uSketch.x, uSketch.y, d + (n - 0.5) * 20.0);
   sketch = max(max(sketch, smoothstep(0.02, 0.2, mem)), glow);
-  float lightF = memLum(totalDiffuse) / max(memLum(diffuseColor.rgb), 0.02);
+  float lightF = max(memLum(totalDiffuse) / max(memLum(diffuseColor.rgb), 0.02), gBlk * 1.5);
   float shade = clamp(1.0 - smoothstep(0.25, 0.9, lightF), 0.0, 1.0) * (1.0 - glow);
   float shadeAo = clamp(max(shade, (1.0 - vAo) * 1.2), 0.0, 1.0);
   vec3 pig = memSRGB(clamp(diffuseColor.rgb, 0.0, 1.0));
@@ -111,12 +118,16 @@ const MEM_MAIN = /* glsl */`
   col = mix(col, pig * uShadowTint, shadeAo * 0.6);
   col *= 0.87 + 0.26 * mFbm(vWorld * 0.32 + 5.0);
   col *= 0.94 + 0.12 * mNoise(vWorld * 5.3);
-  // darkness: away from sky and lamps the paper turns to deep indigo and the ink to chalk
+  // darkness: away from sky and lamps the paint turns to a deep indigo wash drawn in chalk. The paper itself
+  // turns indigo only while you stand in the dark too; seen from the daylight, a far cave stays a pencil
+  // sketch on paper (hatched), never a dark fill.
   float dark = gDark;
-  vec3 paperL = mix(uPaper, uDarkPaper, dark);
-  vec3 inkL = mix(uInk, uChalk, dark);
+  float darkP = dark * uCamDark;
+  vec3 paperL = mix(uPaper, uDarkPaper, darkP);
+  vec3 inkL = mix(uInk, uChalk, darkP);
+  vec3 inkP = mix(uInk, uChalk, dark);
   col = mix(col, mix(uDarkPaper, pig, 0.2) * (0.9 + 0.2 * n), dark);
-  col = mix(col, paperL, 0.1);
+  col = mix(col, mix(uPaper, uDarkPaper, dark), 0.1);
   float rim = smoothstep(0.1, 0.4, paint) * (1.0 - smoothstep(0.4, 0.8, paint));
   col *= 1.0 - 0.17 * rim;
   float L = 0.0; float hatch = 0.0;
@@ -142,10 +153,11 @@ const MEM_MAIN = /* glsl */`
 #endif
   L *= 1.0 - smoothstep(55.0, 88.0, d);
   float soft = 1.0 - 0.45 * max(uNight, dark);
-  vec3 painted = mix(col, inkL, max(L * 0.55, gPat.x * 0.38) * soft);
+  float patP = gPat.x * (1.0 - 0.65 * dark);
+  vec3 painted = mix(col, inkP, max(L * 0.55, patP * 0.38) * soft);
   vec3 sketchC = mix(paperL, inkL, 0.025 + max(shade, dark * 0.6) * 0.045);
   sketchC = mix(sketchC, inkL, hatch * 0.22);
-  sketchC = mix(sketchC, inkL, max(L * 0.75, max(gPat.x, gPat.z) * 0.42));
+  sketchC = mix(sketchC, inkL, max(L * 0.75, max(patP, gPat.z) * 0.42));
   vec3 memC = mix(sketchC, painted, pow(paint, 0.8));
   gl_FragColor.rgb = mix(paperL, memC, sketch);
 #ifdef IS_WATER

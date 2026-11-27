@@ -62,17 +62,19 @@ export function createRenderer(game, canvas) {
   const post = createPost(rt.texture, memU.uTime, reduceMotion);
 
   // ---------------------------------------------------------------- light at a point
-  let cs = 0, cb = 0;
+  let cs = 0, cb = 0, cb16 = 0;
   function sample(x, y, z) {
     const L = game.light, ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
     let s = L.getSky(ix, iy, iz), b = L.getBlock(ix, iy, iz);
     const blk = BLOCKS[world.get(ix, iy, iz)];
     if (blk && blk.lightBlock) { s = Math.max(s, L.getSky(ix, iy + 1, iz)); b = Math.max(b, L.getBlock(ix, iy + 1, iz)); }
-    cs = Math.pow(s / 15, 1.4); cb = Math.pow(b / 15, 1.5);
+    cs = Math.pow(s / 15, 1.4); cb = Math.pow(b / 15, 1.5); cb16 = Math.pow(b / 15, 1.6);
   }
   const light = {
     // how dark a spot is regardless of the hour: 1 = beyond the reach of sky and lamps (the shader's rule)
-    darkAt(x, y, z) { sample(x, y, z); return 1 - smooth(0.03, 0.5, Math.max(cs, cb * 1.15)); },
+    darkAt(x, y, z) { sample(x, y, z); return 1 - smooth(0.03, 0.5, Math.max(cs, cb16)); },
+    // how far the sky is from a spot: 1 = no sky light at all (lamps there glow as at night)
+    skyDarkAt(x, y, z) { sample(x, y, z); return 1 - smooth(0.03, 0.5, cs); },
     // how lit a spot is regardless of the hour, never below a dim floor
     caveAt(x, y, z) { sample(x, y, z); return Math.max(0.15, Math.max(cs, cb)); },
   };
@@ -116,7 +118,8 @@ export function createRenderer(game, canvas) {
     shadowK = smooth(0.1, 0.22, sunDir.y);
     memU.uShadowK.value = shadowK;
     hemi.color.copy(P.hs); hemi.groundColor.copy(P.hg); hemi.intensity = P.hI;
-    memU.uBlockLight.value.copy(WARM).multiplyScalar(0.6 + 0.7 * P.lamp);
+    memU.uBlockLight.value.copy(WARM);
+    memU.uLamp.value = P.lamp;
     memU.uEmitI.value = 0.6 + 2.6 * P.lamp;
     if (rootStyle) {
       const pr = [P.paper.x, P.paper.y, P.paper.z].map(v => Math.round(v * 255)), kr = [P.ink.x, P.ink.y, P.ink.z].map(v => Math.round(v * 255));
@@ -202,10 +205,12 @@ export function createRenderer(game, canvas) {
     placeShadow(me ? tmpP.set(me.body.pos.x, me.body.pos.y, me.body.pos.z) : camera.position);
     gl.shadowMap.autoUpdate = shadowK > 0.001;
     glow.update(dt, camera.position, P.lamp);
-    // the edges of vision fade to the paper you are standing in: indigo deep in a cave
-    const dk = light.darkAt(camera.position.x, camera.position.y, camera.position.z);
+    // underground (out of the sky's reach, torch or not) the paper itself is indigo: the edges of vision
+    // and the far, unlit parts of the cave fade to it instead of to daylight paper
+    const dk = light.skyDarkAt(camera.position.x, camera.position.y, camera.position.z);
     camDark += (dk - camDark) * Math.min(1, dt * 3);
     post.uniforms.uPaper.value.copy(palette.paper).lerp(DARK_PAPER, camDark);
+    memU.uCamDark.value = camDark;
     stats.updateMs = performance.now() - t0;
   }
 
