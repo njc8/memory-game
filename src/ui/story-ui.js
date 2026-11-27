@@ -229,7 +229,7 @@ export function createStoryUi(game) {
       cell.p = 0; cell.animating = true;
       void cell.li.offsetWidth;
       cell.li.classList.add('is-ticked');
-      play(game, 'unlock');
+      play(game, 'story:tick');
     } else { cell.p = 1; cell.animating = false; drawTick(cell); }
   }
 
