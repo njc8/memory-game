@@ -16,9 +16,10 @@ test('the controls panel lists exactly the agreed rows, in order', () => {
   ]);
 });
 
-test('context line: lanterns, animals, night monsters', () => {
+test('context line: signs, animals, night monsters', () => {
   assert.equal(contextText(null), '');
-  assert.equal(contextText({ kind: 'block', id: BLOCK.lantern.id }), 'Right click: write a memory (Shift + right click to place)');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.sign.id }), 'Right click: write on the sign (Shift + right click to place)');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.lantern.id }), '', 'a lantern is just a light');
   assert.equal(contextText({ kind: 'entity', entity: { type: 'sheep' } }), 'Left click: gently tap');
   assert.equal(contextText({ kind: 'entity', entity: { type: 'zombie' } }), 'Left click: fight back');
   assert.equal(contextText({ kind: 'entity', entity: { type: 'skeleton' } }), 'Left click: fight back');
@@ -66,7 +67,7 @@ test('first-minute goals step from trees to planks to stone, then stop', () => {
 test('toasts merge bursts and speak the memory language', () => {
   assert.equal(unlockText(['Oak Log']), 'You remember: Oak Log');
   assert.equal(unlockText(['Grass', 'Soil']), 'You remember: Grass and Soil');
-  assert.equal(unlockText(['Lantern', 'Sand', 'Torch']), 'You remember: Lantern, Sand and Torch');
+  assert.equal(unlockText(['Coal', 'Sand', 'Torch']), 'You remember: Coal, Sand and Torch');
   assert.equal(unlockText(['A', 'B', 'C', 'D']), 'You remember: A, B and 2 more');
   assert.deepEqual(groupText('Woodworking'), { text: 'You remember woodworking', sub: 'Open your satchel (E) to take them.' });
   assert.equal(phaseText('day', 3), 'Day 3');
@@ -75,7 +76,6 @@ test('toasts merge bursts and speak the memory language', () => {
 });
 
 test('note labels and item names', () => {
-  assert.equal(noteLabel({ text: 'x', example: true }, 'You'), 'example memory');
   assert.equal(noteLabel({ text: 'x', by: 'You' }, 'You'), 'written by you');
   assert.equal(noteLabel({ text: 'x', by: 'Ada' }, 'You'), 'written by Ada');
   assert.equal(itemName('oak_log', null), 'Oak Log');
@@ -83,11 +83,12 @@ test('note labels and item names', () => {
   assert.equal(itemName('mystery_thing', null), 'Mystery thing');
 });
 
-test('nothing the HUD says uses an em dash', () => {
+test('nothing the HUD says uses an em dash or talks about lanterns', () => {
   const all = [
     ...CONTROLS.map(r => r.action),
     goalText(new Set()), groupText('x').sub, phaseText('dusk', 1),
     hintText({ key: 'needs-tool', blockId: BLOCK.stone.id }, null),
+    contextText({ kind: 'block', id: BLOCK.sign.id }), noteLabel({ text: 'x', by: 'Ada' }, 'You'),
   ];
-  for (const s of all) assert.ok(!s.includes(EM_DASH), s);
+  for (const s of all) { assert.ok(!s.includes(EM_DASH), s); assert.ok(!/lantern/i.test(s), s); }
 });

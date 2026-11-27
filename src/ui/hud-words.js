@@ -55,7 +55,7 @@ export function contextText(target, tool) {
   }
   const block = BLOCKS[target.id];
   if (!block) return '';
-  if (block.key === 'lantern') return 'Right click: write a memory (Shift + right click to place)';
+  if (block.key === 'sign') return 'Right click: write on the sign (Shift + right click to place)';
   const tier = target.needsTier > 0 ? target.needsTier : neededTier(block, tool);
   if (tier > 0) return 'Needs ' + toolPhrase(tier, block.tool) + ' to remember';
   return '';
@@ -106,10 +106,9 @@ export function phaseText(phase, day) {
   return '';
 }
 
-// Label under a floating lantern memory.
+// Label under the words floating above a sign.
 export function noteLabel(note, localName) {
   if (!note) return '';
-  if (note.example) return 'example memory';
   const by = note.by || 'someone';
   return 'written by ' + (by === localName || by === 'local' ? 'you' : by);
 }
