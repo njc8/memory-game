@@ -231,7 +231,7 @@ test('five example memories hang on lantern posts at their landmarks', () => {
       assert.equal(world.get(n.x, n.y, n.z), BLOCK.lantern.id);
       assert.equal(world.get(n.x, n.y - 1, n.z), BLOCK.oak_log.id);
       assert.equal(world.get(n.x, n.y + 1, n.z), AIR);
-      assert.ok(!n.text.includes('—'), 'no em dash');
+      assert.ok(!n.text.includes('\u2014'), 'no em dash');
       by[n.text.split(' ').slice(0, 3).join(' ')] = n;
     }
     const near = (n, x, z, r) => Math.hypot(n.x - x, n.z - z) <= r;
