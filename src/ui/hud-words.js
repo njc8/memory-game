@@ -2,14 +2,14 @@
 // Wording follows the Language table in docs/ARCHITECTURE.md: remember, satchel, lost the thread, wake up.
 import { BLOCKS, BLOCK, breakInfo } from '../world/blocks.js';
 
-// The controls panel, top to bottom. `hold` adds a small "hold" tag after the key chip.
+// The controls panel, top to bottom. `tag` is a small note after the key chips ("hold", "double tap").
 export const CONTROLS = [
-  { keys: ['W', 'A', 'S', 'D'], action: 'walk', compact: true },
+  { keys: ['W', 'A', 'S', 'D'], action: 'walk' },
+  { keys: ['W', 'W'], tag: 'double tap', action: 'sprint' },
   { keys: ['Mouse'], action: 'look' },
   { keys: ['Space'], action: 'jump / swim' },
-  { keys: ['Shift'], action: 'sprint' },
-  { keys: ['C'], action: 'crouch' },
-  { keys: ['Left click'], hold: true, action: 'break / hit' },
+  { keys: ['Shift'], action: 'crouch' },
+  { keys: ['Left click'], tag: 'hold', action: 'break / hit' },
   { keys: ['Right click'], action: 'place' },
   { keys: ['Middle click'], action: 'pick block' },
   { keys: ['1-9', 'scroll'], join: '/', action: 'choose' },
@@ -18,7 +18,8 @@ export const CONTROLS = [
   { keys: ['Esc'], action: 'pause' },
 ];
 
-export const TIER_NAMES = ['bare hands', 'wooden', 'stone', 'iron', 'moonstone'];
+// By harvest tier (blocks.js): gold tools harvest like wood, so they never name a tier.
+export const TIER_NAMES = ['bare hands', 'wooden', 'stone', 'iron', 'diamond'];
 export const HOSTILE = new Set(['zombie', 'skeleton']);
 export const ANIMALS = new Set(['sheep', 'pig', 'cow', 'chicken']);
 const LOGS = ['oak_log', 'birch_log', 'pine_log'];
@@ -54,20 +55,21 @@ export function contextText(target, tool) {
   }
   const block = BLOCKS[target.id];
   if (!block) return '';
-  if (block.key === 'lantern') return 'Right click: write a memory';
+  if (block.key === 'lantern') return 'Right click: write a memory (Shift + right click to place)';
   const tier = target.needsTier > 0 ? target.needsTier : neededTier(block, tool);
   if (tier > 0) return 'Needs ' + toolPhrase(tier, block.tool) + ' to remember';
   return '';
 }
 
 // Toast text for a `hint` event ({playerId, key, blockId?, text?}); '' when there is nothing to say.
-export function hintText(hint, tool) {
+// tool: items.toolOf(held) or null; heldName: the held item's name ("Golden Pickaxe"), if any.
+export function hintText(hint, tool, heldName) {
   if (!hint) return '';
   if (hint.text) return String(hint.text);
   if (hint.key === 'needs-tool') {
     const block = BLOCKS[hint.blockId];
     const tier = block ? Math.max(1, block.tier || 1) : 1, type = (block && block.tool) || 'pickaxe';
-    const now = tool && tool.tier > 0 ? toolPhrase(tool.tier, tool.type) : 'bare hands';
+    const now = !(tool && tool.tier > 0) ? 'bare hands' : heldName ? withArticle(String(heldName).toLowerCase()) : toolPhrase(tool.tier, tool.type);
     return 'Too hard to remember with ' + now + '. Try ' + toolPhrase(tier, type) + '.';
   }
   return '';

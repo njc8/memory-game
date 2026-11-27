@@ -9,16 +9,16 @@ import {
 const EM_DASH = '—';
 
 test('the controls panel lists exactly the agreed rows, in order', () => {
-  const rows = CONTROLS.map(r => r.keys.join(r.join ? ' ' + r.join + ' ' : ' ') + (r.hold ? ' (hold)' : '') + ' ' + r.action);
+  const rows = CONTROLS.map(r => r.keys.join(r.join ? ' ' + r.join + ' ' : ' ') + (r.tag ? ' (' + r.tag + ')' : '') + ' ' + r.action);
   assert.deepEqual(rows, [
-    'W A S D walk', 'Mouse look', 'Space jump / swim', 'Shift sprint', 'C crouch', 'Left click (hold) break / hit',
+    'W A S D walk', 'W W (double tap) sprint', 'Mouse look', 'Space jump / swim', 'Shift crouch', 'Left click (hold) break / hit',
     'Right click place', 'Middle click pick block', '1-9 / scroll choose', 'Q empty slot', 'E satchel and crafting', 'Esc pause',
   ]);
 });
 
 test('context line: lanterns, animals, night monsters', () => {
   assert.equal(contextText(null), '');
-  assert.equal(contextText({ kind: 'block', id: BLOCK.lantern.id }), 'Right click: write a memory');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.lantern.id }), 'Right click: write a memory (Shift + right click to place)');
   assert.equal(contextText({ kind: 'entity', entity: { type: 'sheep' } }), 'Left click: gently tap');
   assert.equal(contextText({ kind: 'entity', entity: { type: 'zombie' } }), 'Left click: fight back');
   assert.equal(contextText({ kind: 'entity', entity: { type: 'skeleton' } }), 'Left click: fight back');
@@ -30,8 +30,11 @@ test('context line: blocks the held tool cannot remember name the tool they need
   assert.equal(contextText({ kind: 'block', id: BLOCK.stone.id }, null), 'Needs a wooden pickaxe to remember');
   assert.equal(contextText({ kind: 'block', id: BLOCK.stone.id }, wood), '');
   assert.equal(contextText({ kind: 'block', id: BLOCK.iron_ore.id }, wood), 'Needs a stone pickaxe to remember');
-  assert.equal(contextText({ kind: 'block', id: BLOCK.moonstone_ore.id }, stone), 'Needs an iron pickaxe to remember');
-  assert.equal(contextText({ kind: 'block', id: BLOCK.moonstone_ore.id }, iron), '');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.diamond_ore.id }, stone), 'Needs an iron pickaxe to remember');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.gold_ore.id }, stone), 'Needs an iron pickaxe to remember');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.diamond_ore.id }, iron), '');
+  // gold tools mine fast but harvest only what wood can
+  assert.equal(contextText({ kind: 'block', id: BLOCK.iron_ore.id }, { type: 'pickaxe', tier: 1, speed: 12 }), 'Needs a stone pickaxe to remember');
   assert.equal(contextText({ kind: 'block', id: BLOCK.oak_log.id }, null), '', 'logs come away by hand');
   assert.equal(contextText({ kind: 'block', id: BLOCK.dirt.id }, null), '');
   // lane P may hand us the needed tier directly
@@ -43,6 +46,8 @@ test('needs-tool hints say what to try next', () => {
   assert.equal(hintText({ key: 'needs-tool', blockId: BLOCK.stone.id }, null), 'Too hard to remember with bare hands. Try a wooden pickaxe.');
   assert.equal(hintText({ key: 'needs-tool', blockId: BLOCK.iron_ore.id }, { type: 'pickaxe', tier: 1 }), 'Too hard to remember with a wooden pickaxe. Try a stone pickaxe.');
   assert.equal(hintText({ key: 'needs-tool', blockId: BLOCK.gold_ore.id }, { type: 'axe', tier: 3 }), 'Too hard to remember with an iron axe. Try an iron pickaxe.');
+  assert.equal(hintText({ key: 'needs-tool', blockId: BLOCK.iron_ore.id }, { type: 'pickaxe', tier: 1, speed: 12 }, 'Golden Pickaxe'), 'Too hard to remember with a golden pickaxe. Try a stone pickaxe.');
+  assert.equal(hintText({ key: 'needs-tool', blockId: BLOCK.diamond_ore.id }, null), 'Too hard to remember with bare hands. Try an iron pickaxe.');
   assert.equal(hintText({ key: 'whatever', text: 'A plain sentence.' }), 'A plain sentence.');
   assert.equal(hintText({ key: 'unknown' }), '');
 });
