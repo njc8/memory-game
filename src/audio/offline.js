@@ -6,9 +6,11 @@
 //                                                                    tick(now) which runs every `step` s
 //                                                                    while rendering (music, ambience, floods)
 //   renderAmbience(scene, seconds)    the ambience in a stand-in world: scene {night, cave, water, height, chorus}
+//   renderMusic(script, seconds)      the music scheduler with a scripted clock: script(now) -> {phase, night}
 import { createEngine } from './engine.js';
 import { SOUNDS } from './sfx.js';
 import { createAmbience } from './ambience.js';
+import { createMusic } from './music.js';
 import { WATER } from '../world/blocks.js';
 
 export function makeState(E, extra = {}) {
@@ -55,7 +57,7 @@ export async function renderScene(seconds, setup, { sampleRate = 44100, volume =
     }
   }
   const buf = await ctx.startRendering();
-  return { ...analyse(buf), stats: { ...E.stats, voices: E.voices() } };
+  return { ...analyse(buf), stats: { ...E.stats, voices: E.voices() }, info: S.info || null };
 }
 
 export function renderSound(name, opts = {}, { seconds = 3, sampleRate = 44100, volume = 0.8 } = {}) {
@@ -83,5 +85,15 @@ export function renderAmbience(scene = {}, seconds = 20, opts = {}) {
     if (scene.chorus) amb.dawnChorus(seconds);
     let last = 0;
     return now => { amb.update(now - last); last = now; };
+  }, { sampleRate: 22050, ...opts });
+}
+
+export function renderMusic(script, seconds = 70, opts = {}) {
+  return renderScene(seconds, (E, S) => {
+    let cur = script(0);
+    const game = { time: { phase: () => cur.phase, nightAmount: () => cur.night } };
+    const mus = createMusic(E, game, S, opts.withAmbience ? createAmbience(E, fakeGame({}), S) : null);
+    S.info = mus.state.counts;
+    return now => { cur = script(now); S.night = cur.night; mus.update(); if (opts.each) opts.each(E, S, now); };
   }, { sampleRate: 22050, ...opts });
 }

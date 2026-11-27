@@ -81,4 +81,38 @@ for (const [name, scene] of Object.entries(scenes)) {
   out.ambience[name] = { peak: r.peak, rms: r.rms, calls: r.stats.plays, liveNodesOverBaseline: r.stats.live - r.stats.baseline, ok: r.nonSilent && r.unclipped && !r.nan };
 }
 out.allAmbienceOk = Object.values(out.ambience).every(s => s.ok);
+
+// ---- offline renders: music driven by a scripted clock through the real scheduler
+const sunset = now => (now < 1 ? { phase: 'day', night: 0 } : now < 37 ? { phase: 'dusk', night: (now - 1) / 36 } : { phase: 'night', night: 1 });
+const m = {};
+let r = await offline.renderMusic(sunset, 75);
+m.duskPiece = { peak: r.peak, rms: r.rms, audibleSeconds: r.audibleSeconds, counts: r.info, maxMusicVoices: r.stats.maxMusic, dropped: r.stats.dropped, ok: r.nonSilent && r.unclipped && !r.nan };
+r = await offline.renderMusic(now => (now < 1 ? { phase: 'night', night: 1 } : { phase: 'dawn', night: Math.max(0, 1 - (now - 1) / 6) }), 12, { withAmbience: true });
+m.dawn = { peak: r.peak, rms: r.rms, counts: r.info, calls: r.stats.plays, ok: r.nonSilent && r.unclipped && !r.nan };
+r = await offline.renderMusic(() => ({ phase: 'day', night: 0 }), 150);
+m.day150s = { peak: r.peak, rms: r.rms, audibleSeconds: r.audibleSeconds, counts: r.info, ok: r.nonSilent && r.unclipped && !r.nan };
+// Stress: the dusk piece, the ambience and a break + place + step every quarter second, at full volume.
+const { SOUNDS } = await import('/src/audio/sfx.js');
+r = await offline.renderMusic(sunset, 40, {
+  withAmbience: true, volume: 1,
+  each(E, S, now) { SOUNDS.break(E, { block: 3 }, S); SOUNDS.place(E, { block: 30, y: 30 + (now * 4) % 12 }, S); SOUNDS.step(E, { block: 1 }, S); if (now % 2 < 0.25) SOUNDS.group(E, {}, S); },
+});
+m.stressFullVolume = { peak: r.peak, rms: r.rms, maxFx: r.stats.maxFx, maxMusic: r.stats.maxMusic, dropped: r.stats.dropped, rejected: r.stats.rejected, ok: r.nonSilent && r.unclipped && !r.nan };
+out.music = m;
+out.allMusicOk = Object.values(m).every(x => x.ok);
+
+// ---- live: cross into dusk and later into dawn in the running game
+if (audio.state.dimmed) { audio.play('wake'); await sleep(200); }
+game.time.t = 0.6195;
+await sleep(1500);
+const mu = audio.music;
+out.live.dusk = { phase: game.time.phase(), piece: mu.state.piece, queued: mu.queued, counts: { ...mu.state.counts } };
+await sleep(6000);
+out.live.duskPlaying = { musicVoices: audio.stats().voices.music, maxMusic: audio.stats().maxMusic };
+game.time.t = 0.9595;
+await sleep(1500);
+out.live.dawn = { phase: game.time.phase(), piece: mu.state.piece, chorus: audio.ambience.state.chorusUntil > audio.engine.ctx.currentTime, counts: { ...mu.state.counts } };
+await sleep(9000);
+audio.update(0.016);
+out.live.final = audio.stats();
 return out;

@@ -4,7 +4,8 @@
 //   unlock()      from a user gesture (Begin / Resume): creates or resumes the AudioContext, fades in over 1 s.
 //   play(n, o)    a named sound (list in docs/lanes/A.md and SOUNDS in sfx.js); unknown names are ignored.
 //                 o.block = block id (material family), o.x/y/z = positional relative to the camera.
-//   update(dt)    listener, voice cleanup, ambience and music. Cheap: well under 0.1 ms a frame.
+//   update(dt)    listener, voice cleanup, ambience (ambience.js) and day-shaped music (music.js).
+//                 Cheap: a few microseconds a frame, plus the voices a due note creates.
 // Extras: stats() for the structural proofs, names(), and renderOffline() for OfflineAudioContext checks.
 //
 // The module also listens on game.bus for the sounds no other lane plays: "you remember" chimes
@@ -13,6 +14,7 @@
 import { createEngine, clamp } from './engine.js';
 import { SOUNDS } from './sfx.js';
 import { createAmbience } from './ambience.js';
+import { createMusic } from './music.js';
 
 // Minimum seconds between two plays of the same name (bursts of events merge into one sound).
 const DEDUPE = { unlock: 0.45, group: 0.8, hurt: 0.2, death: 3, wake: 3 };
@@ -21,7 +23,7 @@ export function createAudio(game) {
   const settings = game.settings || {};
   let enabled = settings.sound !== false;
   let volume = clamp(Number(settings.volume != null ? settings.volume : 0.8) || 0, 0, 1);
-  let E = null, amb = null, ambLevel = 1, unlocked = false, hidden = typeof document !== 'undefined' && document.hidden, suspendTimer = 0, warned = 0;
+  let E = null, amb = null, mus = null, ambLevel = 1, unlocked = false, hidden = typeof document !== 'undefined' && document.hidden, suspendTimer = 0, warned = 0;
   const lastPlayed = new Map();
 
   // Shared state the sounds read (night softens the build notes, dim follows death and water).
@@ -42,6 +44,7 @@ export function createAudio(game) {
     try { E = createEngine(new AC({ latencyHint: 'interactive' })); }
     catch (e) { warn('could not start the audio engine', e); E = null; return false; }
     try { amb = createAmbience(E, game, S); } catch (e) { warn('ambience failed to start', e); amb = null; }
+    try { mus = createMusic(E, game, S, amb); } catch (e) { warn('music failed to start', e); mus = null; }
     return true;
   }
 
@@ -114,7 +117,10 @@ export function createAudio(game) {
         if (me) { S.sneak = !!(me.sneaking || (me.body && me.body.sneak)); S.sprint = !!me.sprinting; }
         if (under !== S.underwater) { S.underwater = under; applyDim(); }
         setLevels();
-        if (amb && E.ready()) amb.update(dt);
+        if (E.ready()) {
+          if (amb) amb.update(dt);
+          if (mus) mus.update(dt);
+        }
       } catch (e) { warn('update failed', e); }
     },
 
@@ -137,6 +143,7 @@ export function createAudio(game) {
     },
     get engine() { return E; },
     get ambience() { return amb; },
+    get music() { return mus; },
     get state() { return S; },
   };
 
