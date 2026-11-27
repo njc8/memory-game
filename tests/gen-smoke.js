@@ -1,5 +1,6 @@
 // Lane V1 smoke script: the story prologue as you first see it (the desk, the open door behind you, the
-// flower by the doorstep, the cabin from above), plus the in-browser generation time.
+// flower by the door, the cabin from above), then the same world regenerated as the flat multiplayer
+// lawn (the smoke page always boots story), plus the in-browser generation times.
 //   node tests/smoke.mjs --lane V1 --port 8203 --out /private/tmp/claude-501/gallery-V1/smoke --eval tests/gen-smoke.js
 // Body of an async function receiving game, sleep and shot (see tests/smoke.mjs).
 const w = game.world, info = w.genInfo, p = game.localPlayer, s = w.spawn, st = info.story;
@@ -37,5 +38,34 @@ await sleep(2500);
   const c = st.cabin, mx = (c.x0 + c.x1 + 1) / 2, mz = (c.z0 + c.z1 + 1) / 2;
   pose = { x: mx + 9, y: s.y + 14, z: mz + 12, yaw: yawTo(mx + 9, mz + 12, mx, mz), pitch: -0.75 };
   await sleep(3000); await shot('13-cabin-above');
+}
+// ---- the flat world: regenerate in place, relight, remesh every column
+{
+  const { generate } = await import('/src/world/gen.js');
+  const res = generate(w, game.seed, { mode: 'flat' });
+  game.light.computeAll();
+  for (let cz = 0; cz < w.cz; cz++) for (let cx = 0; cx < w.cx; cx++) game.renderer.onBlockChanged(cx * 16 + 8, 30, cz * 16 + 8, null);
+  colour(1);
+  const f = res.spawn, pd = res.info.pond;
+  out.flat = { genMs: res.info.ms, phases: res.info.phases, trees: res.info.trees, pond: pd, spawn: f, sea: w.sea };
+  pose = { x: f.x, y: f.y, z: f.z, yaw: f.yaw, pitch: -0.12 };
+  await sleep(4000); await shot('20-flat-spawn');
+  pose = { x: f.x - 30, y: f.y + 34, z: f.z + 40, yaw: yawTo(f.x - 30, f.z + 40, f.x, f.z - 10), pitch: -0.62 };
+  await sleep(4500); await shot('21-flat-above');
+  // stand at the edge of the nearest copse, looking in
+  let best = null;
+  for (let z = 20; z < w.sz - 20; z += 2) for (let x = 20; x < w.sx - 20; x += 2) {
+    const id = w.get(x, 31, z);
+    if (id !== 9 && id !== 12) continue;            // an oak or birch trunk
+    const d = Math.hypot(x - f.x, z - f.z);
+    if (d > 20 && (!best || d < best.d)) best = { x, z, d };
+  }
+  if (best) {
+    const vx = best.x + 9, vz = best.z + 9;
+    pose = { x: vx, y: 31, z: vz, yaw: yawTo(vx, vz, best.x, best.z), pitch: 0.05 };
+    await sleep(4000); await shot('22-flat-copse');
+  }
+  pose = { x: w.sx - 14, y: 40, z: f.z, yaw: yawTo(w.sx - 14, f.z, w.sx + 20, f.z + 6), pitch: -0.3 };
+  await sleep(4000); await shot('23-flat-edge');
 }
 return out;

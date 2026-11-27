@@ -71,7 +71,7 @@ function leaf(ctx, x, y, z, id) {
 }
 
 // Round oak: trunk 4-6 with a soft ball of leaves (the prototype's tree).
-function oak(ctx, x, g, z, size, rand) {
+export function oak(ctx, x, g, z, size, rand) {
   const { B } = ctx, th = 4 + Math.floor(size * 3);
   if (!trunkFits(ctx, x, g, z, th)) return false;
   for (let k = 1; k <= th; k++) ctx.world.setRaw(x, g + k, z, B.oak_log);
@@ -86,7 +86,7 @@ function oak(ctx, x, g, z, size, rand) {
 }
 
 // Birch: a taller, slimmer trunk with a narrow crown.
-function birch(ctx, x, g, z, size, rand) {
+export function birch(ctx, x, g, z, size, rand) {
   const { B } = ctx, th = 5 + Math.floor(size * 3);
   if (!trunkFits(ctx, x, g, z, th)) return false;
   for (let k = 1; k <= th; k++) ctx.world.setRaw(x, g + k, z, B.birch_log);
@@ -159,7 +159,7 @@ function pumpkinPatches(ctx) {
 
 // Flowers in single-colour clusters (meadow: all four colours; forest: red and white; grove: yellow
 // and blue), then tall grass on about 15% of the meadow's open grass.
-function flowersAndGrass(ctx) {
+export function flowersAndGrass(ctx) {
   const { sx, sz, B, ground } = ctx, rand = ctx.rand(82), hs = ctx.hashSeed(82);
   const MEADOW = [B.flower_red, B.flower_yellow, B.flower_blue, B.flower_white];
   const FOREST = [B.flower_red, B.flower_white], GROVE = [B.flower_yellow, B.flower_blue], HIGH = [B.flower_white, B.flower_blue];
