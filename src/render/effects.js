@@ -16,6 +16,7 @@ function boundsOf(id) {
   if (r === 'cross') return [0.25, 0, 0.25, 0.75, 0.62, 0.75];
   if (r === 'torch') return [0.38, 0, 0.38, 0.62, 0.82, 0.62];
   if (r === 'lantern') return [0.2, 0, 0.2, 0.8, 0.7, 0.8];
+  if (r === 'sign') return [0.06, 0, 0.44, 0.94, 0.94, 0.56];
   return [0, 0, 0, 1, 1, 1];
 }
 
@@ -80,7 +81,7 @@ export function createEffects(game, scene, mats, chunks, light) {
     if (!b || !b.colors) return;
     const c = b.colors, pick = [c.side, c.side, c.top, c.top, b.accent || c.side];
     const lit = light.caveAt(x + 0.5, y + 0.5, z + 0.5);
-    const small = b.render === 'cross' || b.render === 'torch';
+    const small = b.render === 'cross' || b.render === 'torch' || b.render === 'sign';
     for (let k = 0; k < count; k++) {
       const i = head, p = parts[i];
       head = (head + 1) % PCAP;

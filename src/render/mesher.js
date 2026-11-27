@@ -19,8 +19,8 @@
 import { BLOCKS, PATTERN } from '../world/blocks.js';
 
 // ---------------------------------------------------------------- block tables (built once)
-export const R_NONE = 0, R_CUBE = 1, R_GLASS = 2, R_WATER = 3, R_CROSS = 4, R_TORCH = 5, R_LANTERN = 6;
-const RENDER_CODE = { none: R_NONE, cube: R_CUBE, glass: R_GLASS, water: R_WATER, cross: R_CROSS, torch: R_TORCH, lantern: R_LANTERN };
+export const R_NONE = 0, R_CUBE = 1, R_GLASS = 2, R_WATER = 3, R_CROSS = 4, R_TORCH = 5, R_LANTERN = 6, R_SIGN = 7;
+const RENDER_CODE = { none: R_NONE, cube: R_CUBE, glass: R_GLASS, water: R_WATER, cross: R_CROSS, torch: R_TORCH, lantern: R_LANTERN, sign: R_SIGN };
 const N = 256;
 const RENDER = new Uint8Array(N);       // render class
 const OPAQUE = new Uint8Array(N);       // hides touching faces, darkens AO, draws silhouettes
@@ -229,6 +229,22 @@ function waterFace(b, p, x, y, z, f, id, lowerTop) {
   quad(b, false);
 }
 
+// An axis-aligned box drawn like a little block: face uv 0..1, a pattern and ink on every edge (the sign board).
+function patternBox(b, x0, y0, z0, x1, y1, z1, cr, cg, cb, ar, ag, ab, kind, sky, blk) {
+  const c = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], h = [(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2];
+  for (let f = 0; f < 6; f++) {
+    if (b.v + 4 > b.cap) grow(b);
+    const F = FACES[f], n = F.n, u = F.u, v = F.v;
+    const fx = c[0] + n[0] * h[0], fy = c[1] + n[1] * h[1], fz = c[2] + n[2] * h[2];
+    for (let q = 0; q < 4; q++) {
+      const su = SU[q], sv = SV[q];
+      vert(b, fx + (su * u[0] + sv * v[0]) * h[0], fy + (su * u[1] + sv * v[1]) * h[1], fz + (su * u[2] + sv * v[2]) * h[2], f,
+        cr, cg, cb, ar, ag, ab, (su + 1) * 127.5, (sv + 1) * 127.5, kind, 15, sky, blk, 255, 0);
+    }
+    quad(b, false);
+  }
+}
+
 // An axis-aligned box for the small models. Colours sRGB 0..255. No ink edges, no pattern, no AO.
 function box(b, x0, y0, z0, x1, y1, z1, cr, cg, cb, sky, blk, emit, skipBottom) {
   const c = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], h = [(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2];
@@ -280,6 +296,12 @@ function model(b, p, x, y, z, id, r, lights) {
     box(b, x + 0.23, y + 0.5, z + 0.23, x + 0.77, y + 0.59, z + 0.77, ar, ag, ab, sky, blk, 0, false);
     box(b, x + 0.44, y + 0.59, z + 0.44, x + 0.56, y + 0.66, z + 0.56, ar, ag, ab, sky, blk, 0, false);
     if (lights) lights.push(x + 0.5, y + 0.3, z + 0.5, 1);
+  } else if (r === R_SIGN) {
+    // a thin post (accent) and a plank board on top along the x axis, outlined in ink
+    box(b, x + 0.46, y, z + 0.46, x + 0.54, y + 0.5, z + 0.54, ar, ag, ab, sky, blk, 0, true);
+    const hv = Math.pow(0.94 + r1 * 0.12, 1 / 2.2);
+    patternBox(b, x + 0.06, y + 0.44, z + 0.455, x + 0.94, y + 0.94, z + 0.545,
+      Math.min(255, cr * hv), Math.min(255, cg * hv), Math.min(255, cb * hv), ar, ag, ab, KIND[id * 3 + 1], sky, blk);
   }
 }
 
