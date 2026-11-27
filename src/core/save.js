@@ -1,12 +1,19 @@
-// Single-player persistence in localStorage. The world is regenerated from its seed and the saved edits
-// are replayed on top, so a save stays small. In multiplayer only the host saves (docs/MULTIPLAYER.md).
+// Persistence in localStorage. The world is regenerated from its seed and the saved edits are replayed on
+// top, so a save stays small. Each mode has its own key (config.save.key). Besides the world and the local
+// player a save holds:
+//   story     story progress, game.story.toJSON() (story mode); main.js gives it back to game.story.fromJSON
+//   players   on a multiplayer host, every other player's state by name (game.net.playerStates()), so a
+//             classmate who comes back keeps their satchel; src/net/host.js reads it back
+// A multiplayer client never saves, loads or clears anything: its world belongs to the host.
 const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = str => { const s = atob(str), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
 
 export function createSave(config) {
   const key = config.save.key;
+  const client = !!(config.launch && config.launch.mode === 'join');
   return {
     load() {
+      if (client) return null;
       try {
         const raw = localStorage.getItem(key);
         if (!raw) return null;
@@ -19,6 +26,7 @@ export function createSave(config) {
     },
 
     write(game) {
+      if (client || (game.net && game.net.role === 'client')) return false;
       try {
         const p = game.localPlayer, { idx, ids } = game.world.serializeEdits();
         const mem = game.renderer.memory && game.renderer.memory.toBytes ? game.renderer.memory.toBytes() : null;
@@ -33,11 +41,13 @@ export function createSave(config) {
           },
           memory: mem ? b64(mem) : null,
         };
+        if (game.story && typeof game.story.toJSON === 'function') data.story = game.story.toJSON();
+        if (game.net && game.net.role === 'host' && typeof game.net.playerStates === 'function') data.players = game.net.playerStates();
         localStorage.setItem(key, JSON.stringify(data));
         return true;
       } catch (e) { console.warn('[save] could not write the save', e); return false; }
     },
 
-    clear() { try { localStorage.removeItem(key); } catch (e) { /* ignore */ } },
+    clear() { if (client) return; try { localStorage.removeItem(key); } catch (e) { /* ignore */ } },
   };
 }
