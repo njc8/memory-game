@@ -88,6 +88,9 @@ await sleep(600);
 await shot('two-01-facing');
 
 // ================================================================ building with the real mouse on the client
+// The host's animals wander; clear the ones near this patch so none steps into the aim (the client follows).
+for (const e of host.entities.list.slice()) if (e.type !== 'player' && Math.hypot(e.body.pos.x - spot.x, e.body.pos.z - spot.z) < 16) host.entities.remove(e.id);
+await until(() => !cg.entities.list.some(e => e.type !== 'player' && Math.hypot(e.body.pos.x - spot.x, e.body.pos.z - spot.z) < 16), 2000);
 const canvasC = cw.document.getElementById('game');
 const hole = { x: spot.x, y: y0, z: spot.z - 3 };
 aim(cg, hole.x + 0.5, hole.y + 0.98, hole.z + 0.5);
