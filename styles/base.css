@@ -1,0 +1,26 @@
+/* Base page styles and the shared design tokens. Owned by the orchestrator.
+   Lane-owned styles live in hud.css (lane U) and inventory.css (lane I); they must use these tokens.
+   --paper and --ink are rewritten live by the renderer as the time of day changes (cream and brown
+   ink by day, indigo paper and chalk at night), so never hard-code paper or ink colours. */
+:root {
+  --paper: #f5ebdb;
+  --ink: #4f3f35;
+  --paper-rgb: 245, 235, 219;
+  --ink-rgb: 79, 63, 53;
+  --hurt: #c4574a;
+  --glow: #ffd27a;
+  --font-hand: "Caveat", "Bradley Hand", "Segoe Print", cursive;
+  --font-body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius-sketch: 12px 9px 13px 10px / 10px 13px 9px 12px;
+  color-scheme: light;
+}
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--paper); color: var(--ink); font-family: var(--font-body); }
+body { -webkit-user-select: none; user-select: none; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+#ui { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+#ui > * { pointer-events: auto; }
+[hidden] { display: none !important; }
+.loading { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: var(--paper); }
+.loading p { font: 700 40px var(--font-hand); color: var(--ink); margin: 0; animation: breathe 2.4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .loading p { animation: none; } }
