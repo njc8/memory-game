@@ -100,7 +100,8 @@ export function fakeEntities(game) {
     snapshots: 0,
     upsertPlayer(playerId, d) {
       let e = list.find(x => x.type === 'player' && x.playerId === playerId);
-      if (!e) e = make('e' + next++, 'player', d.x, d.y, d.z, { playerId });
+      // Own id space: a client's models must never share an id with the host's creatures (snapshot ids).
+      if (!e) e = make('player:' + playerId, 'player', d.x, d.y, d.z, { playerId });
       Object.assign(e.body.pos, { x: d.x, y: d.y, z: d.z });
       Object.assign(e, { yaw: d.yaw, pitch: d.pitch, name: d.name, held: d.held, health: d.health, dead: !!d.dead });
       return e;
@@ -118,6 +119,12 @@ export function fakeEntities(game) {
 export function memoryStorage() {
   const m = new Map();
   return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), clear: () => m.clear(), get size() { return m.size; } };
+}
+// Puts a fresh memoryStorage in globalThis.localStorage (node's own needs a flag) and returns it.
+export function installStorage() {
+  const s = memoryStorage();
+  Object.defineProperty(globalThis, 'localStorage', { value: s, configurable: true, writable: true });
+  return s;
 }
 
 // mode: 'story' | 'host' | 'join'. Returns a game in 'play' with a local player at spawn, like main.js
@@ -173,7 +180,7 @@ export function makeGame({ mode = 'host', name = mode === 'host' ? 'Ada' : 'Sam'
   return game;
 }
 
-// Runs net.update for every game at ~60 Hz until stopped.
+// Runs net.update for every game in `games` (an array that may grow) at ~60 Hz until stopped.
 export function runLoop(games, dt = 1 / 60) {
   const timer = setInterval(() => {
     for (const g of games) {
