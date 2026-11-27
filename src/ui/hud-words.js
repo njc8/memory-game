@@ -1,0 +1,112 @@
+// Every sentence the HUD says, kept pure (no DOM) so node can test it. Lane U.
+// Wording follows the Language table in docs/ARCHITECTURE.md: remember, satchel, lost the thread, wake up.
+import { BLOCKS, BLOCK, breakInfo } from '../world/blocks.js';
+
+// The controls panel, top to bottom. `hold` adds a small "hold" tag after the key chip.
+export const CONTROLS = [
+  { keys: ['W', 'A', 'S', 'D'], action: 'walk', compact: true },
+  { keys: ['Mouse'], action: 'look' },
+  { keys: ['Space'], action: 'jump / swim' },
+  { keys: ['Shift'], action: 'sprint' },
+  { keys: ['C'], action: 'crouch' },
+  { keys: ['Left click'], hold: true, action: 'break / hit' },
+  { keys: ['Right click'], action: 'place' },
+  { keys: ['Middle click'], action: 'pick block' },
+  { keys: ['1-9', 'scroll'], join: '/', action: 'choose' },
+  { keys: ['Q'], action: 'empty slot' },
+  { keys: ['E'], action: 'satchel and crafting' },
+  { keys: ['Esc'], action: 'pause' },
+];
+
+export const TIER_NAMES = ['bare hands', 'wooden', 'stone', 'iron', 'moonstone'];
+export const HOSTILE = new Set(['zombie', 'skeleton']);
+export const ANIMALS = new Set(['sheep', 'pig', 'cow', 'chicken']);
+const LOGS = ['oak_log', 'birch_log', 'pine_log'];
+const PLANKS = ['oak_planks', 'birch_planks', 'pine_planks'];
+
+const withArticle = word => (/^[aeiou]/i.test(word) ? 'an ' : 'a ') + word;
+const toolPhrase = (tier, type) => withArticle(TIER_NAMES[tier] + ' ' + (type || 'pickaxe'));
+
+// Readable name for any item key: the item registry first, then the block registry, then the key itself.
+export function itemName(key, items) {
+  if (!key) return '';
+  try { const it = items && items.get && items.get(key); if (it && it.name) return it.name; } catch (e) { /* fall through */ }
+  if (BLOCK[key]) return BLOCK[key].name;
+  const s = String(key).replace(/_/g, ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+// The tier a block needs that `tool` (from items.toolOf, or null) cannot give it; 0 when it can be remembered.
+export function neededTier(block, tool) {
+  if (!block || !block.breakable || !(block.tier > 0)) return 0;
+  return breakInfo(block, tool || null).harvest ? 0 : block.tier;
+}
+
+// The one context line under the controls panel, from interaction.target
+// (null, {kind: 'entity', entity} or {kind: 'block', x, y, z, id, needsTier}).
+export function contextText(target, tool) {
+  if (!target) return '';
+  if (target.kind === 'entity') {
+    const e = target.entity || {};
+    if (HOSTILE.has(e.type) || e.hostile) return 'Left click: fight back';
+    if (ANIMALS.has(e.type)) return 'Left click: gently tap';
+    return '';
+  }
+  const block = BLOCKS[target.id];
+  if (!block) return '';
+  if (block.key === 'lantern') return 'Right click: write a memory';
+  const tier = target.needsTier > 0 ? target.needsTier : neededTier(block, tool);
+  if (tier > 0) return 'Needs ' + toolPhrase(tier, block.tool) + ' to remember';
+  return '';
+}
+
+// Toast text for a `hint` event ({playerId, key, blockId?, text?}); '' when there is nothing to say.
+export function hintText(hint, tool) {
+  if (!hint) return '';
+  if (hint.text) return String(hint.text);
+  if (hint.key === 'needs-tool') {
+    const block = BLOCKS[hint.blockId];
+    const tier = block ? Math.max(1, block.tier || 1) : 1, type = (block && block.tool) || 'pickaxe';
+    const now = tool && tool.tier > 0 ? toolPhrase(tool.tier, tool.type) : 'bare hands';
+    return 'Too hard to remember with ' + now + '. Try ' + toolPhrase(tier, type) + '.';
+  }
+  return '';
+}
+
+// First-minute guidance: the next small goal, or '' once the player has found their feet.
+export const GOALS = [
+  { text: 'Hold left click on a tree', done: has => LOGS.some(has) },
+  { text: 'Press E and craft planks', done: has => PLANKS.some(has) },
+  { text: 'Make a wooden pickaxe and mine some stone', done: has => has('cobblestone') },
+];
+export function goalText(unlocked) {
+  const has = k => !!(unlocked && unlocked.has(k));
+  for (const g of GOALS) if (!g.done(has)) return g.text;
+  return '';
+}
+
+// One toast for a burst of remembered items (a grass block gives Grass and Soil at once).
+export function unlockText(names) {
+  if (!names.length) return '';
+  if (names.length === 1) return 'You remember: ' + names[0];
+  if (names.length === 2) return 'You remember: ' + names[0] + ' and ' + names[1];
+  return 'You remember: ' + names[0] + ', ' + names[1] + ' and ' + (names.length - 2) + ' more';
+}
+
+export function groupText(name) {
+  return { text: 'You remember ' + String(name || 'something new').toLowerCase(), sub: 'Open your satchel (E) to take them.' };
+}
+
+export function phaseText(phase, day) {
+  if (phase === 'day') return 'Day ' + day;
+  if (phase === 'dusk') return 'The light is going. Night things wake up after dark.';
+  return '';
+}
+
+// Label under a floating lantern memory.
+export function noteLabel(note, localName) {
+  if (!note) return '';
+  if (note.example) return 'example memory';
+  const by = note.by || 'someone';
+  return 'written by ' + (by === localName || by === 'local' ? 'you' : by);
+}

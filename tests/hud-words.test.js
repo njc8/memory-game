@@ -1,0 +1,87 @@
+// Lane U: the HUD's wording rules (pure). Run with `node --test tests/`.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BLOCK } from '../src/world/blocks.js';
+import {
+  CONTROLS, contextText, hintText, goalText, unlockText, groupText, phaseText, noteLabel, itemName, neededTier,
+} from '../src/ui/hud-words.js';
+
+const EM_DASH = '—';
+
+test('the controls panel lists exactly the agreed rows, in order', () => {
+  const rows = CONTROLS.map(r => r.keys.join(r.join ? ' ' + r.join + ' ' : ' ') + (r.hold ? ' (hold)' : '') + ' ' + r.action);
+  assert.deepEqual(rows, [
+    'W A S D walk', 'Mouse look', 'Space jump / swim', 'Shift sprint', 'C crouch', 'Left click (hold) break / hit',
+    'Right click place', 'Middle click pick block', '1-9 / scroll choose', 'Q empty slot', 'E satchel and crafting', 'Esc pause',
+  ]);
+});
+
+test('context line: lanterns, animals, night monsters', () => {
+  assert.equal(contextText(null), '');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.lantern.id }), 'Right click: write a memory');
+  assert.equal(contextText({ kind: 'entity', entity: { type: 'sheep' } }), 'Left click: gently tap');
+  assert.equal(contextText({ kind: 'entity', entity: { type: 'zombie' } }), 'Left click: fight back');
+  assert.equal(contextText({ kind: 'entity', entity: { type: 'skeleton' } }), 'Left click: fight back');
+  assert.equal(contextText({ kind: 'entity', entity: { type: 'player' } }), '');
+});
+
+test('context line: blocks the held tool cannot remember name the tool they need', () => {
+  const wood = { type: 'pickaxe', tier: 1 }, stone = { type: 'pickaxe', tier: 2 }, iron = { type: 'pickaxe', tier: 3 };
+  assert.equal(contextText({ kind: 'block', id: BLOCK.stone.id }, null), 'Needs a wooden pickaxe to remember');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.stone.id }, wood), '');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.iron_ore.id }, wood), 'Needs a stone pickaxe to remember');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.moonstone_ore.id }, stone), 'Needs an iron pickaxe to remember');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.moonstone_ore.id }, iron), '');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.oak_log.id }, null), '', 'logs come away by hand');
+  assert.equal(contextText({ kind: 'block', id: BLOCK.dirt.id }, null), '');
+  // lane P may hand us the needed tier directly
+  assert.equal(contextText({ kind: 'block', id: BLOCK.gold_ore.id, needsTier: 3 }, null), 'Needs an iron pickaxe to remember');
+  assert.equal(neededTier(BLOCK.deep_stone, null), 0, 'unbreakable blocks need nothing');
+});
+
+test('needs-tool hints say what to try next', () => {
+  assert.equal(hintText({ key: 'needs-tool', blockId: BLOCK.stone.id }, null), 'Too hard to remember with bare hands. Try a wooden pickaxe.');
+  assert.equal(hintText({ key: 'needs-tool', blockId: BLOCK.iron_ore.id }, { type: 'pickaxe', tier: 1 }), 'Too hard to remember with a wooden pickaxe. Try a stone pickaxe.');
+  assert.equal(hintText({ key: 'needs-tool', blockId: BLOCK.gold_ore.id }, { type: 'axe', tier: 3 }), 'Too hard to remember with an iron axe. Try an iron pickaxe.');
+  assert.equal(hintText({ key: 'whatever', text: 'A plain sentence.' }), 'A plain sentence.');
+  assert.equal(hintText({ key: 'unknown' }), '');
+});
+
+test('first-minute goals step from trees to planks to stone, then stop', () => {
+  const u = new Set();
+  assert.equal(goalText(u), 'Hold left click on a tree');
+  u.add('birch_log');
+  assert.equal(goalText(u), 'Press E and craft planks');
+  u.add('birch_planks');
+  assert.equal(goalText(u), 'Make a wooden pickaxe and mine some stone');
+  u.add('cobblestone');
+  assert.equal(goalText(u), '');
+});
+
+test('toasts merge bursts and speak the memory language', () => {
+  assert.equal(unlockText(['Oak Log']), 'You remember: Oak Log');
+  assert.equal(unlockText(['Grass', 'Soil']), 'You remember: Grass and Soil');
+  assert.equal(unlockText(['A', 'B', 'C', 'D']), 'You remember: A, B and 2 more');
+  assert.deepEqual(groupText('Woodworking'), { text: 'You remember woodworking', sub: 'Open your satchel (E) to take them.' });
+  assert.equal(phaseText('day', 3), 'Day 3');
+  assert.equal(phaseText('dusk', 3), 'The light is going. Night things wake up after dark.');
+  assert.equal(phaseText('night', 3), '');
+});
+
+test('note labels and item names', () => {
+  assert.equal(noteLabel({ text: 'x', example: true }, 'You'), 'example memory');
+  assert.equal(noteLabel({ text: 'x', by: 'You' }, 'You'), 'written by you');
+  assert.equal(noteLabel({ text: 'x', by: 'Ada' }, 'You'), 'written by Ada');
+  assert.equal(itemName('oak_log', null), 'Oak Log');
+  assert.equal(itemName('wood_pickaxe', { get: k => (k === 'wood_pickaxe' ? { name: 'Wooden Pickaxe' } : null) }), 'Wooden Pickaxe');
+  assert.equal(itemName('mystery_thing', null), 'Mystery thing');
+});
+
+test('nothing the HUD says uses an em dash', () => {
+  const all = [
+    ...CONTROLS.map(r => r.action),
+    goalText(new Set()), groupText('x').sub, phaseText('dusk', 1),
+    hintText({ key: 'needs-tool', blockId: BLOCK.stone.id }, null),
+  ];
+  for (const s of all) assert.ok(!s.includes(EM_DASH), s);
+});
