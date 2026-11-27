@@ -8,7 +8,7 @@ import { h, uiRoot, drawIcon } from './hud-dom.js';
 import { CROSS_SVG, HEART_SVG, DIAL_SVG, DIAL_R, DIAL_CX, DIAL_CY, paintWash } from './hud-art.js';
 import { controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName } from './hud-words.js';
 
-const SHOW = new Set(['play', 'inventory', 'note', 'resuming']);
+const SHOW = new Set(['play', 'inventory', 'note', 'name', 'resuming']);
 const TOAST_LIFE = 3, TOAST_OUT = 0.45, TOAST_MAX = 3, TOAST_HURRY = 1.5, BURST = 0.15, NAME_LIFE = 1.5;
 const WASH_RISE = 0.08, WASH_FADE = 0.6, LOW_HP = 4, LOW_WASH = 0.3;
 const HINT_REPEAT = 4;
