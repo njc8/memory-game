@@ -125,6 +125,7 @@
 .st-end-wrap { position: relative; display: block; font: 700 48px/1.05 var(--font-hand); padding-bottom: 6px; }
 .st-end-line { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); }
 
+@media (min-height: 1000px) { #ui > .st-story { transform: scale(1.15); top: 106px; } }
 @media (max-height: 720px) { #ui > .st-story { transform: scale(0.88); top: 98px; } }
 @media (max-height: 600px) { #ui > .st-story { transform: scale(0.74); top: 92px; } }
 @media (prefers-reduced-motion: reduce) {

@@ -41,7 +41,8 @@ const ENVELOPE_SVG = '<svg viewBox="0 0 16 12" aria-hidden="true"><rect x="0.75"
 const PIN_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="2.6" fill="currentColor"/></svg>';
 const CHECK_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.2 6.4 L4.9 9 L9.8 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-const dprNow = () => Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+// Canvases are drawn at no less than 1.5x, so the page stays crisp when tall screens scale it up (story.css).
+const dprNow = () => Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
 function sizedCanvas(cls, w, hgt, dpr) {
   const c = h('canvas.' + cls, { 'aria-hidden': 'true' });
   c.width = Math.round(w * dpr); c.height = Math.round(hgt * dpr);
