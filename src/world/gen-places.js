@@ -23,6 +23,12 @@ function groundY(ctx, x, z) {
   for (let y = ctx.sy - 1; y > 0; y--) if (get(ctx, x, y, z) !== 0) return y;
   return 0;
 }
+// The terrain surface: the highest block at or below the terrain height, ignoring anything built above
+// it (the roof's eave overhangs the door step).
+function surfaceY(ctx, x, z) {
+  for (let y = ctx.H[z * ctx.sx + x]; y > 0; y--) if (get(ctx, x, y, z) !== 0) return y;
+  return 0;
+}
 function reserve(ctx, x, z, r) {
   for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
     const xx = x + dx, zz = z + dz;
@@ -92,7 +98,7 @@ function layPath(ctx, cab) {
   const { B, sea } = ctx, rand = ctx.rand(70), lake = ctx.L.lake;
   let px = cab.cx1 + 1, pz = cab.z, end = { x: px, z: pz };
   for (let s = 0; s < 90; s++) {
-    const t = groundY(ctx, px, pz), id = get(ctx, px, t, pz);
+    const t = surfaceY(ctx, px, pz), id = get(ctx, px, t, pz);
     if (t <= sea + 1 || id === B.sand || id === B.water) break;
     if (id === B.grass || id === B.dirt) set(ctx, px, t, pz, B.path);
     ctx.reserved[pz * ctx.sx + px] = 1;

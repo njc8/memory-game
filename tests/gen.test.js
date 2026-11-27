@@ -221,6 +221,23 @@ test('the cabin holds a lantern, a crafting table and a chest under a stepped cl
   assert.ok(hay >= 2 && hay <= 3, 'hay bales ' + hay);
 });
 
+test('a worn path leads from the door to the lake shore', () => {
+  for (const seed of [SEED, 777, 31337]) {
+    const { world, res } = gen(seed);
+    const c = res.info.cabin, paths = [];
+    for (let z = c.z - 40; z <= c.z + 10; z++) for (let x = c.x - 5; x <= c.x + 50; x++) {
+      if (world.get(x, world.topY(x, z), z) === BLOCK.path.id) paths.push([x, z]);
+    }
+    // the first step sits under the roof's eave, so look at yard height there
+    assert.equal(world.get(c.door.x + 1, c.y, c.door.z), BLOCK.path.id, 'the path starts at the door');
+    const byWater = paths.some(([x, z]) => {
+      for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) if (world.get(x + dx, world.sea, z + dz) === WATER) return true;
+      return false;
+    });
+    assert.ok(byWater && paths.length >= 10, 'seed ' + seed + ': the path reaches the lake (' + paths.length + ' blocks)');
+  }
+});
+
 test('five example memories hang on lantern posts at their landmarks', () => {
   for (const seed of [SEED, 777, 31337]) {
     const { world, res } = gen(seed);
