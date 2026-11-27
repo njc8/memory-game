@@ -1,0 +1,125 @@
+/* Lane U: HUD, controls panel, menus and lantern memories.
+   Paper and ink come only from the tokens in base.css (--paper, --ink, --paper-rgb, --ink-rgb), which the
+   renderer rewrites as the day turns, so everything here follows the time of day on its own.
+   Stacking inside #ui: HUD 0 (under the satchel screen), notes 1, toasts 4, note editor 6, menus 10.
+   No coloured strip on one edge of anything: colour is carried by fills, dots and glyphs. */
+
+/* ================================================================ shared paper card and buttons */
+.lh-card {
+  position: relative; box-sizing: border-box;
+  width: min(440px, 100%); max-height: 100%; overflow: auto;
+  display: grid; gap: 14px; justify-items: stretch;
+  background: rgba(var(--paper-rgb), 0.95); color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 22px 16px 24px 14px / 16px 24px 14px 22px;
+  padding: 24px 26px 22px;
+  box-shadow: 0 18px 50px rgba(20, 14, 8, 0.22), 0 2px 0 rgba(var(--ink-rgb), 0.08);
+  font-family: var(--font-body);
+}
+.lh-heading { margin: 0; font: 700 52px/0.95 var(--font-hand); text-wrap: balance; }
+.lh-lede { margin: 0; font: 500 25px/1.12 var(--font-hand); text-wrap: pretty; }
+.lh-fine { margin: 0; font-size: 12.5px; line-height: 1.45; opacity: 0.74; }
+
+.lh-btns, .lh-stack { display: flex; gap: 10px; }
+.lh-stack { flex-direction: column; }
+.lh-go, .lh-ghost, .lh-quiet, .lh-toggle {
+  -webkit-appearance: none; appearance: none; cursor: pointer; margin: 0;
+  transition: transform 0.16s cubic-bezier(0.3, 1.6, 0.5, 1), filter 0.2s, background-color 0.2s;
+}
+.lh-go {
+  flex: 1.5; font: 700 28px/1 var(--font-hand); color: var(--paper); background: var(--ink); border: 0;
+  border-radius: 14px 10px 15px 11px / 11px 15px 10px 14px; padding: 10px 16px 9px;
+}
+.lh-go:hover { filter: brightness(1.18); transform: rotate(-0.6deg) translateY(-1px); }
+.lh-go:active { transform: translateY(1px); }
+.lh-go--small { font-size: 26px; padding: 9px 26px 8px; }
+.lh-go--warn { background: var(--hurt); color: #fff8ee; }
+.lh-ghost {
+  flex: 1; font: 600 14px var(--font-body); color: var(--ink); background: transparent; padding: 10px 14px;
+  border: 1.5px solid rgba(var(--ink-rgb), 0.55); border-radius: 12px 9px 13px 10px / 10px 13px 9px 12px;
+}
+.lh-ghost--wide { font-size: 14.5px; }
+.lh-ghost:hover, .lh-toggle:hover { background: rgba(var(--ink-rgb), 0.07); }
+.lh-quiet {
+  font: 600 13px var(--font-body); color: var(--ink); opacity: 0.7; background: none; border: 0; padding: 4px 2px;
+  text-decoration: underline; text-decoration-style: wavy; text-decoration-color: rgba(var(--ink-rgb), 0.4); text-underline-offset: 4px;
+}
+.lh-quiet:hover { opacity: 1; }
+.lh-go:focus-visible, .lh-ghost:focus-visible, .lh-quiet:focus-visible, .lh-toggle:focus-visible, .lh-range:focus-visible, .lh-text:focus-visible {
+  outline: 2px dashed var(--ink); outline-offset: 3px;
+}
+
+/* sliders: an ink track filled up to the thumb (the fill is a background, not an edge) */
+.lh-field { display: grid; gap: 2px; }
+.lh-field.is-muted { opacity: 0.45; }
+.lh-label { display: flex; justify-content: space-between; align-items: baseline; font: 600 11px var(--font-body); letter-spacing: 0.12em; text-transform: uppercase; }
+.lh-label-text { font: 600 11px var(--font-body); letter-spacing: 0.12em; text-transform: uppercase; }
+.lh-val { font: 700 22px/1 var(--font-hand); letter-spacing: 0; text-transform: none; }
+.lh-range { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; margin: 0; background: transparent; cursor: pointer; --fill: 50%; }
+.lh-range::-webkit-slider-runnable-track {
+  height: 7px; border-radius: 99px; border: 1px solid rgba(var(--ink-rgb), 0.45);
+  background: linear-gradient(90deg, rgba(var(--ink-rgb), 0.62) var(--fill), rgba(var(--ink-rgb), 0.08) var(--fill));
+}
+.lh-range::-moz-range-track { height: 7px; border-radius: 99px; border: 1px solid rgba(var(--ink-rgb), 0.45); background: rgba(var(--ink-rgb), 0.08); }
+.lh-range::-moz-range-progress { height: 7px; border-radius: 99px; background: rgba(var(--ink-rgb), 0.62); }
+.lh-range::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -7.5px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink); }
+.lh-range::-moz-range-thumb { width: 17px; height: 17px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink); }
+
+.lh-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lh-toggle {
+  font: 600 13px var(--font-body); color: var(--ink); background: transparent; padding: 6px 12px 6px 30px; position: relative;
+  border: 1.5px solid rgba(var(--ink-rgb), 0.55); border-radius: 12px 9px 13px 10px / 10px 13px 9px 12px;
+}
+/* the state dot: filled ink when on, an empty ring when off */
+.lh-toggle::before {
+  content: ""; position: absolute; left: 11px; top: 50%; width: 10px; height: 10px; margin-top: -6px; border-radius: 50%;
+  border: 1.5px solid var(--ink); background: transparent; transition: background-color 0.2s;
+}
+.lh-toggle[aria-pressed="true"]::before { background: var(--ink); }
+
+/* ================================================================ menus overlay */
+#ui > .lh-menu {
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; box-sizing: border-box;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  background: radial-gradient(ellipse at center, rgba(var(--paper-rgb), 0.34) 0%, rgba(var(--paper-rgb), 0.12) 70%);
+  animation: lh-fade 0.35s ease-out both;
+}
+#ui > .lh-menu[data-kind="pause"] { background: rgba(var(--paper-rgb), 0.38); }
+#ui > .lh-menu[data-kind="death"] { background: radial-gradient(ellipse at center, rgba(var(--ink-rgb), 0.18) 0%, rgba(var(--ink-rgb), 0.5) 100%); animation-duration: 1.2s; }
+#ui > .lh-menu[data-kind="resume"] { background: rgba(var(--paper-rgb), 0.2); cursor: pointer; }
+.lh-menu .lh-card { animation: lh-rise 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+@keyframes lh-fade { from { opacity: 0; } }
+@keyframes lh-rise { from { opacity: 0; transform: translateY(14px) rotate(-0.6deg); } }
+
+.lh-card--title { width: min(420px, 100%); justify-items: center; text-align: center; padding: 26px 30px 22px; gap: 12px; }
+.lh-card--title .lh-actions, .lh-card--title .lh-stack { width: 100%; }
+.lh-lantern { width: 46px; height: 64px; color: var(--ink); position: relative; margin-top: -4px; }
+.lh-lantern::before {
+  content: ""; position: absolute; left: 50%; top: 56%; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 210, 122, 0.55) 0%, rgba(255, 210, 122, 0.18) 42%, rgba(255, 210, 122, 0) 70%);
+  animation: lh-flicker 3.2s ease-in-out infinite;
+}
+.lh-lantern svg { position: relative; display: block; width: 100%; height: 100%; }
+.lh-lantern .l-glass { fill: var(--glow); fill-opacity: 0.8; }
+.lh-lantern .l-metal { fill: var(--ink); fill-opacity: 0.82; }
+.lh-lantern .l-flame { fill: #e8913a; stroke: none; transform-origin: 20px 36px; animation: lh-flame 2.6s ease-in-out infinite; }
+@keyframes lh-flicker { 50% { opacity: 0.7; transform: scale(0.94); } }
+@keyframes lh-flame { 30% { transform: scale(0.92, 1.06) rotate(-3deg); } 70% { transform: scale(1.05, 0.95) rotate(2deg); } }
+.lh-title { margin: 0; font: 700 66px/0.9 var(--font-hand); letter-spacing: 0.005em; }
+.lh-card--title .lh-lede { font-size: 27px; opacity: 0.86; margin-top: -6px; }
+.lh-card--title .lh-fine { margin-top: 2px; }
+.lh-confirm { display: grid; gap: 10px; width: 100%; }
+.lh-ask { margin: 0; font: 600 25px/1.1 var(--font-hand); text-wrap: balance; }
+
+.lh-card--pause { width: min(380px, 100%); gap: 15px; }
+.lh-card--pause .lh-heading { font-size: 50px; }
+.lh-settings { display: grid; gap: 10px; padding: 14px 2px 2px; border-top: 1.5px dashed rgba(var(--ink-rgb), 0.3); }
+.lh-forget { display: flex; justify-content: center; }
+.lh-forget .lh-confirm { text-align: center; }
+
+.lh-card--death { width: min(480px, 100%); text-align: center; justify-items: center; gap: 16px; padding: 28px 28px 24px; }
+.lh-card--death .lh-heading { font-size: 54px; white-space: nowrap; }
+.lh-card--death .lh-lede span { display: block; }
+.lh-card--death .lh-go { width: 100%; }
+
+.lh-card--resume { width: auto; padding: 14px; border-radius: 18px 14px 20px 12px / 14px 20px 12px 18px; }
