@@ -16,7 +16,7 @@ export const CATEGORIES = [
   { key: 'materials', name: 'Materials' },
 ];
 
-const NOT_ITEMS = new Set(['water', 'deep_stone']);
+const NOT_ITEMS = new Set(['water', 'deep_stone', 'paper']);   // paper is the story's work, never a memory
 
 export const MATERIALS = [
   ['stick', 'Stick'],

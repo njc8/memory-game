@@ -4,7 +4,10 @@
 //   - sky light and block light from the light grid (caves dark and torch-lit, never pure black: a pitch-dark
 //     spot becomes a deep indigo wash drawn in chalk, the same language as night),
 //   - emissive vertices (lantern bodies, torch flames) that stay painted and glow,
-//   - a shadow strength uniform (shadows fade out as the sun or moon reaches the horizon).
+//   - a shadow strength uniform (shadows fade out as the sun or moon reaches the horizon),
+//   - the colour level (uColour = strength, radius of the paint around you; colour.js),
+//   - ink lines that belong to the sketch only: once a place is painted it is pure watercolour, its patterns
+//     a deeper shade of the same pigment (pitch-dark spots keep their chalk lines, the language of darkness).
 // Variants: solid, water (IS_WATER, transparent) and glass (IS_GLASS, transparent).
 import * as THREE from 'three';
 import { GLSL_TONE, GLSL_NOISE, palette } from './shared.js';
@@ -19,7 +22,7 @@ export function createMemoryUniforms(config) {
     uPaint: { value: new THREE.Vector2(r.paint[0], r.paint[1]) }, uSketch: { value: new THREE.Vector2(r.sketch[0], r.sketch[1]) },
     uExposure: palette.exposure, uTime: { value: 0 }, uNight: { value: 0 }, uShadowTint: { value: new THREE.Vector3(0.8, 0.82, 0.95) },
     uBlockLight: { value: new THREE.Color(1, 0.6, 0.25) }, uEmitI: { value: 1 }, uShadowK: { value: 1 },
-    uLamp: { value: 0 }, uCamDark: { value: 0 },
+    uLamp: { value: 0 }, uCamDark: { value: 0 }, uColour: { value: new THREE.Vector2(1, 1) },
   };
 }
 
@@ -43,6 +46,7 @@ uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uDarkPaper; uniform vec3 uC
 uniform sampler2D uMem; uniform vec2 uWorld; uniform vec2 uPaint; uniform vec2 uSketch;
 uniform float uExposure; uniform float uTime; uniform float uNight; uniform vec3 uShadowTint;
 uniform vec3 uBlockLight; uniform float uEmitI; uniform float uShadowK; uniform float uLamp; uniform float uCamDark;
+uniform vec2 uColour;
 varying vec3 vCol; varying vec3 vAcc; varying float vAo; varying vec2 vUvf; varying vec4 vEdges; varying float vKind;
 varying vec3 vWorld; varying vec3 vWN; varying vec3 vLit;
 ${GLSL_TONE}
@@ -99,6 +103,9 @@ gDark = (1.0 - smoothstep(0.03, 0.5, max(pow(vLit.x, 1.4), pow(vLit.y, 1.6)))) *
 `;
 
 // Paint where you are and where you have been; pencil sketch farther out; blank paper beyond.
+// The paint around you follows the colour level (uColour.x strength, uColour.y radius); the memory map
+// (where you have been, stamps) paints whatever the level. Ink lines, hatching and ink patterns are the
+// sketch's: they fade out as the paint rises, so a remembered place shows only watercolour.
 const MEM_MAIN = /* glsl */`
 {
   vec3 lin = gl_FragColor.rgb;
@@ -106,7 +113,7 @@ const MEM_MAIN = /* glsl */`
   float glow = vLit.z;
   float n = mFbm(vWorld * 0.13);
   float mem = texture2D(uMem, vWorld.xz / uWorld).r;
-  float paintNear = 1.0 - smoothstep(uPaint.x, uPaint.y, d + (n - 0.5) * 10.0);
+  float paintNear = uColour.x * (1.0 - smoothstep(uPaint.x * uColour.y, uPaint.y * uColour.y, d + (n - 0.5) * 10.0 * uColour.y));
   float paint = clamp(max(max(paintNear, mem), glow), 0.0, 1.0);
   float sketch = 1.0 - smoothstep(uSketch.x, uSketch.y, d + (n - 0.5) * 20.0);
   sketch = max(max(sketch, smoothstep(0.02, 0.2, mem)), glow);
@@ -128,8 +135,9 @@ const MEM_MAIN = /* glsl */`
   vec3 inkP = mix(uInk, uChalk, dark);
   col = mix(col, mix(uDarkPaper, pig, 0.2) * (0.9 + 0.2 * n), dark);
   col = mix(col, mix(uPaper, uDarkPaper, dark), 0.1);
+  // where a wash ends the pigment pools a little (soft and wide, never a drawn line)
   float rim = smoothstep(0.1, 0.4, paint) * (1.0 - smoothstep(0.4, 0.8, paint));
-  col *= 1.0 - 0.17 * rim;
+  col *= 1.0 - 0.12 * rim;
   float L = 0.0; float hatch = 0.0;
 #ifdef IS_WATER
   float rows = vWorld.z * 0.9 + sin(vWorld.x * 0.45) * 0.35;
@@ -154,10 +162,18 @@ const MEM_MAIN = /* glsl */`
   L *= 1.0 - smoothstep(55.0, 88.0, d);
   float soft = 1.0 - 0.45 * max(uNight, dark);
   float patP = gPat.x * (1.0 - 0.65 * dark);
-  vec3 painted = mix(col, inkP, max(L * 0.55, patP * 0.38) * soft);
+  // ink only where the world is still a sketch (and in the pitch dark, drawn in chalk)
+  float inkK = max(1.0 - smoothstep(0.1, 0.5, paint), dark);
+#ifdef IS_WATER
+  float pigK = L * 0.5;                         // ripples: a deeper stroke of the same wash
+#else
+  float pigK = patP;                            // plank seams, ore flecks: deeper pigment, not ink
+#endif
+  vec3 painted = col * (1.0 - 0.15 * pigK * soft * (1.0 - dark));
+  painted = mix(painted, inkP, max(L * 0.55, patP * 0.38) * soft * dark);
   vec3 sketchC = mix(paperL, inkL, 0.025 + max(shade, dark * 0.6) * 0.045);
-  sketchC = mix(sketchC, inkL, hatch * 0.22);
-  sketchC = mix(sketchC, inkL, max(L * 0.75, max(patP, gPat.z) * 0.42));
+  sketchC = mix(sketchC, inkL, hatch * 0.22 * inkK);
+  sketchC = mix(sketchC, inkL, max(L * 0.75, max(patP, gPat.z) * 0.42) * inkK);
   vec3 memC = mix(sketchC, painted, pow(paint, 0.8));
   gl_FragColor.rgb = mix(paperL, memC, sketch);
 #ifdef IS_WATER

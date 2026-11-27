@@ -14,6 +14,7 @@ import { displayOut, makeOutlineMaterial, palette, GLSL_NOISE } from '../render/
 import { MODELS } from './models.js';
 import { TYPES, WOOL_HEX } from './types.js';
 import { createParticles } from './particles.js';
+import { paintAround } from '../render/colour.js';
 
 // ------------------------------------------------------------------ textures
 function atlasTexture() {
@@ -212,6 +213,7 @@ uniform vec3 uPaperLin;
 uniform vec3 uCharcoalCol;
 uniform vec3 uChalk;
 uniform float uCharcoal;
+uniform float uGrey;
 varying vec4 vTint;
 varying vec4 vMisc;
 varying vec3 vObj;
@@ -231,6 +233,8 @@ const FRAG_MAIN = `
   diffuseColor.rgb *= texture2D(uAtlas, tuv).rgb;
   diffuseColor.rgb *= 0.9 + 0.16 * mNoise(vObj * 3.7);
   diffuseColor.rgb *= vShade;
+  // below full colour (story mode) an unpainted creature is a pencil-grey sketch like the land around it
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), uGrey * (1.0 - vMisc.w));
   diffuseColor.rgb = mix(uPaperLin, diffuseColor.rgb, 0.3 + 0.7 * vMisc.w);
   diffuseColor.rgb *= vTint.rgb;
   diffuseColor.rgb = mix(diffuseColor.rgb, uHurt, vTint.a * 0.75);
@@ -273,6 +277,7 @@ export function createView(game) {
     uPaperLin: { value: new THREE.Color('#f5ebdb') },
     uCharcoalCol: { value: new THREE.Color('#231e1c') },
     uChalk: { value: new THREE.Color('#d9d1bf') },
+    uGrey: { value: 0 },
   };
 
   function uniformsFor(model, outline) {
@@ -379,42 +384,8 @@ export function createView(game) {
 
   const particles = createParticles(scene, camera);
 
-  // Name tags for remote players: a paper label in the hand font.
-  const tags = new Map();
-  let tagKey = '', tagTimer = 0;
-  function cssVar(name, fallback) {
-    try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback; } catch (e) { return fallback; }
-  }
-  function drawTag(sprite, name) {
-    const c = sprite.material.map.image, g = c.getContext('2d');
-    g.clearRect(0, 0, c.width, c.height);
-    const paperRgb = cssVar('--paper-rgb', '245, 235, 219'), ink = cssVar('--ink', '#4f3f35');
-    g.font = '700 40px ' + cssVar('--font-hand', 'cursive');
-    const w = Math.min(c.width - 8, g.measureText(name).width + 36);
-    g.fillStyle = 'rgba(' + paperRgb + ', 0.82)';
-    g.beginPath();
-    if (g.roundRect) g.roundRect((c.width - w) / 2, 6, w, 52, 18); else g.rect((c.width - w) / 2, 6, w, 52);
-    g.fill();
-    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(name, c.width / 2, 34);
-    sprite.material.map.needsUpdate = true;
-  }
-  function tagFor(e) {
-    let s = tags.get(e.id);
-    if (s) return s;
-    const c = document.createElement('canvas'); c.width = 320; c.height = 64;
-    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-    s = new THREE.Sprite(displayOut(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }), false));
-    s.scale.set(1.25, 0.25, 1);
-    s.renderOrder = 3;
-    s.userData.name = e.name;
-    drawTag(s, e.name);
-    scene.add(s);
-    tags.set(e.id, s);
-    return s;
-  }
-
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eu = new THREE.Euler(0, 0, 0, 'YXZ');
+  const around = paintAround(1);
   const v3 = new THREE.Vector3(), sc = new THREE.Vector3(), dye = new THREE.Color(), sunTmp = { x: 0, y: 1, z: 0 };
   const dyeCache = new Map();
   const dyeOf = hex => { let c = dyeCache.get(hex); if (!c) { c = new THREE.Color(hex); dyeCache.set(hex, c); } return c; };
@@ -439,6 +410,8 @@ export function createView(game) {
       if (T.idle === 'peck') { const pk = Math.pow(Math.max(0, Math.sin(t * 8)), 6); hp = -0.25 - 0.95 * pk; dip = 0.3 * pk; }
       else if (T.idle === 'root') { hp = -0.55 + 0.12 * Math.sin(t * 7); dip = 0.45; hy = 0.15 * Math.sin(t * 2.3); }
       else { hp = -0.95; dip = 1; hy = 0.12 * Math.sin(t * 1.7); }
+    } else if (e.type === 'player' && e.puppet) {
+      hp = Math.max(-0.9, Math.min(0.9, e.pitch || 0));         // a friend's head follows where they look
     } else if (e.lookAt) {
       const dx = e.lookAt.x - b.pos.x, dz = e.lookAt.z - b.pos.z, headY = b.pos.y + b.h * 0.85;
       const want = Math.atan2(-dx, -dz) - e.yaw;
@@ -481,32 +454,23 @@ export function createView(game) {
       };
     },
 
-    forget(id) {
-      const s = tags.get(id);
-      if (s) { scene.remove(s); s.material.map.dispose(); s.material.dispose(); tags.delete(id); }
-    },
-
     sync(list, dt, now, animateOn = true) {
       game.time.sunDirection(sunTmp);
       shared.uSun.value.set(sunTmp.x, sunTmp.y, sunTmp.z);
       shared.uPaperLin.value.setRGB(palette.paper.x, palette.paper.y, palette.paper.z, THREE.SRGBColorSpace);
       shadowMat.opacity = 0.2 + 0.1 * palette.night;
       const cam = camera.position;
+      // paint: near the camera at the colour level (story mode), or wherever the memory map is painted
+      const R = game.renderer, level = R && typeof R.colorLevel === 'number' ? R.colorLevel : 1;
+      const memAt = R && R.memory && R.memory.at;
+      paintAround(level, around);
+      shared.uGrey.value = 1 - level;
       for (const type in batches) batches[type].n = 0;
       let ns = 0;
-      // name tags follow the paper and ink colours; look them up about once a second, only when needed
-      let retag = false;
-      tagTimer -= dt;
-      if (tags.size && tagTimer <= 0) {
-        tagTimer = 1;
-        const key = cssVar('--paper-rgb', '') + cssVar('--ink', '');
-        retag = key !== tagKey;
-        tagKey = key;
-      }
-
       for (let idx = 0; idx < list.length; idx++) {
         const e = list[idx], b = batches[e.type];
         if (!b || !e.look) continue;
+        if (e.hidden) continue;   // a friend who is down
         if (animateOn && !e.frozen) animate(e, dt, now);
         if (b.n >= b.cap) { alloc(b, b.cap * 2); }
         const i = b.n++, L = e.look, p = e.body.pos;
@@ -527,8 +491,9 @@ export function createView(game) {
         const flash = Math.max(0, 1 - (now - (e.hurtTime ?? -9)) / 0.3);
         A.iTint.array[o] = L.light[0]; A.iTint.array[o + 1] = L.light[1]; A.iTint.array[o + 2] = L.light[2]; A.iTint.array[o + 3] = flash;
         A.iAnim.array[o] = L.phase; A.iAnim.array[o + 1] = L.amp; A.iAnim.array[o + 2] = L.headYaw; A.iAnim.array[o + 3] = L.headPitch;
-        const dist = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z);
-        const paint = 1 - Math.min(1, Math.max(0, (dist - 34) / 30));
+        const dist = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z), rk = around.radius;
+        let paint = around.strength * (1 - Math.min(1, Math.max(0, (dist - 34 * rk) / (30 * rk))));
+        if (memAt && paint < 1) paint = Math.max(paint, memAt(p.x, p.z));
         A.iMisc.array[o] = diss; A.iMisc.array[o + 1] = L.fleece; A.iMisc.array[o + 2] = L.jit; A.iMisc.array[o + 3] = paint;
         dye.copy(dyeOf(e.type === 'sheep' ? WOOL_HEX[e.wool] || '#ffffff' : e.type === 'player' ? e.scarf || '#c4574a' : '#ffffff'));
         A.iDye.array[o] = dye.r; A.iDye.array[o + 1] = dye.g; A.iDye.array[o + 2] = dye.b; A.iDye.array[o + 3] = L.seed;
@@ -544,13 +509,6 @@ export function createView(game) {
           shadows.setMatrixAt(ns++, m4);
         }
 
-        // name tag
-        if (e.type === 'player') {
-          const tag = tagFor(e);
-          if (retag || tag.userData.name !== e.name) { tag.userData.name = e.name; drawTag(tag, e.name); }
-          tag.position.set(x, y + e.body.h + 0.42, z);
-          tag.visible = !e.dying;
-        }
       }
 
       for (const type in batches) {

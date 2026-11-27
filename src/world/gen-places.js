@@ -1,11 +1,12 @@
 // Places: the cabin from the first night (rebuilt from prototypes/memory-walk.html), its garden and
-// the worn path to the lake, stone outcrops with ore near spawn, and the spawn point looking at the
-// cabin. The generated world holds no lanterns and no written words; light comes from torches.
+// the worn path to the lake, stone outcrops with ore near the yard, and the yard point looking at the
+// cabin (where phase 1 spawned you; the story now wakes you at the desk inside, see gen-story.js).
+// The generated world holds no lanterns and no written words; light comes from torches.
 import { clamp } from './noise.js';
 
-// Spawn column, as an offset from the cabin centre: 9 blocks south, 4 east, so the first view takes in
+// The yard point, as an offset from the cabin centre: 9 blocks south, 4 east, so the view from it takes in
 // the south wall, the door side and the torch by the door.
-export const SPAWN_FROM_CABIN = { dx: 4, dz: 9 };
+export const YARD_FROM_CABIN = { dx: 4, dz: 9 };
 
 const set = (ctx, x, y, z, id) => ctx.world.setRaw(x, y, z, id);
 const get = (ctx, x, y, z) => ctx.world.get(x, y, z);
@@ -30,7 +31,7 @@ function reserve(ctx, x, z, r) {
 
 export function buildPlaces(ctx) {
   const cabin = buildCabin(ctx);
-  reserve(ctx, cabin.x + SPAWN_FROM_CABIN.dx, cabin.z + SPAWN_FROM_CABIN.dz, 1);
+  reserve(ctx, cabin.x + YARD_FROM_CABIN.dx, cabin.z + YARD_FROM_CABIN.dz, 1);
   buildGarden(ctx, cabin);
   doorTorch(ctx, cabin);
   layPath(ctx, cabin);
@@ -61,13 +62,10 @@ function buildCabin(ctx) {
     const r = 3 - k;
     for (let z = Z - r; z <= Z + r; z++) for (let x = X - r; x <= X + r; x++) set(ctx, x, hb + 4 + k, z, B.bricks);
   }
-  // inside: a torch on the floor in the corner, a chest under the west window, the crafting table beside it
-  set(ctx, X - 1, hb + 1, Z - 1, B.torch);
-  set(ctx, X - 1, hb + 1, Z, B.chest);
-  set(ctx, X - 1, hb + 1, Z + 1, B.crafting_table);
+  // the room inside is furnished by the story prologue (gen-story.js)
   reserve(ctx, X, Z, 4);
   const cabin = { x: X, z: Z, y: hb, cx0, cx1, cz0, cz1, door: { x: cx1, y: hb + 1, z: Z } };
-  Object.assign(ctx.info.cabin, { door: cabin.door, torch: { x: X - 1, y: hb + 1, z: Z - 1 }, table: { x: X - 1, y: hb + 1, z: Z + 1 }, chest: { x: X - 1, y: hb + 1, z: Z } });
+  ctx.info.cabin.door = cabin.door;
   return cabin;
 }
 
@@ -113,7 +111,7 @@ const BOULDER_ORES = [['coal_ore', 'coal_ore', 'iron_ore'], ['coal_ore', 'iron_o
 
 function placeBoulders(ctx, cab) {
   const { B, sx, sea } = ctx, rand = ctx.rand(71), nB = ctx.noise(71);
-  const spx = cab.x + SPAWN_FROM_CABIN.dx, spz = cab.z + SPAWN_FROM_CABIN.dz;
+  const spx = cab.x + YARD_FROM_CABIN.dx, spz = cab.z + YARD_FROM_CABIN.dz;
   const want = 3 + (rand() < 0.5 ? 1 : 0), placed = [];
   for (const [ox, oz] of BOULDER_SITES) {
     if (placed.length >= want) break;
@@ -158,9 +156,10 @@ function placeBoulders(ctx, cab) {
   ctx.info.boulders = placed;
 }
 
-// Spawn: on the cabin yard south of the cabin, two clear blocks for the body, looking at the cabin.
-export function placeSpawn(ctx) {
-  const c = ctx.info.cabin, x = c.x + SPAWN_FROM_CABIN.dx, z = c.z + SPAWN_FROM_CABIN.dz;
+// The yard point: on the cabin yard south of the cabin, two clear blocks for the body, looking at the
+// cabin. Phase 1 spawned you here; now it is a wake point the story can use once the prologue is over.
+export function placeYard(ctx) {
+  const c = ctx.info.cabin, x = c.x + YARD_FROM_CABIN.dx, z = c.z + YARD_FROM_CABIN.dz;
   const g = ctx.world.topY(x, z);
   set(ctx, x, g + 1, z, 0);
   set(ctx, x, g + 2, z, 0);

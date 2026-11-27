@@ -179,7 +179,7 @@ test('mouse look follows sensitivity and pitch is clamped', () => {
   assert.equal(p.pitch, -1.55);
 });
 
-test('title drift moves only the camera, and is kept when play starts', () => {
+test('title drift moves only the camera; play starts on that heading, then turns back to the spawn view', () => {
   const { game, ctl, p } = setup();
   game.mode = 'title';
   for (let i = 0; i < 300; i++) ctl.placeCamera(1 / 60);
@@ -190,7 +190,16 @@ test('title drift moves only the camera, and is kept when play starts', () => {
   game.bus.emit('mode', { mode: 'play', prev: 'title' });
   assert.ok(Math.abs(p.yaw - camYaw) < 1e-9);
   ctl.update(1 / 60);
-  assert.ok(Math.abs(game.renderer.camera.rotation.y - camYaw) < 1e-9, 'no snap');
+  assert.ok(Math.abs(game.renderer.camera.rotation.y - camYaw) < 0.01, 'no snap');
+  let last = Math.abs(game.renderer.camera.rotation.y);
+  for (let i = 0; i < 150; i++) {
+    ctl.update(1 / 60);
+    const now = Math.abs(game.renderer.camera.rotation.y);
+    assert.ok(now <= last + 1e-12, 'eases one way');
+    last = now;
+  }
+  assert.ok(Math.abs(p.yaw) < 1e-9, 'back on the spawn heading after a couple of seconds, yaw ' + p.yaw);
+  assert.ok(Math.abs(game.renderer.camera.rotation.y) < 1e-9);
 });
 
 test('hurt tilts the camera briefly', () => {

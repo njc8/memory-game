@@ -2,6 +2,11 @@
 // without pointer lock, optionally runs a lane script inside the page, and saves screenshots.
 //
 //   node tests/smoke.mjs --lane R --port 8102 [--out /abs/dir] [--eval tests/lanes/r.js] [--wait 2500] [--size 1280x800]
+//                        [--query 'mode=host&name=Ada'] [--relay]
+//
+// --query adds URL parameters after ?debug (the launch mode, room, name, relay: src/config.js).
+// --relay serves the page through relay/server.js instead of the built-in static server, so the same origin
+// also has the multiplayer relay at /relay (a host page and joining iframes then talk over real WebSockets).
 //
 // Takes a heavy slot (~/.claude/scripts/heavy-slot.sh) for the whole Chrome run and always gives it back.
 // The --eval file must contain the BODY of an async function; it receives `game` (window.__game),
@@ -18,6 +23,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const port = Number(args.port || 8130);
 const lane = String(args.lane || 'smoke');
 const out = args.out ? path.resolve(String(args.out)) : null;
+const query = args.query && args.query !== true ? '&' + String(args.query).replace(/^[?&]+/, '') : '';
 const [w, h] = String(args.size || '1280x800').split('x').map(Number);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const slotScript = process.env.HOME + '/.claude/scripts/heavy-slot.sh';
@@ -27,7 +33,8 @@ if (out) fs.mkdirSync(out, { recursive: true });
 // A small static server in this process. Python's http.server dropped module requests under the
 // burst of parallel imports at boot, which made lanes randomly fall back to their stubs.
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.md': 'text/plain' };
-const server = http.createServer((req, res) => {
+let relay = null;
+const server = args.relay ? null : http.createServer((req, res) => {
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   let file = path.join(root, url.endsWith('/') ? url + 'index.html' : url);
   if (!file.startsWith(root)) { res.writeHead(403); res.end(); return; }
@@ -37,7 +44,11 @@ const server = http.createServer((req, res) => {
     res.end(buf);
   });
 });
-await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
+if (args.relay) {
+  const { createRelay } = await import('../relay/server.js');
+  relay = createRelay({ port, host: '127.0.0.1', root, log: null });
+  await relay.listen();
+} else await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
 slot('wait');
 let browser, code = 0;
 try {
@@ -53,7 +64,7 @@ try {
   page.on('requestfailed', r => { if (!r.url().includes('fonts.g')) logs.push('requestfailed: ' + r.url()); });
   await page.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
   const t0 = Date.now();
-  await page.goto(`http://127.0.0.1:${port}/?debug`, { waitUntil: 'load' });
+  await page.goto(`http://127.0.0.1:${port}/?debug${query}`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__game && window.__game.mode === 'title', { timeout: 60000 });
   const bootMs = Date.now() - t0;
   await sleep(Number(args.wait || 1500));
@@ -78,6 +89,6 @@ try {
 } finally {
   if (browser) await browser.close();
   slot('give');
-  server.close();
+  if (relay) await relay.close(); else server.close();
 }
 process.exit(code);

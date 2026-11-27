@@ -1,0 +1,252 @@
+// Boot of every launch mode, for
+//   node tests/smoke.mjs --lane M2 --port 8206 --eval tests/e2e-modes.eval.js --out <dir>
+// The smoke page itself is story mode (?debug). A host and a client boot in two iframes on the same page and
+// talk over the loopback relay (BroadcastChannel), so one headless Chrome covers all three modes.
+// Every check is PASS or FAIL with what it saw; a lane that has not landed yet shows up as a FAIL naming it.
+const log = [];
+const check = (name, ok, extra) => log.push((ok ? 'PASS ' : 'FAIL ') + name + (extra !== undefined ? ' ' + JSON.stringify(extra) : ''));
+const until = async (fn, ms = 10000, every = 100) => {
+  const t0 = performance.now();
+  for (;;) {
+    let v = null;
+    try { v = fn(); } catch (e) { v = null; }
+    if (v) return v;
+    if (performance.now() - t0 > ms) return null;
+    await sleep(every);
+  }
+};
+const replay = g => { if (g.mode !== 'play') g.debugPlay(); };
+const keyOf = (g, id) => (g.items.itemOfBlock ? g.items.itemOfBlock(id) : String(id));
+const solidAt = (g, x, y, z) => { const id = g.world.get(x, y, z); return id !== 0 && !/water|tall_grass|flower|torch|lantern|sign/.test(keyOf(g, id) || ''); };
+const freeAt = (g, x, y, z) => { const id = g.world.get(x, y, z); return id === 0 || /tall_grass|flower/.test(keyOf(g, id) || ''); };
+function aim(g, tx, ty, tz) {
+  const p = g.localPlayer, ex = p.body.pos.x, ey = p.body.pos.y + g.config.player.eye, ez = p.body.pos.z;
+  const dx = tx - ex, dy = ty - ey, dz = tz - ez;
+  p.yaw = Math.atan2(-dx, -dz); p.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+}
+// Stand the player on open ground about `r` blocks from (x, y, z).
+function standBeside(g, x, y, z, r = 2) {
+  const p = g.localPlayer, fx = Math.floor(x), fz = Math.floor(z);
+  for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) {
+    for (const dy of [0, 1, -1]) {
+      const cx = fx + dx, cz = fz + dz, cy = Math.floor(y) + dy;
+      if (solidAt(g, cx, cy - 1, cz) && freeAt(g, cx, cy, cz) && freeAt(g, cx, cy + 1, cz)) {
+        p.body.pos.x = cx + 0.5; p.body.pos.y = cy; p.body.pos.z = cz + 0.5; p.body.vel.x = p.body.vel.y = p.body.vel.z = 0;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+// Cells at the player's feet level, 2 to 3 blocks away, where `ok` holds for the cell, the one above it and
+// the two between, so nothing stands in the line to it.
+function cellsBeside(g, ok) {
+  const p = g.localPlayer, fx = Math.floor(p.body.pos.x), fy = Math.floor(p.body.pos.y), fz = Math.floor(p.body.pos.z), out = [];
+  for (const [dx, dz] of [[0, -2], [2, 0], [-2, 0], [0, 2], [0, -3], [3, 0], [-3, 0], [0, 3]]) {
+    const x = fx + dx, z = fz + dz, mx = fx + Math.sign(dx), mz = fz + Math.sign(dz);
+    if (ok(x, fy, z) && ok(x, fy + 1, z) && ok(mx, fy, mz) && ok(mx, fy + 1, mz)) out.push({ x, y: fy, z });
+  }
+  return out;
+}
+const key = (win, type, code) => win.document.dispatchEvent(new win.KeyboardEvent(type, { code, key: code === 'Space' ? ' ' : code, bubbles: true }));
+const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseEvent(type, { button, bubbles: true, cancelable: true, clientX: 300, clientY: 200 }));
+
+// ================================================================ story (this page)
+{
+  const g = game, W = g.world;
+  check('story: launch mode with survival rules', g.launch && g.launch.mode === 'story' && g.config.creative === null && g.config.mobs.hostileCap > 0,
+    { mode: g.launch && g.launch.mode, creative: g.config.creative, hostileCap: g.config.mobs.hostileCap });
+  check('story: no net in story mode', g.net === null);
+  check('story: the story engine is the real one (lane S)', !!g.story && !g.story.isStub);
+  check('story: the story pages are the real ones (lane J)', !!g.storyUi && !g.storyUi.isStub);
+  const pl = g.places || {};
+  check('story: generate() built the prologue (desk, cabin, flower; lane V1)', !!(pl.desk && pl.cabin && pl.flower), { keys: Object.keys(pl) });
+  check('story: the untouched surface is kept for digging down', !!g.surface && g.surface.length === W.sx * W.sz);
+  const st = g.story && g.story.state;
+  check('story: the prologue holds time still', !!st && st.phase === 'prologue' && g.time.speed === 0, { phase: st && st.phase, speed: g.time.speed });
+  await shot('modes-01-story');
+
+  // the name editor opens as its own mode and Esc closes it like a sign
+  replay(g); await sleep(100);
+  const opened = g.openOverlay('name');
+  check('story: openOverlay("name") enters the name mode', opened && g.mode === 'name', { mode: g.mode });
+  key(window, 'keydown', 'Escape'); key(window, 'keyup', 'Escape');
+  check('story: Esc closes the name mode', g.mode === 'resuming', { mode: g.mode });
+  await sleep(900); replay(g); await sleep(100);
+
+  // right click on a sheep goes to entities.interact (lane V2 names it)
+  const ents = g.entities;
+  const at = e => (e.body ? e.body.pos : e);             // entities keep their position on their body
+  const sheep = await until(() => ents.list.find(e => e.type === 'sheep' && !e.dying && Math.hypot(at(e).x - g.localPlayer.body.pos.x, at(e).z - g.localPlayer.body.pos.z) < 60), 6000);
+  if (!sheep) check('story: a sheep to right click', false, { types: [...new Set(ents.list.map(e => e.type))] });
+  else if (typeof ents.interact !== 'function') check('story: right click on a sheep calls entities.interact', false, 'entities.interact is missing (lane V2)');
+  else {
+    const calls = [], real = ents.interact;
+    ents.interact = (...a) => { calls.push(a); return real.apply(ents, a); };
+    const ex = () => at(sheep).x, ez = () => at(sheep).z, ey = () => at(sheep).y;
+    // The sheep keeps grazing, so the player keeps standing beside it until the crosshair is on it.
+    let clicked = false, stood = 0, far = 0;
+    const me = g.localPlayer.body.pos;
+    for (let i = 0; i < 80 && !clicked; i++) {
+      if (i % 10 === 0 || Math.hypot(ex() - me.x, ez() - me.z) > 2.8) {
+        if (standBeside(g, ex(), ey(), ez(), 2)) stood++; else far++;
+      }
+      aim(g, ex(), ey() + 0.6, ez());
+      await sleep(50);
+      const t = g.interaction.target;
+      if (t && t.kind === 'entity' && t.entity === sheep) {
+        mouse(window, document.getElementById('game'), 'mousedown', 2);
+        await sleep(80);
+        mouse(window, document, 'mouseup', 2);
+        clicked = true;
+      }
+    }
+    await sleep(300);
+    ents.interact = real;
+    check('story: right click on a sheep calls entities.interact once with the player', clicked && calls.length === 1 && calls[0][0] === sheep.id && calls[0][1] === g.localPlayer.id,
+      { aimed: clicked, calls: calls.length, mode: g.mode, stood, noGround: far });
+    check('story: the sheep asks for a name (mode name)', g.mode === 'name', { mode: g.mode });
+    await shot('modes-02-name-a-sheep');
+    if (g.mode === 'name') { key(window, 'keydown', 'Escape'); key(window, 'keyup', 'Escape'); await sleep(900); }
+    replay(g);
+  }
+
+  const wrote = g.save.write(g), loaded = g.save.load();
+  check('story: the save carries the story (lane M1 save.js)', wrote && !!loaded && !!loaded.story && loaded.story.phase === (st && st.phase),
+    { story: loaded && loaded.story ? loaded.story.phase : null });
+}
+
+// ================================================================ host and join (two iframes)
+function frame(query, left) {
+  const f = document.createElement('iframe');
+  f.src = '/?debug&' + query;
+  f.style.cssText = 'position:fixed;top:24px;left:' + left + 'px;width:600px;height:375px;border:2px solid #4f3f35;z-index:1000;background:#fff';
+  document.body.appendChild(f);
+  return f;
+}
+const gameIn = f => (f.contentWindow && f.contentWindow.__game) || null;
+const atTitle = f => { const g = gameIn(f); return g && g.mode === 'title' ? g : null; };
+const loadingText = f => { const el = f.contentDocument && f.contentDocument.getElementById('loading-text'); return el ? el.textContent : null; };
+const frames = [];
+
+const hostF = frame('mode=host&relay=loopback', 20); frames.push(hostF);
+const host = await until(() => atTitle(hostF), 30000);
+check('host: boots to the title card', !!host, host ? undefined : { loading: loadingText(hostF) });
+let room = null;
+if (host) {
+  const C = host.config.creative;
+  check('host: launch mode with creative rules', host.launch.mode === 'host' && !!C && C.pvp && host.config.mobs.hostileCap === 0 && host.seed === C.seed,
+    { mode: host.launch.mode, seed: host.seed, hostileCap: host.config.mobs.hostileCap });
+  check('host: no story in multiplayer', host.story === null && host.storyUi === null);
+  const s = host.world.spawn, cx = Math.floor(s.x), cz = Math.floor(s.z);
+  const tops = [];
+  for (let dz = -4; dz <= 4; dz += 2) for (let dx = -4; dx <= 4; dx += 2) tops.push(host.world.topY(cx + dx, cz + dz));
+  check('host: the flat world (grass at y 30 around the spawn; lane V1)', tops.every(t => t === 30), { tops: [...new Set(tops)] });
+  check('host: every item remembered at join', host.localPlayer.unlocked.size === host.items.ITEMS.length,
+    { unlocked: host.localPlayer.unlocked.size, items: host.items.ITEMS.length });
+  check('host: game.makePlayer builds a Player with everything remembered', (() => { const q = host.makePlayer('probe', 'Probe'); return q.name === 'Probe' && q.unlocked.size === host.items.ITEMS.length && q.inventory && q.body; })());
+  check('host: the net is the real one, as host (lane M1)', !!host.net && !host.net.isStub && host.net.role === 'host', host.net && { role: host.net.role, status: host.net.status, stub: !!host.net.isStub });
+  room = await until(() => host.net && host.net.room, 10000);
+  check('host: has a room code', !!room, { room });
+}
+
+let client = null;
+if (room) {
+  const joinF = frame('mode=join&room=' + encodeURIComponent(room) + '&name=Sam&relay=loopback', 660); frames.push(joinF);
+  client = await until(() => atTitle(joinF), 40000);
+  check('join: boots to the title card after net.ready', !!client, client ? undefined : { loading: loadingText(joinF) });
+  if (client) {
+    check('join: launch mode, client net, creative rules', client.launch.mode === 'join' && client.net && client.net.role === 'client' && !!client.config.creative,
+      { role: client.net && client.net.role, status: client.net && client.net.status });
+    check('join: the same world seed as the host', client.seed === host.seed, { client: client.seed, host: host.seed });
+    check('join: named from the URL, everything remembered', client.localPlayer.name === 'Sam' && client.localPlayer.unlocked.size === client.items.ITEMS.length,
+      { name: client.localPlayer.name, unlocked: client.localPlayer.unlocked.size });
+    check('join: never saves, never spawns creatures of its own', client.save.write(client) === false && client.config.mobs.passiveCap === 0 && client.config.mobs.hostileCap === 0);
+    const joined = await until(() => [...host.players.values()].some(q => q.name === 'Sam'), 5000);
+    check('host: holds the joined player', !!joined, { players: [...host.players.values()].map(q => q.name) });
+
+    // a block placed on the host shows up on the client, and the client breaks it through the host
+    const hp = host.localPlayer, planks = host.items.blockOf('oak_planks');
+    const spot = cellsBeside(host, (x, y, z) => host.world.get(x, y, z) === 0)[0] || { x: 0, y: 0, z: 0 };
+    const { x: bx, y: by, z: bz } = spot;
+    const placed = host.authority.placeBlock(hp.id, bx, by, bz, 'oak_planks');
+    const seen = await until(() => client.world.get(bx, by, bz) === planks, 4000);
+    check('net: a block placed on the host reaches the client', placed && !!seen, { placed, client: client.world.get(bx, by, bz) });
+    await sleep(600);
+    const asked = client.authority.breakBlock(client.localPlayer.id, bx, by, bz);
+    const gone = await until(() => host.world.get(bx, by, bz) === 0 && client.world.get(bx, by, bz) === 0, 4000);
+    check('net: the client breaks it through the host', !!gone, { asked, host: host.world.get(bx, by, bz), client: client.world.get(bx, by, bz) });
+    await sleep(300);
+    let diff = 0;
+    for (let i = 0; i < host.world.data.length; i++) if (host.world.data[i] !== client.world.data[i]) diff++;
+    check('net: host and client hold the same world', diff === 0, { differentCells: diff });
+
+    client.debugPlay(); await sleep(600);
+    await shot('modes-03-host-and-join');
+  }
+}
+
+// creative breaking with a real held mouse button on the host: a stone block by hand
+if (host) {
+  const hw = hostF.contentWindow, hp = host.localPlayer, canvas = hostF.contentDocument.getElementById('game');
+  host.debugPlay(); await sleep(150);
+  // away from the spawn, where the other player stands, onto open ground
+  const sp = host.world.spawn;
+  for (const [dx, dz] of [[12, 0], [-12, 0], [0, 12], [0, -12]]) {
+    const x = Math.floor(sp.x) + dx, z = Math.floor(sp.z) + dz, y = host.world.topY(x, z) + 1;
+    if (solidAt(host, x, y - 1, z) && freeAt(host, x, y, z) && freeAt(host, x, y + 1, z)) {
+      hp.body.pos.x = x + 0.5; hp.body.pos.y = y; hp.body.pos.z = z + 0.5; hp.body.vel.x = hp.body.vel.y = hp.body.vel.z = 0;
+      break;
+    }
+  }
+  await sleep(300);
+  // a stone block in an open cell (air, water or plants) beside the player, with the crosshair on it
+  const open = (x, y, z) => freeAt(host, x, y, z) || /water/.test(keyOf(host, host.world.get(x, y, z)) || '');
+  const stone = host.items.blockOf('stone');
+  let cell = null, placed = false;
+  for (const c of cellsBeside(host, open)) {
+    if (!host.authority.placeBlock(hp.id, c.x, c.y, c.z, 'stone')) continue;
+    placed = true;
+    aim(host, c.x + 0.5, c.y + 0.5, c.z + 0.5);
+    const onIt = await until(() => { const t = host.interaction.target; return t && t.kind === 'block' && t.x === c.x && t.y === c.y && t.z === c.z; }, 800, 50);
+    if (onIt) { cell = c; break; }
+  }
+  const { x: sx, y: sy, z: sz } = cell || { x: 0, y: 0, z: 0 };
+  let ms = null;
+  if (cell && host.world.get(sx, sy, sz) === stone) {
+    const t0 = performance.now();
+    mouse(hw, canvas, 'mousedown', 0);
+    const broke = await until(() => host.world.get(sx, sy, sz) !== stone, 3000, 16);
+    mouse(hw, hw.document, 'mouseup', 0);
+    ms = broke ? Math.round(performance.now() - t0) : null;
+  }
+  check('host: holding left breaks stone by hand in a moment (creative)', ms !== null && ms < 700,
+    { ms, cell, placed, target: host.interaction.target && host.interaction.target.kind, mode: host.mode });
+
+  // flying with a real double tap of Space, then Shift down until it lands
+  replay(host); await sleep(200);
+  const y0 = hp.body.pos.y;
+  key(hw, 'keydown', 'Space'); await sleep(90); key(hw, 'keyup', 'Space'); await sleep(90);
+  key(hw, 'keydown', 'Space'); await sleep(700); key(hw, 'keyup', 'Space'); await sleep(300);
+  const climbed = hp.body.pos.y - y0;
+  check('host: a double tap of Space flies and Space climbs', host.controller.flying === true && hp.flying === true && climbed > 2,
+    { flying: host.controller.flying, climbed: +climbed.toFixed(2) });
+  await shot('modes-04-host-flying');
+  key(hw, 'keydown', 'ShiftLeft');
+  const landed = await until(() => host.controller.flying === false, 4000, 50);
+  key(hw, 'keyup', 'ShiftLeft');
+  check('host: Shift sinks and touching down ends the flight', !!landed && hp.body.onGround, { flying: host.controller.flying, y: +hp.body.pos.y.toFixed(2) });
+}
+
+// a room nobody hosts: the client says so on the loading screen and offers the way back
+if (room) {
+  const lostF = frame('mode=join&room=NOBODY&name=Kim&relay=loopback', 340); frames.push(lostF);
+  const said = await until(() => !!(lostF.contentDocument && lostF.contentDocument.querySelector('#loading a')), 40000, 250);
+  const back = lostF.contentDocument && lostF.contentDocument.querySelector('#loading a');
+  check('join: an unknown room says so, with a way back to the title', !!said && !!back && !/mode=join/.test(back.href) && !/remembering|finding/.test(loadingText(lostF) || ''),
+    { text: loadingText(lostF), back: back && back.href });
+  await shot('modes-05-unknown-room');
+}
+
+for (const f of frames) f.remove();
+return log;

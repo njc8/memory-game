@@ -431,4 +431,23 @@ export const SOUNDS = {
       t += len + rand(0.02, 0.07);
     }
   },
+  // A tick on the story's crayon notebook: two waxy strokes (the short one down, the long one up), lower
+  // and grainier than the pencil, then one small bell, because doing it was the point.
+  'story:tick'(E, o, S) {
+    const r = vary(0.06), v = begin(E, o, { bus: 'ui', peak: 0.22, dur: 2, wet: 0.35, prio: 4 });
+    if (!v) return;
+    const t = v.t;
+    const stroke = (t0, len, f0, f1, peak) => {
+      burst(v, v.out, { t: t0, f: f0 * r, f2: f1 * r, q: 1.3, peak, a: 0.014, d: len });
+      for (let tt = t0; tt < t0 + len; tt += rand(0.014, 0.022)) {
+        burst(v, v.out, { t: tt, f: rand(800, 1700) * r, q: 3, peak: peak * rand(0.25, 0.5), a: 0.001, d: 0.012 });
+      }
+    };
+    stroke(t, 0.07, 1500, 1050, 0.5);
+    stroke(t + 0.1, 0.17, 1050, 1900, 0.55);
+    const m = pick([81, 83, 86]);
+    bell(v, v.out, mtof(m), t + 0.3, 0.055, 1.4);
+    piano(v, v.out, mtof(m - 12), t + 0.3, 0.022, 1.0);
+    if (S && S.duck) S.duck(1.2);
+  },
 };

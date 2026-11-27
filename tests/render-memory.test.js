@@ -59,3 +59,20 @@ test('toBytes / fromBytes round-trip the permanent memory', () => {
   assert.ok(Math.abs(b.at(12, 30) - 0.7) < 0.01);
   assert.equal(b.fromBytes(new Uint8Array(5)), false, 'wrong size is ignored');
 });
+
+test('colour level: at strength 0 walking paints nothing, but stamps still do', () => {
+  const m = createMemoryMap(flatWorld());
+  for (let t = 0; t < 2; t += 1 / 60) m.update(1 / 60, { x: 32.5, y: 11, z: 32.5 }, true, 0, 0.3);
+  assert.equal(m.at(32, 32), 0, 'no trail');
+  m.stamp(20.5, 20.5, 2.6, 1, true);
+  assert.ok(m.at(20, 20) > 0.99, 'the stamp paints');
+});
+
+test('colour level: a weaker, smaller trail at a low level', () => {
+  const m = createMemoryMap(flatWorld());
+  for (let t = 0; t < 2; t += 1 / 60) m.update(1 / 60, { x: 32.5, y: 11, z: 32.5 }, true, 0.4, 0.5);
+  assert.ok(Math.abs(m.at(32, 32) - 0.4) < 0.01, 'capped at the strength: ' + m.at(32, 32));
+  assert.equal(m.at(32 + 4, 32), 0, 'radius 3.5 instead of 7');
+  run(m, 30, null);
+  assert.ok(Math.abs(m.at(32, 32) - 0.4 * 0.62) < 0.01, 'remembered at 62% of that');
+});

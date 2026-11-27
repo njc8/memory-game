@@ -1,0 +1,201 @@
+/* Lane J (phase 2): the story's two pages, the ending card, the mode picker and join form, the room code,
+   the creature name editor and the names that float above creatures.
+   Paper and ink come only from the base.css tokens, so the notebook and the cards follow the time of day.
+   The one exception on purpose is the work list: it is the only digital thing in the game, a cool grey
+   notification panel in clean system type, so it keeps its own --work-* greys (they dim a little at night).
+   Crayon colours live in the doodle canvases (src/ui/story-crayon.js), like --hurt and --glow.
+   Stacking inside #ui: story pages 0 (with the HUD), floating names 1, ending card 3, menus 10.
+   No coloured strip on one edge of anything: colour is carried by fills, dots and glyphs. */
+
+/* ================================================================ the story column (top right, under the time dial) */
+#ui > .st-story {
+  position: fixed; z-index: 0; pointer-events: none;
+  right: max(16px, env(safe-area-inset-right, 0px)); top: 104px;
+  display: grid; justify-items: end; gap: 14px; transform-origin: top right;
+}
+#ui > .st-story * { pointer-events: none; }
+
+/* ---------------------------------------------------------------- the work list: grey, typed, tidy */
+.st-work {
+  --work-bg: rgba(237, 239, 242, 0.94);
+  --work-head: rgba(226, 229, 234, 0.96);
+  --work-text: #464a51;
+  --work-quiet: #8a9099;
+  --work-line: rgba(52, 58, 66, 0.11);
+  --work-dot: #7d8ea6;
+  --font-work: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  position: relative; box-sizing: border-box; width: 258px; overflow: hidden;
+  background: var(--work-bg); color: var(--work-text);
+  border: 1px solid rgba(40, 44, 50, 0.12); border-radius: 7px;
+  box-shadow: 0 8px 22px rgba(18, 22, 28, 0.16), 0 1px 2px rgba(18, 22, 28, 0.08);
+  font: 400 12.5px/1.3 var(--font-work); letter-spacing: 0; -webkit-font-smoothing: antialiased;
+  transform-origin: top right;
+  transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.3, 0.8, 0.3, 1);
+}
+.st-story[data-night="true"] .st-work { --work-bg: rgba(214, 218, 226, 0.84); --work-head: rgba(204, 209, 218, 0.9); }
+.st-work-head {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px 7px;
+  background: var(--work-head); border-bottom: 1px solid var(--work-line);
+  font-weight: 600; font-size: 13px;
+}
+.st-env { display: block; width: 15px; height: 11px; color: var(--work-quiet); flex: none; }
+.st-env svg { display: block; width: 100%; height: 100%; }
+.st-count { display: inline-block; font-variant-numeric: tabular-nums; transform-origin: left center; }
+.st-count.is-bump { animation: st-bump 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes st-bump { 30% { transform: scale(1.12); } }
+
+.st-pin {
+  display: flex; align-items: center; gap: 8px; padding: 7px 12px;
+  border-bottom: 1px solid var(--work-line); font-weight: 600; white-space: nowrap;
+}
+.st-pin-glyph { display: block; width: 9px; height: 9px; flex: none; color: var(--work-dot); }
+.st-pin[data-kind="clear"] .st-pin-glyph { width: 12px; height: 12px; color: var(--work-quiet); }
+.st-pin-glyph svg { display: block; width: 100%; height: 100%; }
+.st-pin-text { overflow: hidden; text-overflow: ellipsis; }
+
+.st-rows { list-style: none; margin: 0; padding: 0; }
+.st-row {
+  display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; align-items: center; gap: 9px;
+  padding: 6px 12px; max-height: 40px; box-sizing: border-box; overflow: hidden; white-space: nowrap;
+  border-bottom: 1px solid var(--work-line);
+}
+.st-row:last-child { border-bottom-color: transparent; }
+.st-dot { display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--work-dot); }
+.st-subj { overflow: hidden; text-overflow: ellipsis; }
+.st-time { color: var(--work-quiet); font-size: 11px; font-variant-numeric: tabular-nums; }
+.st-row.is-new { animation: st-row-in 0.45s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+@keyframes st-row-in { from { max-height: 0; padding-top: 0; padding-bottom: 0; opacity: 0; transform: translateY(-8px); } }
+.st-row.is-done { animation: st-row-done 0.55s ease-in forwards; }
+@keyframes st-row-done {
+  45% { opacity: 0.5; transform: translateX(16px); max-height: 40px; padding-top: 6px; padding-bottom: 6px; }
+  to { opacity: 0; transform: translateX(26px); max-height: 0; padding-top: 0; padding-bottom: 0; }
+}
+.st-row.is-gone { animation: st-row-gone 0.45s ease forwards; }
+@keyframes st-row-gone { to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; } }
+
+/* the pencil line drawn through it all when you step outside; when the day is done the work is not crossed
+   out any more (it would cross out "All caught up"): both lists live in one day */
+.st-strike { position: absolute; left: 0; top: 0; transition: opacity 1.4s ease; }
+.st-story[data-phase="done"] .st-strike { opacity: 0; }
+
+/* once you are outside, the work list steps back */
+.st-story.is-out .st-work { opacity: 0.7; transform: scale(0.94); }
+.st-story[data-phase="done"].is-out .st-work { opacity: 0.86; }
+
+/* ---------------------------------------------------------------- the notebook page: crayon, no words */
+.st-book {
+  filter: drop-shadow(0 7px 14px rgba(20, 14, 8, 0.18)) drop-shadow(0 1px 1px rgba(20, 14, 8, 0.12));
+  opacity: 0; transform: translateX(calc(100% + 48px)) rotate(7deg); transform-origin: 70% 0;
+  transition: transform 0.9s cubic-bezier(0.2, 0.9, 0.25, 1.06), opacity 0.4s ease;
+}
+.st-story.is-out .st-book { opacity: 1; transform: rotate(1.3deg); }
+.st-page {
+  box-sizing: border-box; padding: 19px 12px 11px;
+  background-color: rgba(var(--paper-rgb), 0.97);
+  /* wide-ruled, like the notebook it was torn from */
+  background-image: repeating-linear-gradient(transparent 0 29px, rgba(var(--ink-rgb), 0.1) 29px 30px);
+  background-position: 0 18px;
+}
+.st-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 112px); gap: 2px 8px; }
+.st-item { position: relative; width: 112px; height: 58px; }
+.st-art { position: absolute; left: 0; top: 0; }
+.st-ink {
+  position: absolute; inset: 0; background: var(--ink);
+  -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+}
+.st-tick { position: absolute; }
+.st-item.is-ticked { animation: st-wiggle 0.7s ease-out; }
+@keyframes st-wiggle { 20% { transform: rotate(-3deg) scale(1.05); } 45% { transform: rotate(2deg) scale(1.03); } 70% { transform: rotate(-1deg); } }
+
+/* ---------------------------------------------------------------- the quiet ending card */
+#ui > .st-end {
+  position: fixed; z-index: 3; left: 50%; top: 29vh; pointer-events: none;
+  transform: translateX(-50%) rotate(-1.2deg);
+  filter: drop-shadow(0 10px 22px rgba(20, 14, 8, 0.18)) drop-shadow(0 1px 1px rgba(20, 14, 8, 0.12));
+  animation: st-end-in 1.4s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  transition: opacity 1.6s ease, transform 1.6s ease;
+}
+#ui > .st-end.is-out { opacity: 0; transform: translate(-50%, -10px) rotate(-1.2deg); }
+@keyframes st-end-in { from { opacity: 0; transform: translate(-50%, 12px) rotate(-2.4deg); } }
+.st-end-card {
+  padding: 26px 34px 20px; background-color: rgba(var(--paper-rgb), 0.97);
+  background-image: repeating-linear-gradient(transparent 0 29px, rgba(var(--ink-rgb), 0.1) 29px 30px);
+  background-position: 0 22px;
+}
+.st-end-words { margin: 0; display: grid; justify-items: center; color: var(--ink); text-align: center; font-family: var(--font-hand); }
+.st-end-day { font: 700 32px/1 var(--font-hand); opacity: 0.82; }
+.st-end-wrap { position: relative; display: block; font: 700 48px/1.05 var(--font-hand); padding-bottom: 6px; }
+.st-end-line { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); }
+
+@media (min-height: 1000px) { #ui > .st-story { transform: scale(1.15); top: 106px; } }
+@media (max-height: 720px) { #ui > .st-story { transform: scale(0.88); top: 98px; } }
+@media (max-height: 600px) { #ui > .st-story { transform: scale(0.74); top: 92px; } }
+@media (prefers-reduced-motion: reduce) {
+  .st-work, .st-book, #ui > .st-end { transition: none; }
+  .st-row.is-new, .st-row.is-done, .st-row.is-gone, .st-count.is-bump, .st-item.is-ticked, #ui > .st-end { animation: none !important; }
+}
+
+/* ================================================================ title: mode picker, join form, launch cards */
+.lh-back { display: flex; justify-content: center; margin-top: 2px; }
+.lh-joinform { display: grid; gap: 10px; width: 100%; text-align: left; }
+.lh-joinform-field { display: grid; gap: 4px; }
+.lh-input {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; width: 100%; margin: 0;
+  font: 600 18px/1.2 var(--font-body); color: var(--ink); caret-color: var(--ink);
+  padding: 9px 12px 8px; background: rgba(var(--paper-rgb), 0.6);
+  border: 1.5px solid rgba(var(--ink-rgb), 0.5); border-radius: 12px 9px 13px 10px / 10px 13px 9px 12px;
+  -webkit-user-select: text; user-select: text;
+}
+.lh-input::placeholder { color: var(--ink); opacity: 0.35; }
+.lh-input--code { font-size: 24px; letter-spacing: 0.2em; text-transform: uppercase; }
+.lh-input--code::placeholder { letter-spacing: 0.2em; }
+.lh-input:focus-visible { outline: 2px dashed var(--ink); outline-offset: 3px; }
+.lh-input.is-wrong { border-color: var(--hurt); border-width: 2px; }
+.lh-joinform-msg { margin: -2px 0 0; font: 600 13px/1.35 var(--font-body); color: var(--hurt); }
+.lh-joinform-msg:empty { display: none; }
+
+.lh-card--launch { gap: 10px; }
+.lh-card--launch .lh-stack { width: 100%; margin-top: 4px; }
+.lh-card--launch .lh-title { font-size: 54px; }
+.lh-card--launch .lh-lede { margin-top: 0; }
+/* the room code, big enough to read from across a room: plain bold letters in a pencilled box */
+.lh-room {
+  display: grid; place-items: center; width: 100%; box-sizing: border-box; padding: 10px 10px 8px;
+  border: 2px dashed rgba(var(--ink-rgb), 0.55); border-radius: 16px 12px 17px 11px / 12px 17px 11px 16px;
+  background: rgba(var(--paper-rgb), 0.5);
+}
+.lh-room-code { font: 700 64px/1 var(--font-body); letter-spacing: 0.14em; margin-right: -0.14em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.lh-joining .lh-room-code { font-size: 0.92em; letter-spacing: 0.08em; margin-right: 0; font-family: var(--font-body); font-weight: 700; }
+.lh-who { font-weight: 700; }
+.lh-share { font-weight: 700; white-space: nowrap; }
+.lh-room-pause { display: grid; gap: 2px; padding: 10px 12px 9px; border: 1.5px dashed rgba(var(--ink-rgb), 0.45); border-radius: 12px 9px 13px 10px / 10px 13px 9px 12px; }
+.lh-room-code--small { font-size: 28px; letter-spacing: 0.12em; margin-right: -0.12em; }
+
+/* ================================================================ the name card */
+.lh-card--name { width: min(420px, 100%); }
+.lh-name-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lh-name-doodle { position: relative; width: 84px; height: 59px; flex: none; margin: -6px -4px -8px 0; transform: rotate(3deg); }
+.lh-name-doodle canvas { position: absolute; left: 0; top: 0; }
+.lh-name-ink {
+  position: absolute; inset: 0; background: var(--ink);
+  -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+}
+.lh-text.lh-name-input { min-height: 0; height: 50px; padding: 4px 12px 2px; font-size: 32px; line-height: 40px; background: rgba(var(--paper-rgb), 0.6); }
+
+/* ================================================================ names floating above creatures */
+.lh-name {
+  position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 5px; white-space: nowrap;
+  color: var(--ink); font: 700 30px/1 var(--font-hand);
+  text-shadow: 0 0 10px var(--paper), 0 0 4px var(--paper), 0 0 1px var(--paper);
+  transform-origin: 50% 100%; will-change: transform, opacity; opacity: 0;
+}
+.lh-name::before {
+  content: ""; position: absolute; inset: -10px -14px -8px; z-index: -1; border-radius: 50%;
+  background: radial-gradient(ellipse closest-side, rgba(var(--paper-rgb), 0.6) 0%, rgba(var(--paper-rgb), 0.3) 60%, rgba(var(--paper-rgb), 0) 100%);
+}
+.lh-name-heart { display: block; width: 15px; height: 14px; margin-top: 2px; }
+.lh-name-heart svg { display: block; width: 100%; height: 100%; fill: var(--hurt); stroke: var(--ink); stroke-width: 0.9; overflow: visible; }
+/* another player: a dot in their scarf colour (set inline) instead of the heart */
+.lh-name-dot { display: none; width: 12px; height: 12px; margin-top: 2px; border-radius: 50%; border: 1.5px solid var(--ink); background: var(--hurt); }
+.lh-name.is-friend .lh-name-heart { display: none; }
+.lh-name.is-friend .lh-name-dot { display: block; }

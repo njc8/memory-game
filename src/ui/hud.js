@@ -6,15 +6,16 @@
 import { SUNSET } from '../core/time.js';
 import { h, uiRoot, drawIcon } from './hud-dom.js';
 import { CROSS_SVG, HEART_SVG, DIAL_SVG, DIAL_R, DIAL_CX, DIAL_CY, paintWash } from './hud-art.js';
-import { CONTROLS, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName } from './hud-words.js';
+import { controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName } from './hud-words.js';
 
-const SHOW = new Set(['play', 'inventory', 'note', 'resuming']);
+const SHOW = new Set(['play', 'inventory', 'note', 'name', 'resuming']);
 const TOAST_LIFE = 3, TOAST_OUT = 0.45, TOAST_MAX = 3, TOAST_HURRY = 1.5, BURST = 0.15, NAME_LIFE = 1.5;
 const WASH_RISE = 0.08, WASH_FADE = 0.6, LOW_HP = 4, LOW_WASH = 0.3;
 const HINT_REPEAT = 4;
 
 export function createHud(game) {
   const me = () => game.localPlayer;
+  const creative = !!(game.config && game.config.creative);
   const mine = id => { const p = me(); return !p || id == null || id === p.id; };
   const toolOf = key => { try { return key && game.items && game.items.toolOf ? game.items.toolOf(key) : null; } catch (e) { return null; } };
   const heldKey = () => { const p = me(); return p && p.inventory ? p.inventory.slots[p.inventory.selected] || null : null; };
@@ -36,7 +37,7 @@ export function createHud(game) {
   const context = h('div.lh-context', { 'aria-live': 'polite' }, ctxMain, ctxSub);
   const panel = h('aside.lh-panel', { 'aria-label': 'How to play' },
     h('h2.lh-panel-title', null, 'How to play'),
-    h('ul.lh-keys', null, CONTROLS.map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action)))),
+    h('ul.lh-keys', null, controlsFor({ creative }).map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action)))),
     context);
 
   const dialBody = (() => { const d = document.createElement('div'); d.innerHTML = DIAL_SVG; return d.firstChild; })();
@@ -70,7 +71,7 @@ export function createHud(game) {
   let selected = -1, heldNow, nameLife = 0;
   let health = -1, washLevel = 0, washTarget = 0, washRising = 0, washShown = -1;
   let ctxText = null, dialTimer = 0, dialDay = -1, dialT = -1;
-  let goalNow = null;
+  let goalNow = null, goalHush = null;
   const toasts = [], waiting = [];
   const burst = { keys: [], left: 0 };
   const lastHint = { text: '', at: -99 };
@@ -133,9 +134,17 @@ export function createHud(game) {
   }
 
   // ---------------------------------------------------------------- goal line
+  // The first-minute goals stay quiet where they would talk over something else: in multiplayer (everything
+  // is remembered already), at the story's desk (the work list says what to do) and under its ending card.
+  function hushed() {
+    if (creative) return true;
+    const st = game.story && game.story.state;
+    return !!((st && st.phase === 'prologue') || (game.storyUi && game.storyUi.ending));
+  }
   function refreshGoal() {
     const p = me();
-    const text = p ? goalText(p.unlocked) : '';
+    goalHush = hushed();
+    const text = p && !goalHush ? goalText(p.unlocked) : '';
     if (text === goalNow) return;
     goalNow = text;
     goalTextEl.textContent = text;
@@ -268,7 +277,7 @@ export function createHud(game) {
     addToast({ text, kind: 'hint' });
   });
   bus.on('time:phase', e => {
-    const text = phaseText(e.phase, e.day);
+    const text = phaseText(e.phase, e.day, { creative });
     if (text) addToast({ text, kind: e.phase === 'day' ? 'day' : 'dusk' });
   });
   bus.on('player:damaged', e => { if (mine(e.id)) hurt(); });
@@ -280,6 +289,7 @@ export function createHud(game) {
   return {
     update(dt) {
       if (!visible) return;
+      if (hushed() !== goalHush) refreshGoal();
       const p = me();
       if (p && p.health !== health) { health = p.health; paintHearts(health); }
       washTarget = p && !p.dead && p.health > 0 && p.health < LOW_HP ? LOW_WASH : 0;

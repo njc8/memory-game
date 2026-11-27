@@ -96,16 +96,24 @@ if (coalT && standNear(coalT.x, coalT.y, coalT.z)) {
 
 // 5. place a sign and write on it (real right click, real editor)
 game.authority.setSlot(p.id, 1, 'sign'); game.authority.selectSlot(p.id, 1); await sleep(300);
-// an open patch of ground at the player's level, 2-3 blocks away (the world is random per run)
+// an open patch of ground at the player's level, 2-3 blocks away (the world is random per run), with the
+// crosshair on its top face: on a slope the ray can meet another block first, so wait for the real target
 let ground = null;
 const fy = Math.floor(p.body.pos.y);
 for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2], [3, 0], [0, 3], [-3, 0], [0, -3], [2, 2], [-2, -2]]) {
   const x = Math.floor(p.body.pos.x) + dx, z = Math.floor(p.body.pos.z) + dz;
-  if (W.topY(x, z) === fy - 1 && W.get(x, fy, z) === 0 && W.get(x, fy + 1, z) === 0) { ground = { x, z }; break; }
+  if (!(W.topY(x, z) === fy - 1 && W.get(x, fy, z) === 0 && W.get(x, fy + 1, z) === 0)) continue;
+  aim(x + 0.5, fy, z + 0.5);
+  for (let i = 0; i < 12 && !ground; i++) {
+    await sleep(50);
+    const t = game.interaction.target;
+    if (t && t.kind === 'block' && t.x === x && t.y === fy - 1 && t.z === z && t.py === fy) ground = { x, z };
+  }
+  if (ground) break;
 }
-if (!ground) { ground = { x: Math.floor(p.body.pos.x) + 2, z: Math.floor(p.body.pos.z) }; }
+check('found open ground with the crosshair on it', !!ground, { at: [Math.floor(p.body.pos.x), fy, Math.floor(p.body.pos.z)] });
+if (!ground) { ground = { x: Math.floor(p.body.pos.x) + 2, z: Math.floor(p.body.pos.z) }; aim(ground.x + 0.5, fy, ground.z + 0.5); await sleep(200); }
 const gy = W.topY(ground.x, ground.z);
-aim(ground.x + 0.5, gy + 1.0, ground.z + 0.5); await sleep(200);
 game.input.buttons.right = true; await sleep(120); game.input.buttons.right = false; await sleep(600);
 const signPos = { x: ground.x, y: gy + 1, z: ground.z };
 const placed = blockKey(W.get(signPos.x, signPos.y, signPos.z)) === 'sign';

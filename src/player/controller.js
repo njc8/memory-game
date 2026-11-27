@@ -3,6 +3,8 @@
 //
 // Controls: W A S D walk, double-tap W (keep holding it) to sprint, Shift crouches (slow, never walks
 // off an edge, dives in water), Space jumps and swims up. Nothing is bound to Ctrl: Ctrl+W closes the tab.
+// Creative (config.creative, multiplayer): double-tap Space toggles flying; Space rises, Shift sinks,
+// double-tap W flies faster, and touching down on the ground ends the flight.
 // Feel (from prototypes/memory-walk.html): snappy acceleration on the ground, floaty in the air,
 // a slow swim. The camera bobs once per footstep (one footstep sound at the bottom of each dip),
 // widens a little while sprinting, tilts when hurt, and drifts on the title screen.
@@ -19,7 +21,9 @@ const SWIM_UP = 3.4;            // m/s rising while Space is held in water
 const SWIM_PUSH = 30;           // m/s^2 towards that speed
 const BANK_CLIMB = 7.2;         // m/s up when swimming at the surface into a bank, so you can climb out
 const LAND_SOUND = 9.5;         // landing speed (m/s) that makes a thud; a normal jump lands at ~8.6
-const ACCEL = { ground: 14, air: 4, water: 6 };
+const ACCEL = { ground: 14, air: 4, water: 6, fly: 10 };
+const FLY_LIFT = 12;            // 1/s: how fast the climb or sink speed follows Space and Shift
+const SETTLE_RATE = 3;          // 1/s: how fast the view turns back from the title drift once play starts
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth01 = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -55,8 +59,10 @@ export function createController(game) {
   // Read by the hand (bob in step with the camera, dip on landing). Updated in place.
   const motion = { bobPhase: 0, amount: 0, landKick: 0, crouch: 0, sprint: 0 };
   let fovKick = 0, hurtAge = 9, hurtSide = 1, deathAge = 0, drift = 0, clock = 0;
+  let settle = 0;          // what is left of the title drift to turn back after play starts
   let outOfWater = 9, stepSide = 1;
   let playTime = 0, lastForwardTap = -1e9, sprinting = false;
+  let flying = false, lastSpaceTap = -1e9;
   const tapWindow = (P.sprintTapMs || 300) / 1000;
 
   if (game.bus) {
@@ -69,10 +75,12 @@ export function createController(game) {
       const side = d ? d.x * Math.cos(p.yaw) - d.z * Math.sin(p.yaw) : (Math.random() < 0.5 ? -1 : 1);
       hurtSide = side >= 0 ? -1 : 1;
     });
-    game.bus.on('player:respawned', e => { if (game.localPlayer && e.id === game.localPlayer.id) deathAge = 0; });
-    // The title screen drifts the view; keep that heading when play starts so the camera never snaps.
+    game.bus.on('player:respawned', e => { if (game.localPlayer && e.id === game.localPlayer.id) { deathAge = 0; settle = 0; setFlying(game.localPlayer, false); } });
+    // The title screen drifts the view. When play starts the heading is kept (the camera never snaps),
+    // then eased back over about a second, so the composed spawn view (the story's desk) comes back.
     game.bus.on('mode', ({ mode, prev }) => {
-      if (prev === 'title' && mode !== 'title' && game.localPlayer) { game.localPlayer.yaw += drift; drift = 0; }
+      if (prev === 'title' && mode !== 'title' && game.localPlayer) { game.localPlayer.yaw += drift; settle = drift; drift = 0; }
+      if (mode === 'title') settle = 0;
     });
   }
 
@@ -94,11 +102,31 @@ export function createController(game) {
   }
 
   // The world is finite and its outside is air all the way down: an invisible wall at the border.
-  function keepInWorld(p) {
+  // Flying stops a little above the top of the world, where the paper runs out.
+  function keepInWorld(p, creative) {
     const b = p.body, w = game.world, m = b.hw + 1e-3;
     if (b.pos.x < m) { b.pos.x = m; b.vel.x = 0; } else if (b.pos.x > w.sx - m) { b.pos.x = w.sx - m; b.vel.x = 0; }
     if (b.pos.z < m) { b.pos.z = m; b.vel.z = 0; } else if (b.pos.z > w.sz - m) { b.pos.z = w.sz - m; b.vel.z = 0; }
+    const ceiling = creative ? w.sy + (creative.flyCeiling || 16) : Infinity;
+    if (b.pos.y > ceiling) { b.pos.y = ceiling; b.vel.y = Math.min(0, b.vel.y); }
     if (b.pos.y < -8 && game.authority) game.authority.respawn(p.id);
+  }
+
+  function setFlying(p, on) {
+    flying = on;
+    if (p) p.flying = on;
+  }
+
+  // Creative only: a second Space press inside the tap window toggles flying.
+  function flyToggle(p, inp, creative) {
+    if (!creative || p.dead) { if (flying) setFlying(p, false); return; }
+    if (!inp.pressed('Space')) return;
+    if (playTime - lastSpaceTap <= (creative.flyTapMs || 300) / 1000) {
+      setFlying(p, !flying);
+      lastSpaceTap = -1e9;                                  // a third press starts a new double tap
+    } else {
+      lastSpaceTap = playTime;
+    }
   }
 
   function groundUnder(b) {
@@ -119,11 +147,13 @@ export function createController(game) {
     look(p, inp);
 
     playTime += dt;
+    const creative = game.config.creative;
+    flyToggle(p, inp, creative);
     const { fwd, str } = moveIntent(keys);
     const crouchKey = !!(keys.ShiftLeft || keys.ShiftRight);
     const jump = !!keys.Space || inp.pressed('Space');
     const moving = fwd !== 0 || str !== 0;
-    b.sneak = crouchKey && !b.inWater;
+    b.sneak = crouchKey && !b.inWater && !flying;          // Shift sinks while flying instead of crouching
     p.sneaking = b.sneak;
 
     // Sprint: a second forward press inside the tap window; it lasts while forward is held.
@@ -132,17 +162,21 @@ export function createController(game) {
       if (playTime - lastForwardTap <= tapWindow) sprinting = true;
       lastForwardTap = playTime;
     }
-    if (!forwardHeld || fwd <= 0 || crouchKey) sprinting = false;
+    if (!forwardHeld || fwd <= 0 || (crouchKey && !flying)) sprinting = false;
     p.sprinting = sprinting;
 
-    let speed = b.sneak ? P.sneak : p.sprinting ? P.sprint : P.walk;
-    if (b.inWater) speed *= 0.7;
+    let speed = flying ? (p.sprinting ? creative.flySprint : creative.fly)
+      : b.sneak ? P.sneak : p.sprinting ? P.sprint : P.walk;
+    if (b.inWater && !flying) speed *= 0.7;
     const wish = wishVelocity(p.yaw, fwd, str, speed);
-    const k = 1 - Math.exp(-(b.inWater ? ACCEL.water : b.onGround ? ACCEL.ground : ACCEL.air) * dt);
+    const k = 1 - Math.exp(-(flying ? ACCEL.fly : b.inWater ? ACCEL.water : b.onGround ? ACCEL.ground : ACCEL.air) * dt);
     b.vel.x += (wish.x - b.vel.x) * k;
     b.vel.z += (wish.z - b.vel.z) * k;
 
-    if (jump && b.onGround && !b.headInWater) {
+    if (flying) {
+      const lift = (keys.Space ? 1 : 0) - (crouchKey ? 1 : 0);
+      b.vel.y += (lift * creative.flyRise - b.vel.y) * (1 - Math.exp(-FLY_LIFT * dt));
+    } else if (jump && b.onGround && !b.headInWater) {
       b.vel.y = b.inWater ? P.jump * 0.8 : P.jump;
     } else if (b.inWater) {
       if (jump) {
@@ -155,8 +189,10 @@ export function createController(game) {
 
     const wasInWater = b.inWater;
     unstick(b);
-    moveBody(game.world, b, dt, { gravity: P.gravity });
-    keepInWorld(p);
+    moveBody(game.world, b, dt, { gravity: P.gravity, fly: flying });
+    // Sinking onto the ground ends a flight, and the body stands there.
+    if (flying && b.landSpeed > 0) { setFlying(p, false); b.onGround = true; }
+    keepInWorld(p, creative);
     // Running into a wall ends a sprint; sliding along one at a shallow angle does not.
     if (sprinting && b.hitWall && Math.hypot(b.vel.x, b.vel.z) < P.walk * 0.8) { sprinting = false; p.sprinting = false; }
 
@@ -194,6 +230,10 @@ export function createController(game) {
     motion.crouch += ((p.sneaking ? 1 : 0) - motion.crouch) * (1 - Math.exp(-14 * dt));
     motion.landKick *= Math.exp(-9 * dt);
 
+    if (settle && game.mode !== 'title') {
+      const step = Math.abs(settle) < 1e-4 ? settle : settle * (1 - Math.exp(-SETTLE_RATE * dt));
+      p.yaw -= step; settle -= step;
+    }
     let yaw = p.yaw, roll = 0, pitch = p.pitch, eye = P.eye + b.eyeOffset - CROUCH_DROP * motion.crouch;
     if (!reduceMotion) {
       eye += -BOB * Math.cos(2 * motion.bobPhase) * Math.min(1, motion.amount);
@@ -224,5 +264,6 @@ export function createController(game) {
     update,
     placeCamera: dt => place(dt, false),
     motion,
+    get flying() { return flying; },
   };
 }

@@ -3,6 +3,8 @@
 // player paints in over about a second (only while they are near the ground, not flying high above it);
 // it then slowly fades back to a permanent floor of 62% of the strongest paint it ever had. stamp() paints
 // a disc; permanent stamps raise the floor too (blocks you placed, lanterns with memories).
+// In story mode the colour level (colour.js) scales the trail: at level 0 walking paints nothing (stamps
+// still do), and the trail's strength and radius grow with every tick.
 // Pure JS: `bytes` is what the renderer uploads; update() returns true when it changed.
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -25,14 +27,15 @@ export function createMemoryMap(world) {
   }
 
   // outdoors: false while the player is underground or indoors (the flat map would paint the surface above them).
-  function update(dt, pos, outdoors = true) {
-    if (pos && outdoors) {
-      const px = pos.x, pz = pos.z, R = 7;
+  // strength (0..1) and radiusK scale the trail (colour level); the defaults are the normal look.
+  function update(dt, pos, outdoors = true, strength = 1, radiusK = 1) {
+    if (pos && outdoors && strength > 0) {
+      const px = pos.x, pz = pos.z, R = 7 * radiusK, r0 = 2.5 * radiusK;
       const ground = world.topY(Math.floor(px), Math.floor(pz));
       if (pos.y - ground < 5) {
         for (let z = Math.floor(pz - R); z <= Math.ceil(pz + R); z++) for (let x = Math.floor(px - R); x <= Math.ceil(px + R); x++) {
           if (x < 0 || z < 0 || x >= W || z >= D) continue;
-          const i = z * W + x, target = 1 - smooth(2.5, R, Math.hypot(x + 0.5 - px, z + 0.5 - pz));
+          const i = z * W + x, target = strength * (1 - smooth(r0, R, Math.hypot(x + 0.5 - px, z + 0.5 - pz)));
           if (target > mem[i]) { mem[i] = Math.min(target, mem[i] + dt * 1.3); fading = dirty = true; }
           if (mem[i] * 0.62 > floor[i]) floor[i] = mem[i] * 0.62;
         }

@@ -50,8 +50,8 @@ void main(){
   gl_FragColor = vec4(uInk, clamp(m, 0.0, 1.0) * 0.92);
 }`;
 
-// light: { darkAt(x, y, z) -> 0..1, caveAt(x, y, z) -> 0..1 }
-export function createEffects(game, scene, mats, chunks, light) {
+// light: { darkAt(x, y, z) -> 0..1, caveAt(x, y, z) -> 0..1 }; paintAt(x, y, z) -> 0 sketch .. 1 painted
+export function createEffects(game, scene, mats, chunks, light, paintAt = () => 1) {
   const tmpC = new THREE.Color(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3();
   const inkLocal = new THREE.Vector3(), inkLin = new THREE.Color();
   // ink near a block: the palette's ink, turning to chalk where the block sits in darkness
@@ -81,6 +81,8 @@ export function createEffects(game, scene, mats, chunks, light) {
     if (!b || !b.colors) return;
     const c = b.colors, pick = [c.side, c.side, c.top, c.top, b.accent || c.side];
     const lit = light.caveAt(x + 0.5, y + 0.5, z + 0.5);
+    // chips off a block that is still a sketch are pencil grey, like the block
+    const grey = 1 - paintAt(x + 0.5, y + 0.5, z + 0.5);
     const small = b.render === 'cross' || b.render === 'torch' || b.render === 'sign';
     for (let k = 0; k < count; k++) {
       const i = head, p = parts[i];
@@ -90,7 +92,9 @@ export function createEffects(game, scene, mats, chunks, light) {
       p.v.set((Math.random() - 0.5) * 2.6, 1.2 + Math.random() * 2.4, (Math.random() - 0.5) * 2.6);
       p.spin.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
       p.w.set((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9);
-      tmpC.set(pick[Math.floor(Math.random() * pick.length)]).multiplyScalar((0.9 + Math.random() * 0.2) * lit);
+      tmpC.set(pick[Math.floor(Math.random() * pick.length)]);
+      if (grey > 0.01) { const l = 0.2126 * tmpC.r + 0.7152 * tmpC.g + 0.0722 * tmpC.b, k = grey * 0.85; tmpC.r += (l - tmpC.r) * k; tmpC.g += (l - tmpC.g) * k; tmpC.b += (l - tmpC.b) * k; }
+      tmpC.multiplyScalar((0.9 + Math.random() * 0.2) * lit);
       chips.setColorAt(i, tmpC);
     }
     chips.instanceColor.needsUpdate = true;

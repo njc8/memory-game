@@ -2,6 +2,7 @@
 // on the highlands), pumpkin patches at the forest edge, flower clusters and tall grass.
 // Trunks stand only on grass or dirt and leaves only fill air, so nothing overwrites the world.
 import { smooth, hash2 } from './noise.js';
+import { NO_FLOWERS } from './gen-story.js';
 
 // Sixteen compass directions (unit vectors written out, so no trig is needed).
 const DIRS16 = [[1, 0], [0.924, 0.383], [0.707, 0.707], [0.383, 0.924], [0, 1], [-0.383, 0.924], [-0.707, 0.707], [-0.924, 0.383],
@@ -70,7 +71,7 @@ function leaf(ctx, x, y, z, id) {
 }
 
 // Round oak: trunk 4-6 with a soft ball of leaves (the prototype's tree).
-function oak(ctx, x, g, z, size, rand) {
+export function oak(ctx, x, g, z, size, rand) {
   const { B } = ctx, th = 4 + Math.floor(size * 3);
   if (!trunkFits(ctx, x, g, z, th)) return false;
   for (let k = 1; k <= th; k++) ctx.world.setRaw(x, g + k, z, B.oak_log);
@@ -85,7 +86,7 @@ function oak(ctx, x, g, z, size, rand) {
 }
 
 // Birch: a taller, slimmer trunk with a narrow crown.
-function birch(ctx, x, g, z, size, rand) {
+export function birch(ctx, x, g, z, size, rand) {
   const { B } = ctx, th = 5 + Math.floor(size * 3);
   if (!trunkFits(ctx, x, g, z, th)) return false;
   for (let k = 1; k <= th; k++) ctx.world.setRaw(x, g + k, z, B.birch_log);
@@ -158,7 +159,7 @@ function pumpkinPatches(ctx) {
 
 // Flowers in single-colour clusters (meadow: all four colours; forest: red and white; grove: yellow
 // and blue), then tall grass on about 15% of the meadow's open grass.
-function flowersAndGrass(ctx) {
+export function flowersAndGrass(ctx) {
   const { sx, sz, B, ground } = ctx, rand = ctx.rand(82), hs = ctx.hashSeed(82);
   const MEADOW = [B.flower_red, B.flower_yellow, B.flower_blue, B.flower_white];
   const FOREST = [B.flower_red, B.flower_white], GROVE = [B.flower_yellow, B.flower_blue], HIGH = [B.flower_white, B.flower_blue];
@@ -183,7 +184,7 @@ function flowersAndGrass(ctx) {
     let got = 0;
     for (let t = 0; t < n * 3 && got < n; t++) {
       const fx = x + rand.int(5) - 2, fz = z + rand.int(5) - 2, g = open(fx, fz);
-      if (g < 0) continue;
+      if (g < 0 || ctx.reserved[fz * sx + fx] & NO_FLOWERS) continue;   // the story flower stays the only one near the door
       ctx.world.setRaw(fx, g + 1, fz, id);
       got++;
     }

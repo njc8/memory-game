@@ -144,6 +144,9 @@ def(51, 'wool_charcoal', 'Charcoal Wool', { hardness: 0.6, colors: '#4d4a4a', ac
 def(52, 'path', 'Worn Path', { ...soil, hardness: 0.5, colors: { top: '#c9ad7f', side: '#a07a58' }, kinds: { top: P.PATH, side: P.DIRT } });
 def(53, 'deep_stone', 'Deep Stone', { colors: '#6f6f6b', kinds: P.STONE, hardness: Infinity, breakable: false, drops: [], category: 'nature' });
 def(54, 'sign', 'Sign', { render: 'sign', solid: false, hardness: 1.0, tool: 'axe', colors: '#cc9d66', accent: '#8c6a4c', kinds: P.PLANKS, sound: 'wood', category: 'furniture' });
+// The story's work: a ream of paper on the desk (docs/STORY.md). Breaking it remembers nothing.
+// Its sides reuse the sandstone strata as the edges of stacked sheets; the top is a blank sheet.
+def(55, 'paper', 'Paper Stack', { hardness: 0.2, tool: null, colors: { top: '#fbf9f3', side: '#f1ede4' }, accent: '#d9d2c3', kinds: { top: P.NONE, side: P.SANDSTONE, bottom: P.NONE }, drops: [], sound: 'leaf', category: 'furniture' });
 
 export const AIR = 0;
 export const WATER = BLOCK.water.id;

@@ -2,9 +2,10 @@
 // pick block and writing on signs. Shared state changes only through game.authority. No three.js
 // import, so node tests drive it with the real authority and world.
 //
-//   Left (hold)     break the targeted block; progress += dt / breakInfo(block, tool).time
-//   Left (click)    hit the targeted entity (or swipe at the air)
-//   Right           place the held block (repeats every 0.22 s while held); on a sign, write on it
+//   Left (hold)     break the targeted block; progress += dt / breakTime(block, tool, config.creative)
+//   Left (click)    hit the targeted entity (or swipe at the air); other players only while PvP is on
+//   Right           place the held block (repeats every 0.22 s while held); on a sign, write on it;
+//                   on a creature, game.entities.interact (a sheep asks for a name)
 //   Shift + Right   place even on a sign. Placing a sign opens its editor straight away.
 //   Middle          pick the targeted block into your hand, if remembered
 //   1-9, wheel, Q   choose a hotbar slot; empty the selected slot (it stays remembered)
@@ -35,6 +36,13 @@ export function chooseTarget(entityHit, blockHit) {
 export function needsTierFor(block, tool) {
   if (!block || !block.breakable || !(block.tier > 0)) return 0;
   return breakInfo(block, tool).harvest ? 0 : block.tier;
+}
+
+// Seconds of holding to break a block. Creative caps every breakable block at creative.breakTime
+// (blocks that are already quicker, like flowers, stay one-click).
+export function breakTime(block, tool, creative = null) {
+  const t = breakInfo(block, tool).time;
+  return creative && Number.isFinite(t) ? Math.min(t, creative.breakTime) : t;
 }
 
 export function createInteraction(game) {
@@ -98,7 +106,7 @@ export function createInteraction(game) {
         kind: 'block', x: bHit.x, y: bHit.y, z: bHit.z, id: bHit.id, face: bHit.face,
         px: bHit.px, py: bHit.py, pz: bHit.pz, needsTier: 0, tool: block.tool,
       };
-      t.needsTier = needsTierFor(block, toolOf(heldKey(p)));
+      t.needsTier = cfg.creative ? 0 : needsTierFor(block, toolOf(heldKey(p)));   // creative remembers everything
       t.dist = bHit.dist;
     }
     interaction.target = t;
@@ -124,7 +132,7 @@ export function createInteraction(game) {
     if (breaking && (breaking.x !== t.x || breaking.y !== t.y || breaking.z !== t.z || breaking.id !== t.id)) stopBreaking();
     if (nextBlockDelay > 0) { nextBlockDelay -= dt; return; }
 
-    const info = breakInfo(BLOCKS[t.id], toolOf(heldKey(p)));
+    const time = breakTime(BLOCKS[t.id], toolOf(heldKey(p)), cfg.creative);
     if (!breaking) breaking = { x: t.x, y: t.y, z: t.z, id: t.id, progress: 0, tick: 0 };
     breaking.tick -= dt;
     if (breaking.tick <= 0) {
@@ -133,8 +141,8 @@ export function createInteraction(game) {
       audio('hit', { block: t.id });
       swing();
     }
-    if (!Number.isFinite(info.time)) return;            // unbreakable: the mitten still taps at it
-    breaking.progress += info.time <= INSTANT ? 1 : dt / info.time;
+    if (!Number.isFinite(time)) return;                 // unbreakable: the mitten still taps at it
+    breaking.progress += time <= INSTANT ? 1 : dt / time;
     if (breaking.progress < 1) {
       crackFx.x = t.x; crackFx.y = t.y; crackFx.z = t.z; crackFx.progress = breaking.progress;
       fx().setBreaking(crackFx);
@@ -153,14 +161,15 @@ export function createInteraction(game) {
   }
 
   // ---------------------------------------------------------------- attacking
+  const pvp = () => !!(cfg.creative && cfg.creative.pvp);
   function attack(p, inp) {
     if (!inp.clicked('left')) return;
     const t = interaction.target;
-    if (t && t.kind === 'entity') {
+    if (t && t.kind === 'entity' && (t.entity.type !== 'player' || pvp())) {
       game.authority.attackEntity(p.id, t.entity.id);
       swing(); audio('swing');
-    } else if (!t) {
-      swing(); audio('swing');                          // a swipe at the air
+    } else if (!t || t.kind === 'entity') {
+      swing(); audio('swing');                          // a swipe at the air (or at a friend, with PvP off)
     }
   }
 
@@ -178,6 +187,11 @@ export function createInteraction(game) {
     placeTimer = PLACE_EVERY;
 
     const t = interaction.target;
+    if (t && t.kind === 'entity') {
+      const ents = game.entities;
+      if (click && ents && ents.interact) ents.interact(t.entity.id, p.id);
+      return;
+    }
     if (!t || t.kind !== 'block') return;
     const hit = BLOCKS[t.id];
     if (hit.key === 'sign' && !shiftHeld(inp)) {

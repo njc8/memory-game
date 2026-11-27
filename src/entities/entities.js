@@ -1,5 +1,15 @@
 // Lane E entry point: animals, night monsters, arrows and remote-player models.
-// createEntities(game) -> { update(dt), list, raycast, damage, occupies, spawn, remove, get, stats }
+// createEntities(game) -> { update(dt), list, raycast, damage, occupies, spawn, remove, get, stats,
+//   interact, setName, snapshot, applySnapshot, upsertPlayer, removePlayer }
+//
+// Phase 2 (lane V2):
+//   - naming: interact(entityId, playerId) opens the name editor on a sheep (it stands still and looks at
+//     you meanwhile); setName(id, name, by) keeps e.name and emits entity:named {id, type, name, by}.
+//     Named creatures never despawn.
+//   - puppets (e.puppet): moved by someone else, drawn interpolated (puppet.js), no AI, no physics, no
+//     despawn. A client's applySnapshot(list) mirrors the host's creatures as puppets and turns its own
+//     spawner off; upsertPlayer / removePlayer keep one model per remote player, entity id 'player:<id>'
+//     everywhere (sync.js), so damage('player:<id>') hurts that player even where no model exists (the host).
 //
 // Entities are plain data (multiplayer will send {id, type, x, y, z, yaw, health, state} snapshots):
 //   { id: 'e17', type, body (makeBody), yaw, health, maxHealth, state, stateT, target, mesh: null,
@@ -16,6 +26,8 @@ import { think, startFlee, yawTo, turnToward, rayBox, aimArrow } from './ai.js';
 import { createSpawner } from './spawner.js';
 import { createView } from './view.js';
 import { palette } from '../render/shared.js';
+import { sampleTrack, cleanName } from './puppet.js';
+import { snapshotOf, applyEntities, upsertPlayerIn, removePlayerIn, playerIdOf } from './sync.js';
 
 const FREEZE_DISTANCE = 64;
 const NIGHT_GRADE = [0.42, 0.46, 0.66];         // multiplies the light tint at full night (the renderer also lifts exposure at night)
@@ -29,25 +41,32 @@ export function createEntities(game) {
   const rand = Math.random;
   const between = (a, b) => a + (b - a) * rand();
   const now = () => game.clock();
+  const netNow = () => performance.now() / 1000;    // the puppet clock: snapshots arrive between frames
   let nextId = 1;
+  // a client mirrors the host's creatures and never spawns its own
+  let mirror = !!(game.net && game.net.role === 'client');
 
   const view = createView(game);
   const sound = (name, x, y, z, extra) => { try { game.audio.play(name, { x, y, z, ...extra }); } catch (e) { /* audio is optional */ } };
 
   // ---------------------------------------------------------------- lifecycle
+  // opts: yaw, wool (sheep), name, scarf, playerId (players), vel, shooter (arrows), id and puppet (sync.js)
   function spawn(type, x, y, z, opts = {}) {
     const T = TYPES[type];
     if (!T) return null;
+    const id = opts.id != null ? String(opts.id) : 'e' + nextId++;
+    if (byId.has(id)) return null;
     const body = makeBody({ halfWidth: T.hw, height: T.h, stepUp: T.kind !== 'projectile' });
     body.pos.x = x; body.pos.y = y; body.pos.z = z;
     const e = {
-      id: 'e' + nextId++, type, body,
+      id, type, body,
       yaw: opts.yaw ?? (rand() * 2 - 1) * Math.PI, pitch: 0,
       health: T.hp, maxHealth: T.hp,
       state: 'idle', stateT: rand() * 2, target: null, mesh: null,
       hurtTime: -9, moveX: 0, moveZ: 0, moveSpeed: 0, vx: 0, vz: 0, kx: 0, kz: 0,
       faceYaw: null, lookAt: null, jumpCool: 0, callIn: T.callEvery ? between(T.callEvery[0], T.callEvery[1]) : 0,
       dissolve: 0, dying: false, dieT: 0, gone: false, frozen: false,
+      name: type === 'player' ? null : cleanName(opts.name) || null, puppet: !!opts.puppet, hidden: false,
     };
     if (type === 'sheep') {
       e.wool = opts.wool || (rand() < 1 / 6 ? SHEEP_COLOURS[Math.floor(rand() * SHEEP_COLOURS.length)] : 'wool_white');
@@ -76,16 +95,16 @@ export function createEntities(game) {
   function remove(id) {
     const e = byId.get(id);
     if (!e) return false;
+    if (naming && naming.id === id) naming = null;
     byId.delete(id);
     const i = list.indexOf(e);
     if (i >= 0) list.splice(i, 1);
-    view.forget(id);
     bus.emit('entity:removed', { id, type: e.type });
     return true;
   }
 
   // ---------------------------------------------------------------- queries
-  const targetable = e => !e.gone && !e.dying && e.type !== 'arrow' && e.state !== 'dissolve';
+  const targetable = e => !e.gone && !e.dying && !e.hidden && e.type !== 'arrow' && e.state !== 'dissolve';
 
   function raycast(origin, dir, maxDist) {
     const l = Math.hypot(dir.x, dir.y, dir.z) || 1;
@@ -135,21 +154,45 @@ export function createEntities(game) {
     bus.emit('entity:sheared', { id: e.id, type: e.type, by: attacker.id, keys, x: p.x, y: p.y, z: p.z });
   }
 
-  function die(e, by) {
+  // The torn-paper puff and the sound of a creature going (a death here, or one the host reported).
+  function deathPuff(e) {
     const T = TYPES[e.type], p = e.body.pos, c = p.y + e.body.h * 0.5;
-    e.dying = true; e.dieT = 0; e.health = 0; e.moveSpeed = 0;
-    bus.emit('entity:died', { id: e.id, type: e.type, by, x: p.x, y: p.y, z: p.z });
     sound('mob:die', p.x, c, p.z);
     const colours = (T.scraps || ['#efe3cf']).concat(['#f5ebdb']);
-    if (e.type === 'sheep' && e.shorn <= 0) colours.unshift(WOOL_HEX[e.wool]);
+    if (e.type === 'sheep' && !(e.shorn > 0)) colours.unshift(WOOL_HEX[e.wool]);
     view.particles.puff(p.x, c, p.z, colours, 24, e.body.hw * 2);
+  }
+
+  function die(e, by) {
+    const T = TYPES[e.type], p = e.body.pos;
+    e.dying = true; e.dieT = 0; e.health = 0; e.moveSpeed = 0;
+    bus.emit('entity:died', { id: e.id, type: e.type, by, x: p.x, y: p.y, z: p.z });
+    deathPuff(e);
     const attacker = by != null ? game.players.get(by) : null;
     if (T.loot && attacker) game.memories.collect(attacker, T.loot, { source: 'mob' });
   }
 
+  const playerById = pid => game.players.get(pid) || [...game.players.values()].find(p => String(p.id) === String(pid)) || null;
+
+  // PvP against a player nobody here has a model of (a client hitting the host): 'player:<id>' still works.
+  function damageUnmodelled(id, amount, by, dir) {
+    const pid = playerIdOf(id), target = pid != null ? playerById(pid) : null;
+    if (!target || !(amount > 0) || (by != null && String(by) === String(target.id))) return false;
+    const attacker = by != null ? playerById(by) : null;
+    let x = dir && dir.x, z = dir && dir.z;
+    if (!(Math.abs(x) + Math.abs(z) > 1e-6) && attacker) { x = target.body.pos.x - attacker.body.pos.x; z = target.body.pos.z - attacker.body.pos.z; }
+    const l = Math.hypot(x || 0, z || 0);
+    const p = target.body.pos;
+    sound('mob:hurt', p.x, p.y + 1.1, p.z);
+    game.authority.damagePlayer(target.id, amount, { type: 'player', by, dir: l > 1e-6 ? { x: x / l, z: z / l } : { x: 0, z: 0 } });
+    return true;
+  }
+
   function damage(id, amount, { by, dir } = {}) {
     const e = byId.get(id);
-    if (!e || !targetable(e)) return false;
+    if (!e) return damageUnmodelled(id, amount, by, dir);
+    if (!targetable(e)) return false;
+    if (e.type === 'player' && by != null && String(by) === String(e.playerId)) return false;   // not yourself
     const attacker = by != null ? game.players.get(by) || null : null;
     const d = hitDir(e, dir, attacker);
     const p = e.body.pos;
@@ -161,7 +204,8 @@ export function createEntities(game) {
     sound('mob:hurt', p.x, p.y + e.body.h * 0.6, p.z);
     if (e.type === 'player') {
       // A remote player's model: their health lives with their Player, changed only by the authority.
-      if (e.playerId && game.players.has(e.playerId)) game.authority.damagePlayer(e.playerId, amount, { type: 'player', by, dir: d });
+      const target = e.playerId != null ? playerById(e.playerId) : null;
+      if (target) game.authority.damagePlayer(target.id, amount, { type: 'player', by, dir: d });
       return true;
     }
     e.health -= amount;
@@ -248,11 +292,11 @@ export function createEntities(game) {
     const n = list.length;
     for (let i = 0; i < n; i++) {
       const a = list[i];
-      if (!targetable(a) || a.frozen) continue;
+      if (!targetable(a) || a.frozen || a.puppet) continue;
       const pa = a.body.pos;
       for (let j = i + 1; j < n; j++) {
         const c = list[j];
-        if (!targetable(c) || c.frozen) continue;
+        if (!targetable(c) || c.frozen || c.puppet) continue;
         const pc = c.body.pos, dx = pc.x - pa.x, dz = pc.z - pa.z, min = a.body.hw + c.body.hw;
         if (Math.abs(dx) >= min || Math.abs(dz) >= min || Math.abs(pc.y - pa.y) > 1.5) continue;
         const d = Math.hypot(dx, dz) || 1e-3, f = ((min - d) / min) * 14 * dt;
@@ -341,6 +385,90 @@ export function createEntities(game) {
     if (f >= 1) { view.particles.dust(p.x, p.y, p.z, e.body.hw, e.body.h, 14); e.gone = true; }
   }
 
+  // ---------------------------------------------------------------- puppets
+  const at = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
+  function updatePuppet(e, T, dt, tNet, players, local, lk) {
+    if (e.track && sampleTrack(e.track, tNet, at)) {
+      const p = e.body.pos;
+      p.x = at.x; p.y = at.y; p.z = at.z;
+      e.yaw = at.yaw; e.pitch = at.pitch;
+    }
+    e.look.ground = groundBelow(e);
+    e.body.onGround = e.body.pos.y - e.look.ground < 0.15;   // the walk cycle reads it
+    if (e.state === 'dissolve') {                            // the host's nightmare dissolving at dawn
+      e.dissolveT = (e.dissolveT || 0) + dt;
+      const f = Math.min(1, e.dissolveT / 3);
+      e.dissolve = f < 0.18 ? 0.002 : Math.min(0.98, (f - 0.18) / 0.82);
+    }
+    let near = Infinity;
+    for (const p of players) near = Math.min(near, Math.hypot(p.x - e.body.pos.x, p.z - e.body.pos.z));
+    e.frozen = near > FREEZE_DISTANCE;
+    lightTint(e, e.look.light, lk);
+    if (T.call && !e.frozen && !e.dying) {
+      e.callIn -= dt;
+      if (e.callIn <= 0) {
+        e.callIn = between(T.callEvery[0], T.callEvery[1]);
+        if (local && Math.hypot(local.x - e.body.pos.x, local.z - e.body.pos.z) < CALL_RANGE) sound(T.call, e.body.pos.x, e.body.pos.y + e.body.h * 0.8, e.body.pos.z);
+      }
+    }
+  }
+
+  // Local feedback for what the host reports (sync.js calls these).
+  const mgr = {
+    list, spawn, remove,
+    get: id => byId.get(id) || null,
+    get localId() { return game.localPlayer ? game.localPlayer.id : null; },
+    fx: {
+      hurt(e) { e.hurtTime = now(); const p = e.body.pos; sound('mob:hurt', p.x, p.y + e.body.h * 0.6, p.z); },
+      died(e) { deathPuff(e); },
+      sheared(e) { const p = e.body.pos; view.particles.tufts(p.x, p.y + 0.85, p.z, WOOL_HEX[e.wool] || '#f2eee6', 14); sound('mob:sheep', p.x, p.y + 1, p.z); },
+      // The new name is already on e (from the snapshot). The net replays the host's own entity:named, with
+      // its author, so announcing it again here would fire it twice on a client.
+      named() {},
+      down(e) { const p = e.body.pos; view.particles.puff(p.x, p.y + 0.9, p.z, TYPES.player.scraps.concat(['#f5ebdb', e.scarf || '#c4574a']), 24, 0.6); },
+      up() {},
+    },
+  };
+
+  // ---------------------------------------------------------------- naming
+  // The sheep being named stands still and looks at whoever is naming it while the editor is open.
+  let naming = null;     // { id, by, until }
+  function calm(e, players) {
+    if (!naming || naming.id !== e.id) return false;
+    if (game.mode !== 'name' && now() > naming.until) { naming = null; return false; }
+    e.moveSpeed = 0; e.state = 'idle'; e.stateT = 1.5;
+    const pl = players.find(p => String(p.id) === String(naming.by));
+    if (pl) { e.faceYaw = yawTo(pl.x - e.body.pos.x, pl.z - e.body.pos.z); e.lookAt = pl; }
+    return true;
+  }
+
+  // Right click on a creature by the player at this screen. A sheep opens the name editor.
+  function interact(entityId, playerId) {
+    const e = byId.get(entityId);
+    if (!e || !targetable(e) || e.type !== 'sheep') return false;
+    const me = game.localPlayer;
+    if (playerId != null && me && String(playerId) !== String(me.id)) return false;   // the editor opens only here
+    const notes = game.notes;
+    if (!notes || typeof notes.openNameEditor !== 'function' || typeof game.openOverlay !== 'function') return false;
+    if (!game.openOverlay('name')) return false;
+    notes.openNameEditor(e.id);
+    naming = { id: e.id, by: me ? me.id : playerId, until: now() + 0.5 };
+    const p = e.body.pos;
+    sound(TYPES.sheep.call, p.x, p.y + 1, p.z);
+    return true;
+  }
+
+  // Give a creature a name ('' or null takes it away). Remote-player models and arrows have none of their own.
+  function setName(id, name, by = null) {
+    const e = byId.get(id);
+    if (!e || e.gone || e.dying || e.type === 'player' || e.type === 'arrow') return false;
+    const clean = cleanName(name) || null;
+    if (clean === (e.name || null)) return true;
+    e.name = clean;
+    bus.emit('entity:named', { id: e.id, type: e.type, name: clean, by });
+    return true;
+  }
+
   // ---------------------------------------------------------------- update
   const stats = { ms: 0, last: 0, count: 0, active: 0 };
   const ctx = { world, players: null, rand, dt: 0, los: lineOfSight };
@@ -349,7 +477,7 @@ export function createEntities(game) {
     const t0 = performance.now();
     const players = playersView();
     const night = game.time.isNight();
-    const tNow = now();
+    const tNow = now(), tNet = netNow();
     const local = game.localPlayer && game.localPlayer.body.pos;
     const lk = 1 - Math.exp(-dt * 6);
     ctx.players = players; ctx.dt = dt;
@@ -358,8 +486,9 @@ export function createEntities(game) {
     for (let i = 0; i < list.length; i++) {
       const e = list[i], T = TYPES[e.type];
       if (e.gone) continue;
-      if (e.type === 'arrow') { updateArrow(e, dt, players); continue; }
       if (e.dying) { e.dieT += dt; if (e.dieT > 0.22) e.gone = true; continue; }
+      if (e.puppet) { updatePuppet(e, T, dt, tNet, players, local, lk); if (!e.frozen) active++; continue; }
+      if (e.type === 'arrow') { updateArrow(e, dt, players); continue; }
 
       // Nightmares end at dawn wherever they are, even out of reach of every player.
       if (T.kind === 'monster') {
@@ -375,7 +504,7 @@ export function createEntities(game) {
       if (T.kind === 'player') { lightTint(e, e.look.light, lk); e.look.ground = groundBelow(e); continue; }
 
       if (e.type === 'sheep' && e.shorn > 0) e.shorn = Math.max(0, e.shorn - dt);
-      const act = think(e, T, ctx);
+      const act = calm(e, players) ? null : think(e, T, ctx);
       if (act) {
         if (act.attack) strike(e, T, act.attack);
         else if (act.shoot) shoot(e, T, act.shoot);
@@ -395,7 +524,7 @@ export function createEntities(game) {
 
     separate(dt, players);
     for (let i = list.length - 1; i >= 0; i--) if (list[i].gone) remove(list[i].id);
-    spawner.update(dt);
+    if (!mirror) spawner.update(dt);
     view.sync(list, dt, tNow);
 
     const ms = performance.now() - t0;
@@ -409,11 +538,19 @@ export function createEntities(game) {
     list, stats, view,
     update, raycast, damage, occupies, spawn, remove,
     get: id => byId.get(id) || null,
+    interact, setName,
+    // host: the creatures as plain data, about 10 times a second
+    snapshot: () => snapshotOf(list),
+    // client: mirror the host's creatures (create, move, remove); this machine stops spawning its own
+    applySnapshot(l) { mirror = true; return applyEntities(mgr, l, netNow()); },
+    upsertPlayer: (id, s) => upsertPlayerIn(mgr, id, s, netNow()),
+    removePlayer: id => removePlayerIn(mgr, id),
+    get mirroring() { return mirror; },
   };
   const spawner = createSpawner(game, api, rand);
   api.spawner = spawner;
 
-  spawner.prefill();
+  if (!mirror) spawner.prefill();
   view.sync(list, 0, 0, false);
   return api;
 }
