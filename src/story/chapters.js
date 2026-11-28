@@ -62,7 +62,13 @@ export const NUDGES = {
     build: { after: 45, text: 'Walls, a roof, then the torch inside.' },
   },
   4: {},
-  5: { cave: { after: 50, text: 'Follow the colour down.' } },
+  // the way to the kid's chest: the painted path down to the cave, the old torches through the mine, then the
+  // chest itself (breaking it gives back the one diamond: a wooden pickaxe cannot mine the iron on the way)
+  5: {
+    cave: { after: 45, text: 'Follow the colour down.' },
+    mine: { after: 12, text: 'Follow the old torches.' },
+    chest: { after: 6, text: 'Hold left click on the old chest.' },
+  },
 };
 
 export const STORY = {
@@ -86,6 +92,8 @@ export const STORY = {
   flicker: [0.12, 0.22, 0.1, 0.45], dripRise: 4,
   // interruption 5: the morning comes through the blinds, then the window opens
   dawnRise: 3, dawnHold: 1.2,
+  // chapter 5: you are in the old mine within this many blocks of its doorway, at the chest within this
+  mineNear: 9, chestNear: 4.5,
   // the painted path
   path: {
     every: 0.25,                 // seconds between stamps

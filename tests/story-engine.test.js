@@ -374,6 +374,22 @@ test('chapter 5 opens on the morning after the night: the light comes back throu
   assert.ok(s.rec.sounds.some(([n]) => n === 'story:window'), 'a window with no opening event still has its notes');
 });
 
+test('chapter 5\'s nudges lead to the kid\'s chest: the colour, the old torches, then the chest itself', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  s.body.pos.x = 70.5; s.body.pos.z = 64.5;
+  await run(s, 50);
+  assert.equal(s.story.state.nudge, 'Follow the colour down.');
+  s.body.pos.x = 40.5; s.body.pos.z = 80.5;           // just inside the old mine's doorway
+  await run(s, 14);
+  assert.equal(s.story.state.nudge, 'Follow the old torches.');
+  s.body.pos.x = 40.5; s.body.pos.z = 88.5;           // in front of the chest
+  await run(s, 7);
+  assert.equal(s.story.state.nudge, 'Hold left click on the old chest.');
+});
+
 test('chapter 5 follows the walk lane W found into the mine, joining it from wherever you are', async () => {
   const s = setup();
   // W's walk: from the yard (70, 64) west along z 64 to x 40, then south down x 40 to the chest's door (z 89)

@@ -390,6 +390,10 @@ export function createStory(game, places = game.places) {
     if (ch === 2) return PLANKS.some(has) ? 'pickaxe' : 'planks';
     if (ch === 3) return !has('coal') && !has('torch') ? 'coal' : !has('torch') ? 'torch' : 'build';
     if (ch === 4) return 'night';
+    // chapter 5: on the way to the cave, in the kid's old mine (its torches show the way), at the chest
+    const m = P.mine, b = p.body.pos, near = (c, r) => !!c && finite(c.x, c.y, c.z) && Math.hypot(b.x - c.x - 0.5, b.y - c.y, b.z - c.z - 0.5) <= r;
+    if (m && near(m.chest, STORY.chestNear)) return 'chest';
+    if (m && near(m.entrance, STORY.mineNear)) return 'mine';
     return 'cave';
   }
   function updatePlay(dt) {
