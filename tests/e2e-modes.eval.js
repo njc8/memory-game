@@ -76,6 +76,22 @@ const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseE
     { mode: g.mode, input: g.input.enabled, locked: g.input.locked, hand: g.renderer.handScene.visible });
   check('story: the island\'s time and creatures stand still in the office', g.time.t === t0 && ents0 === g.entities.list.map(e => e.body ? e.body.pos.x + ',' + e.body.pos.z : '').join(';'), { t0, t: g.time.t });
   await shot('modes-01-story-office');
+
+  // a drag on the room (not the computer) looks around, and only so far: about 110 degrees of the desk
+  {
+    const cv = document.getElementById('game'), y0 = cam.rotation.y;
+    const ptr = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 7, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, bubbles: true, cancelable: true, pointerType: 'mouse', isPrimary: true }));
+    ptr('pointerdown', 1200, 700);
+    for (let i = 1; i <= 8; i++) { ptr('pointermove', 1200 - i * 30, 700); await sleep(20); }
+    await sleep(80);
+    const turned = cam.rotation.y - y0, grab = cv.style.cursor;
+    for (let i = 1; i <= 40; i++) { ptr('pointermove', 960 - i * 40, 700); await sleep(10); }
+    ptr('pointerup', -640, 700); await sleep(80);
+    const most = Math.abs(cam.rotation.y - (seat ? seat.yaw : y0));
+    check('story: dragging the room looks around (the real pointer), within about 55 degrees either way', turned > 0.2 && grab === 'grabbing' && most < 0.97 && most > 0.9,
+      { turned: +turned.toFixed(2), limit: +most.toFixed(2), cursor: grab });
+    await g.cinema.look(seat ? seat.yaw : y0, seat ? seat.pitch : 0, 0.3);
+  }
   key(window, 'keydown', 'Escape'); key(window, 'keyup', 'Escape');
   check('story: Esc in the office pauses', g.mode === 'paused', { mode: g.mode });
   g.resume(); await sleep(200);
