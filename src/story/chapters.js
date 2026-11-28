@@ -73,7 +73,9 @@ export const NUDGES = {
 
 export const STORY = {
   // camera and wipes (lane C), seconds
-  dolly: 1.6, wipe: 1.1, pullOut: 1.6, look: 1.4, standUp: 1.6,
+  dolly: 1.6, wipe: 1.1, pullOut: 1.6, look: 1.4,
+  // the ending: up out of the chair and a step out from behind the desk (the monitor would hide the lake)
+  standUp: 3.4,
   // anything lane O, D or C promised that has not settled this long after its own length is let go
   slack: 4,
   // the office: a wanted task (office.want) is started this long after the last one finished
@@ -82,8 +84,12 @@ export const STORY = {
   autoPlay: 90, autoPlayAlone: 3,     // ... and with no desktop at all (a stubbed lane D)
   // the end of a chapter
   thoughtDelay: 1.1, thoughtHold: 3.8, thoughtGap: 0.6, wonder: 3.2,
-  // the ending
-  refuseWait: 90, peel: 6, golden: 0.55,
+  // the ending; after it the golden hour lingers (time at goldenSpeed until goldenUntil)
+  refuseWait: 90, peel: 6, golden: 0.57, goldenSpeed: 0.5, goldenUntil: 0.62,
+  // the meadow paints itself in as the walls peel: a disc around the desk, its centre moving out toward the lake
+  meadow: { from: 3, to: 30, ahead: 9 },
+  // where you stand after it: the chair is this far behind the desk's cell, the spot this far to its side
+  chairBack: 1, aside: 1.6,
   // interruption 2: the blinds
   blindsRise: 2.6, blindsLook: 2.4,
   // interruption 3: the spreadsheet

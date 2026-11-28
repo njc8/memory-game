@@ -77,7 +77,7 @@ function setup({ lanes = true, never = [], throws = [], t = 0.3 } = {}) {
       refuseClose: () => { log('refuseClose'); return promise('refuseClose'); },
     };
     game.cinema = {
-      seat: () => { log('seat'); return promise('seat'); }, stand: () => { log('stand'); return promise('stand'); },
+      seat: () => { log('seat'); return promise('seat'); }, stand: (sec, to) => { log('stand', sec, to); return promise('stand'); },
       look: (y, p, s) => { log('look', y, p); return promise('look'); }, lookAt: (at, s) => { log('lookAt', at); return promise('lookAt'); },
       dollyIntoMonitor: s => { log('dolly'); return promise('dollyIntoMonitor'); },
       pullOut: s => { log('pullOut'); return promise('pullOut'); },
@@ -332,10 +332,19 @@ test('chapter 5 and the ending: the chest, the window that will not close, the m
   assert.equal(s.game.layer, 'game');
   assert.ok(s.events.some(([nm]) => nm === 'story:done'));
   assert.ok(Math.abs(s.game.time.t - STORY.golden) < 0.01, 'golden hour');
-  // standing behind the desk (the desk looks west, so you stand east of it), looking where it looks
-  assert.ok(Math.abs(s.body.pos.x - 66) < 1.1 && Math.abs(s.body.pos.z - 40.5) < 1.1, JSON.stringify(s.body.pos));
+  // in the chair behind the desk (the desk looks west, so the chair is east of it), looking where it looks
+  assert.ok(Math.abs(s.body.pos.x - 65.5) < 1e-9 && Math.abs(s.body.pos.z - 40.5) < 1e-9, JSON.stringify(s.body.pos));
   assert.ok(Math.abs(s.me.yaw - Math.PI / 2) < 1e-9);
-  assert.ok(Math.abs(s.game.world.spawn.x - s.body.pos.x) < 1e-9, 'you wake by the desk from now on');
+  // ... and up out of it to the side of the desk, out from behind the monitor: the cinema is given that spot,
+  // and it is where you wake from now on
+  const sp = s.game.world.spawn;
+  assert.ok(Math.abs(sp.x - 65.5) < 1e-9 && Math.abs(sp.z - (40.5 - STORY.aside)) < 1e-9 && Math.abs(sp.yaw - Math.PI / 2) < 1e-9, JSON.stringify(sp));
+  const stand = s.rec.calls.filter(c => c[0] === 'stand').pop();
+  assert.ok(stand && stand[2] && Math.abs(stand[2].x - sp.x) < 1e-9 && Math.abs(stand[2].z - sp.z) < 1e-9, JSON.stringify(stand));
+  // the meadow paints itself in as the walls go: permanent stamps growing out from the desk
+  const big = s.rec.stamps.filter(a => a[4] === true);
+  assert.ok(big.length > 5 && big[big.length - 1][2] >= STORY.meadow.to - 1e-9, 'stamps ' + big.length);
+  assert.ok(Math.abs(s.game.time.speed - STORY.goldenSpeed) < 1e-9, 'the golden hour lingers');
 });
 
 test('the window\'s music: its tune the first time it appears, its first three notes each time after, once a window', async () => {

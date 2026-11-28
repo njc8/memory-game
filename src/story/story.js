@@ -76,15 +76,26 @@ export function createStory(game, places = game.places) {
     } catch (e) { /* keep the yard's own view */ }
     return s;
   }
-  // After the ending: on your feet beside the desk in the meadow, looking the way the desk looks.
+  // After the ending: on your feet beside the desk in the meadow, looking the way the desk looks (at the
+  // lake). The office (lane O) stands its desk on places.meadowDesk's cell and the chair one block behind it
+  // (office.seat); the spot is out to the side of the chair, clear of the desk.
   function deskSpot() {
     const d = P.meadowDesk;
     if (!d || !finite(d.x, d.y, d.z)) return { ...gameSpawn };
-    const yaw = Number.isFinite(d.yaw) ? d.yaw : 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-    // the chair is behind the desk (you sat facing it): stand there, or the nearest place a body fits
-    const cx = centred(d.x) - fx * 1.5, cz = centred(d.z) - fz * 1.5;
+    const yaw = Number.isFinite(d.yaw) ? d.yaw : 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const cx = centred(d.x) - fx * STORY.chairBack + rx * STORY.aside, cz = centred(d.z) - fz * STORY.chairBack + rz * STORY.aside;
+    const fx0 = Math.floor(cx), fz0 = Math.floor(cz);
+    if (standable(world, fx0, d.y, fz0)) return { x: cx, y: d.y, z: cz, yaw, pitch: 0 };
     const near = fitNear(world, cx, d.y, cz);
     return { ...(near || { x: cx, y: d.y, z: cz }), yaw, pitch: 0 };
+  }
+  // Where the chair stands in the meadow (feet), facing the desk: one block behind the desk's cell, where the
+  // office's seat is (lane O builds the room round places.meadowDesk the same way).
+  function chairSpot() {
+    const d = P.meadowDesk;
+    if (!d || !finite(d.x, d.y, d.z)) return null;
+    const yaw = Number.isFinite(d.yaw) ? d.yaw : 0;
+    return { x: centred(d.x) + Math.sin(yaw) * STORY.chairBack, y: d.y, z: centred(d.z) + Math.cos(yaw) * STORY.chairBack, yaw };
   }
   const gameSpawn = firstSpot();
   world.spawn = { x: gameSpawn.x, y: gameSpawn.y, z: gameSpawn.z, yaw: gameSpawn.yaw, pitch: 0 };
@@ -574,23 +585,39 @@ export function createStory(game, places = game.places) {
     // golden hour on the island behind the walls; the first colour's music, in full
     if (game.time) { game.time.t = STORY.golden; game.time.speed = 1; }
     music(true);
-    await tween(v => poke(props, 'peel', v), 0, 1, STORY.peel);
-    // in the chair behind the desk in the meadow, then up on your feet
-    toDesk();
-    poke(cinema, 'seat', null, 0);
-    await cue(cinema, 'stand', [STORY.standUp], STORY.standUp);
+    // the walls peel away, and the island they reveal is painted all around the desk
+    await tween(v => { poke(props, 'peel', v); paintMeadow(v); }, 0, 1, STORY.peel);
+    paintMeadow(1);
+    // in the chair at the desk in the meadow (the office stood on it all along), then up on your feet and
+    // out from behind the desk, looking at the lake
+    const spot = toDesk();
+    await cue(cinema, 'stand', [STORY.standUp, spot], STORY.standUp);
+    if (game.time) { goldenHold = true; game.time.speed = STORY.goldenSpeed; }
     free(false);
   }
+  // The meadow comes back in colour as the walls go: a disc of paint from the desk out over the lake.
+  function paintMeadow(k) {
+    const d = P.meadowDesk, mem = game.renderer && game.renderer.memory;
+    if (!d || !finite(d.x, d.z) || !mem || typeof mem.stamp !== 'function') return;
+    const yaw = Number.isFinite(d.yaw) ? d.yaw : 0, M = STORY.meadow;
+    const r = M.from + (M.to - M.from) * k, ahead = M.ahead * k;
+    try { mem.stamp(d.x + 0.5 - Math.sin(yaw) * ahead, d.z + 0.5 - Math.cos(yaw) * ahead, r, 1, true); }
+    catch (e) { warn('painting the meadow failed', e); }
+  }
+  // Into the island at the desk in the meadow: the player sits on the chair's spot (where the cinema rises
+  // from if it has no chair of its own) and wakes from now on beside the desk. Returns that spot.
   function toDesk() {
     flip('game');
     poke(desktop, 'close');
     const spot = deskSpot();
     world.spawn = { x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, pitch: 0 };
-    place(spot);
+    const chair = chairSpot();
+    place(chair ? { ...chair, pitch: 0 } : spot);
+    return spot;
   }
   function freeNow() {
-    toDesk();
-    poke(cinema, 'stand', 0);
+    const spot = toDesk();
+    poke(cinema, 'stand', 0, spot);
     free(false);
   }
   function free(restored) {
@@ -599,10 +626,19 @@ export function createStory(game, places = game.places) {
     state.done = true;
     state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
     route = null;
-    if (game.time && game.time.speed !== 1) game.time.speed = 1;
+    if (game.time && game.time.speed !== 1 && !goldenHold) game.time.speed = 1;
     bus.emit('story:chapter', { chapter: FREE, restored: !!restored });
     bus.emit('story:step', { chapter: FREE, step: 'free' });
     if (!restored) bus.emit('story:done', {});
+  }
+
+  // After the ending the golden hour lingers a while (time runs slower until the sun starts to set).
+  let goldenHold = false;
+  function holdGolden() {
+    const T = game.time;
+    if (!goldenHold || !T) return;
+    if (T.t >= STORY.goldenUntil || T.t < STORY.golden - 0.05) { goldenHold = false; T.speed = 1; }
+    else if (T.speed !== STORY.goldenSpeed) T.speed = STORY.goldenSpeed;
   }
 
   // ---------------------------------------------------------------- Things to do (the v1 notebook)
@@ -701,6 +737,7 @@ export function createStory(game, places = game.places) {
       if (state.layer === 'game' && GAME_STEPS.has(state.step)) { recordGamePos(); notebookFrame(dt / hurry); }
       if (state.step === 'play') updatePlay(dt);
       else if (state.step === 'thought') holdTime(state.chapter);
+      else if (state.step === 'free') holdGolden();
     },
 
     toJSON() {
