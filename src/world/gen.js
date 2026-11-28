@@ -14,6 +14,7 @@
 //   places   the cabin, garden, path, boulders with ore, the yard point
 //   story    the prologue: the desk and its paper, the lamp, the red flower by the door
 //   mine     the kid's old mine off the cave mouth nearest the meadow (chapter 5)
+//   meadow   the ending's desk spot: flat meadow grass with the lake in view
 //   plants   trees, pumpkins, flowers, tall grass
 // The flat world (gen-flat.js) has its own phases: layers, pond, plants.
 import { BLOCK } from './blocks.js';
@@ -22,7 +23,7 @@ import { shapeTerrain, fillTerrain } from './gen-terrain.js';
 import { carveCaves } from './gen-caves.js';
 import { placeOres } from './gen-ores.js';
 import { buildPlaces, placeYard } from './gen-places.js';
-import { furnishPrologue, placeStorySpawn } from './gen-story.js';
+import { furnishPrologue, placeStorySpawn, placeMeadowDesk } from './gen-story.js';
 import { digMine, mineNote } from './gen-mine.js';
 import { growPlants } from './gen-plants.js';
 import { FLAT, fillFlat, digPond, plantFlat, placeFlatSpawn } from './gen-flat.js';
@@ -71,7 +72,7 @@ function createContext(world, seed) {
 
 // generate(world, seed, { mode }) builds the world for a launch mode:
 //   'story' (default): the island with the prologue in the cabin.
-//     -> { spawn, notes, desk, cabin: {x0, z0, x1, z1}, flower, papers, yard, mine, info }
+//     -> { spawn, notes, desk, cabin: {x0, z0, x1, z1}, flower, papers, yard, mine, meadowDesk, info }
 //     spawn   {x, y, z, yaw, pitch} at the desk, facing it, looking a little down (also world.spawn)
 //     notes   [{x, y, z, text, by}]: one, the words on the sign in the kid's mine (main.js writes it
 //             into world.notes)
@@ -92,6 +93,8 @@ function createContext(world, seed) {
 //                                   across the meadow, in at the mouth, through the doorway, to the
 //                                   cell in front of the chest; every step is walkable both ways
 //               tunnel              the tunnel's length in cells
+//     meadowDesk {x, y, z, yaw} the ending's desk: the cell it stands in (grass at y - 1, a flat pad
+//             around it); forward = (-sin yaw, 0, -cos yaw) looks at the lake
 //   'flat': the multiplayer lawn. -> { spawn, notes: [], info }
 // Each mode sets world.sea to its water level (island 26, flat 30: the pond lies level with the grass).
 // The only words the island is generated with are on the kid's sign; players write their own on signs.
@@ -129,12 +132,13 @@ export function generate(world, seed, { mode = 'story' } = {}) {
   phase('places', buildPlaces);
   phase('story', furnishPrologue);
   phase('mine', digMine);
+  phase('meadow', placeMeadowDesk);
   phase('plants', growPlants);
   phase('tops', () => world.recomputeTops());
   const yard = placeYard(ctx);
   const spawn = placeStorySpawn(ctx);
   finish(spawn, 'island');
-  const { desk, papers, cabin, flower, mine } = ctx.info.story;
+  const { desk, papers, cabin, flower, mine, meadowDesk } = ctx.info.story;
   const notes = mine ? [mineNote(mine)] : [];
-  return { spawn, notes, desk, cabin, flower, papers, yard, mine, info: ctx.info };
+  return { spawn, notes, desk, cabin, flower, papers, yard, mine, meadowDesk, info: ctx.info };
 }

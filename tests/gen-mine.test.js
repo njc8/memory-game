@@ -1,5 +1,5 @@
-// Story mode v2 (lane W, phase 3): the kid's old mine off a cave mouth near the meadow (chapter 5).
-// Run with `node --test 'tests/*.test.js'`.
+// Story mode v2 (lane W, phase 3): the kid's old mine off a cave mouth near the meadow (chapter 5), and
+// the ending's desk spot in the meadow with the lake in view. Run with `node --test 'tests/*.test.js'`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/config.js';
@@ -8,6 +8,7 @@ import { BLOCKS, BLOCK, AIR, breakInfo } from '../src/world/blocks.js';
 import { createLight } from '../src/world/light.js';
 import { generate, LAYOUT } from '../src/world/gen.js';
 import { MINE_NOTE, MINE_REACH } from '../src/world/gen-mine.js';
+import { DESK_PAD } from '../src/world/gen-story.js';
 
 const SEEDS = [12345, 777, 31337];
 // One test per seed, so a sweep over many seeds lists every seed that fails.
@@ -75,12 +76,15 @@ function mineAir(w, mine) {
   return cells;
 }
 
-eachSeed('story generation returns the mine', seed => {
+eachSeed('story generation returns the mine and the meadow desk', seed => {
   const { world, res } = story(seed);
-  const { mine } = res;
-  assert.ok(mine);
+  const { mine, meadowDesk } = res;
+  assert.ok(mine && meadowDesk);
   for (const k of ['entrance', 'chest', 'sign']) for (const a of ['x', 'y', 'z']) assert.ok(Number.isInteger(mine[k][a]), k + '.' + a);
+  for (const a of ['x', 'y', 'z']) assert.ok(Number.isInteger(meadowDesk[a]));
+  assert.ok(Number.isFinite(meadowDesk.yaw));
   assert.equal(world.genInfo.story.mine, mine);
+  assert.equal(world.genInfo.story.meadowDesk, meadowDesk);
 });
 
 test('the flat world has no mine and no words', () => {
@@ -92,6 +96,7 @@ test('the flat world has no mine and no words', () => {
 test('the same seed digs the same mine', () => {
   const a = story(12345).res, w = new World(CONFIG.world, 12345), b = generate(w, 12345);
   assert.deepEqual(b.mine, a.mine);
+  assert.deepEqual(b.meadowDesk, a.meadowDesk);
 });
 
 eachSeed('a sign beside the chest says DONT TELL ANYONE, the only words the island is generated with', seed => {
@@ -265,4 +270,46 @@ eachSeed('one diamond in the room at the end, for an iron pickaxe, the only one 
   const front = m.route[m.route.length - 1];
   const eye = [front.x + 0.5, front.y + CONFIG.player.eye, front.z + 0.5];
   assert.ok(Math.hypot(d.x + 0.5 - eye[0], d.y + 0.5 - eye[1], d.z + 0.5 - eye[2]) < CONFIG.player.reach, 'in reach');
+});
+
+eachSeed('the ending desk stands on a flat pad of meadow grass with the lake in view', seed => {
+  const { world, res } = story(seed), d = res.meadowDesk, c = res.info.cabin, M = LAYOUT.meadow;
+  const g = d.y - 1;
+  for (let dz = -DESK_PAD; dz <= DESK_PAD; dz++) for (let dx = -DESK_PAD; dx <= DESK_PAD; dx++) {
+    assert.equal(world.get(d.x + dx, g, d.z + dz), BLOCK.grass.id, 'grass pad');
+    assert.ok(!solid(world, d.x + dx, d.y, d.z + dz) && !solid(world, d.x + dx, d.y + 1, d.z + dz), 'flat and open');
+  }
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) assert.equal(world.get(d.x + dx, d.y, d.z + dz), AIR, 'nothing grows on the desk\'s spot');
+  assert.ok(Math.hypot(d.x - MID - M.dx, d.z - MID - M.dz) <= 30, 'in the meadow');
+  assert.ok(Math.max(Math.abs(d.x - c.x), Math.abs(d.z - c.z)) >= 9, 'off the cabin yard');
+  // no tree close by
+  for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) for (let y = d.y; y < d.y + 10; y++) {
+    const k = BLOCKS[world.get(d.x + dx, y, d.z + dz)].key;
+    assert.ok(!/_log$|_leaves$/.test(k), 'a tree by the desk');
+  }
+  // it faces a quarter turn (the office is built on the block grid round it), and looking that way from a
+  // standing player's eyes the lake fills the view: rays to the water within 38 degrees of straight ahead
+  const q = d.yaw / (Math.PI / 2);
+  assert.ok(Math.abs(q - Math.round(q)) < 1e-9, 'a quarter turn: ' + d.yaw);
+  const fx = -Math.sin(d.yaw), fz = -Math.cos(d.yaw);
+  const eye = { x: d.x + 0.5, y: d.y + CONFIG.player.eye, z: d.z + 0.5 };
+  const L = LAYOUT.lake, lx = MID + L.dx, lz = MID + L.dz;
+  let water = 0, seen = 0, nearest = Infinity;
+  for (let z = lz - 18; z <= lz + 18; z += 2) for (let x = lx - 22; x <= lx + 22; x += 2) {
+    if (world.get(x, world.sea, z) !== BLOCK.water.id || world.get(x, world.sea + 1, z) !== AIR) continue;
+    if (Math.hypot(x - lx, z - lz) > 24) continue;
+    water++;
+    const dist = Math.hypot(x + 0.5 - eye.x, z + 0.5 - eye.z);
+    nearest = Math.min(nearest, dist);
+    if ((fx * (x + 0.5 - eye.x) + fz * (z + 0.5 - eye.z)) / dist < Math.cos(38 * Math.PI / 180)) continue;
+    const n = Math.ceil(dist / 0.25);
+    let blocked = false;
+    for (let k = 1; k < n && !blocked; k++) {
+      const t = k / n;
+      blocked = solid(world, Math.floor(eye.x + (x + 0.5 - eye.x) * t), Math.floor(eye.y + (world.sea + 0.8 - eye.y) * t), Math.floor(eye.z + (z + 0.5 - eye.z) * t));
+    }
+    if (!blocked) seen++;
+  }
+  assert.ok(seen / water >= 0.3, 'lake in view ahead ' + seen + '/' + water);
+  assert.ok(nearest >= 6, 'above the shore, not on it');
 });

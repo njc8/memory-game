@@ -66,7 +66,7 @@ test('story is the default mode and returns the prologue places', () => {
   assert.ok(same, 'generate(world, seed) builds the story island');
   assert.deepEqual(res2.spawn, res.spawn);
   assert.deepEqual(res.notes.map(n => n.text), ['DONT TELL ANYONE'], 'the one generated note is the kid\'s sign');
-  for (const k of ['spawn', 'desk', 'cabin', 'flower', 'papers', 'yard', 'mine']) assert.ok(res[k], 'returns ' + k);
+  for (const k of ['spawn', 'desk', 'cabin', 'flower', 'papers', 'yard', 'mine', 'meadowDesk']) assert.ok(res[k], 'returns ' + k);
   for (const k of ['x0', 'z0', 'x1', 'z1']) assert.equal(typeof res.cabin[k], 'number');
   assert.equal(res.info.mode, 'story');
   const g = world.genInfo.story;
