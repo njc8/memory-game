@@ -237,6 +237,34 @@ test('the ending without a cut: after the peel the flip keeps the chair, and sta
   void cin;
 });
 
+test('the ending: up out of the chair, then out from behind the desk to the spot the story gives, no cut', async () => {
+  const game = makeGame(), p = game.localPlayer;
+  game.office.seat = { x: 120.5, y: 31 + SEATED_EYE, z: 90.5, yaw: 0, pitch: -0.05 };
+  game.office.state = { peel: 1, placed: true };
+  game.world = { get: (x, y) => (y < 31 ? 3 : 0) };
+  const cin = createCinema(game);
+  cin.update(DT);
+  flip(game, 'game');
+  cin.update(DT);
+  const to = { x: 122.1, z: 90.5, yaw: 0.2 };
+  let up = false, last = camAtOf(game), jump = 0, sideAtTop = null;
+  const standY = 31 + CONFIG.player.eye;
+  cin.stand(3.2, to).then(() => { up = true; });
+  for (let i = 0, n = Math.round(3.3 / DT); i < n; i++) {
+    cin.update(DT);
+    const c = camAtOf(game);
+    jump = Math.max(jump, Math.hypot(c[0] - last[0], c[1] - last[1], c[2] - last[2]));
+    if (sideAtTop === null && c[1] >= standY - 0.03) sideAtTop = c[0] - 120.5;
+    last = c;
+  }
+  await Promise.resolve();
+  assert.ok(up && !cin.drivesCamera);
+  assert.ok(jump < 0.05, 'no cut: the largest step in a frame was ' + jump.toFixed(3) + ' m');
+  assert.ok(near(p.body.pos.x, to.x, 1e-6) && near(p.body.pos.z, to.z, 1e-6) && near(p.body.pos.y, 31, 1e-6), JSON.stringify(p.body.pos));
+  assert.ok(near(p.yaw, 0.2, 1e-6), 'turned to the spot\'s yaw');
+  assert.ok(sideAtTop < 0.9, 'up out of the chair before stepping out: ' + sideAtTop.toFixed(2));
+});
+
 test('the chair left in the meadow stands up by itself if the story never asks', () => {
   const game = makeGame(), p = game.localPlayer;
   game.office.state = { peel: 1, placed: true };

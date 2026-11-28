@@ -6,7 +6,8 @@
 //   seat(pose?, seconds?)       sit in the chair: the office's seat, or in the game layer `pose` (an eye
 //                               pose) or wherever the player stands. Seated: no walking; a drag (or a
 //                               pointer-locked mouse) looks around within about 110 degrees of the desk.
-//   stand(seconds?)             get up out of the chair (the ending). In the game layer walking comes back
+//   stand(seconds?, to?)        get up out of the chair (the ending), then step out to `to` ({x, z, yaw}) if
+//                               given. In the game layer walking comes back
 //                               from where the eye ends up, on the floor under the chair; in the office the
 //                               view just rises. The office stands in the island's own coordinates, so a flip
 //                               to the game once its walls have peeled away keeps the camera in the chair
@@ -234,8 +235,10 @@ export function createCinema(game) {
   }
 
   // Standing up: the eye rises out of the chair, leans back a little as the chair is pushed out, and the
-  // head dips towards the desk and comes up again.
-  function stand(seconds = 1.6) {
+  // head dips towards the desk and comes up again. With `to` ({x, z, yaw?}: feet, in the current layer's
+  // space) it then steps out to there, turning to `to.yaw` (the ending: out from behind the desk, whose
+  // monitor would hide the lake), over the second half of the move.
+  function stand(seconds = 1.6, to = null) {
     syncLayer();
     if (layer() === 'game' && !gameSeat) {
       // the story has put the player on the chair's spot: they are sitting there as the view arrives
@@ -250,6 +253,25 @@ export function createCinema(game) {
     // a step back from the desk as the chair is pushed out, so the desk is in view, not just its screen
     const back = 0.3, endPitch = Math.max(-0.1, Math.min(0.06, from.pitch + 0.15));
     const bx = Math.sin(from.yaw) * back, bz = Math.cos(from.yaw) * back;
+    const out = to && Number.isFinite(to.x) && Number.isFinite(to.z);
+    if (out) {
+      // up first (the first 55%), then out to the side with a little sway of the steps, turning as you go
+      const tx = to.x - (from.x + bx), tz = to.z - (from.z + bz);
+      const dyaw = wrapAngle((Number.isFinite(to.yaw) ? to.yaw : from.yaw) - from.yaw);
+      const steps = Math.max(1, Math.round(Math.hypot(tx, tz) / 0.6));
+      seatFeet = { x: to.x, z: to.z };
+      return startTween(seconds, k => {
+        const ku = clamp(k / 0.55, 0, 1), up = smoother((ku - 0.1) / 0.8), eb = smoother(ku);
+        const w = smoother((k - 0.42) / 0.58), turn = smoother((k - 0.3) / 0.7);
+        view.x = from.x + bx * eb + tx * w; view.z = from.z + bz * eb + tz * w;
+        view.y = from.y + rise * up - 0.025 * Math.abs(Math.sin(Math.PI * steps * w)) * (w > 0 && w < 1 ? 1 : 0);
+        view.yaw = wrapAngle(from.yaw + dyaw * turn);
+        view.pitch = from.pitch + (endPitch - from.pitch) * eb - 0.16 * Math.sin(Math.PI * clamp(ku / 0.7, 0, 1));
+      }, () => {
+        if (layer() === 'game') release();
+        else if (officeRest) { officeRest.y = view.y; officeRest.x = view.x; officeRest.z = view.z; }
+      });
+    }
     return startTween(seconds, k => {
       const e = smoother(k), up = smoother((k - 0.1) / 0.8);
       view.x = from.x + bx * e; view.z = from.z + bz * e;
