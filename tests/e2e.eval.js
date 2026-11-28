@@ -15,23 +15,26 @@ const idOf = key => game.items.blockOf(key);
 const free = (x, y, z) => { const b = W.get(x, y, z); return b === 0 || blockKey(b) === 'tall_grass' || /flower/.test(blockKey(b) || ''); };
 const solid = (x, y, z) => { const b = W.get(x, y, z); return b !== 0 && !['water', 'tall_grass'].includes(blockKey(b)) && !/flower|torch|lantern|sign/.test(blockKey(b) || ''); };
 
-function standNear(tx, ty, tz) {
-  // a spot 2 blocks away, on solid ground, with two free cells, around the target's height
-  for (const r of [2, 3]) for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r]]) {
-    for (const dy of [0, -1, 1, -2]) {
-      const x = tx + dx, z = tz + dz, y = ty + dy;
-      if (solid(x, y - 1, z) && free(x, y, z) && free(x, y + 1, z)) {
-        p.body.pos.x = x + 0.5; p.body.pos.y = y; p.body.pos.z = z + 0.5; p.body.vel.x = p.body.vel.y = p.body.vel.z = 0;
-        return true;
-      }
-    }
-  }
-  return false;
-}
 function aim(tx, ty, tz) {
   const ex = p.body.pos.x, ey = p.body.pos.y + game.config.player.eye, ez = p.body.pos.z;
   const dx = tx - ex, dy = ty - ey, dz = tz - ez;
   p.yaw = Math.atan2(-dx, -dz); p.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+}
+// Stand where the crosshair really lands on block t (the island is random each run: from the first spot that
+// fits, another block can be in the way and holding left click mines that one instead).
+async function standToHit(t) {
+  for (const r of [2, 1, 3]) for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) {
+    for (const dy of [0, -1, 1, -2, 2]) {
+      const x = t.x + dx, z = t.z + dz, y = t.y + dy;
+      if (!(solid(x, y - 1, z) && free(x, y, z) && free(x, y + 1, z))) continue;
+      p.body.pos.x = x + 0.5; p.body.pos.y = y; p.body.pos.z = z + 0.5; p.body.vel.x = p.body.vel.y = p.body.vel.z = 0;
+      aim(t.x + 0.5, t.y + 0.5, t.z + 0.5);
+      await sleep(70);
+      const tg = game.interaction.target;
+      if (tg && tg.kind === 'block' && tg.x === t.x && tg.y === t.y && tg.z === t.z) return true;
+    }
+  }
+  return false;
 }
 function nearest(pred, radius = 48) {
   const s = home; let best = null;
@@ -70,7 +73,7 @@ const replay = () => { if (game.mode !== 'play') game.debugPlay(); };
 // 1. a tree
 const logT = nearest((x, y, z) => blockKey(W.get(x, y, z)) === 'oak_log' && solid(x, y - 1, z));
 check('found an oak trunk near spawn', !!logT, logT);
-if (logT && standNear(logT.x, logT.y, logT.z)) {
+if (logT && await standToHit(logT)) {
   await sleep(300);
   const r = await holdBreak(logT, 6000);
   check('broke the log by holding left click', r.broke, r);
@@ -90,7 +93,7 @@ game.closeOverlay(); await sleep(900); replay(); await sleep(200);
 game.authority.setSlot(p.id, 0, 'wood_pickaxe'); game.authority.selectSlot(p.id, 0); await sleep(300);
 const stoneT = nearest((x, y, z) => blockKey(W.get(x, y, z)) === 'stone' && free(x, y + 1, z) && y > W.sea);
 check('found exposed stone near spawn', !!stoneT, stoneT);
-if (stoneT && standNear(stoneT.x, stoneT.y + 1, stoneT.z)) {
+if (stoneT && await standToHit(stoneT)) {
   await sleep(300);
   const r = await holdBreak(stoneT, 4000);
   check('mined stone with a wooden pickaxe in about a second', r.broke && r.ms < 2500, r);
@@ -101,7 +104,7 @@ if (stoneT && standNear(stoneT.x, stoneT.y + 1, stoneT.z)) {
 // 4. coal from a boulder -> torch
 const coalT = nearest((x, y, z) => blockKey(W.get(x, y, z)) === 'coal_ore' && (free(x + 1, y, z) || free(x - 1, y, z) || free(x, y + 1, z) || free(x, y, z + 1) || free(x, y, z - 1)) && y > W.sea - 2, 40);
 check('found visible coal near spawn', !!coalT, coalT);
-if (coalT && standNear(coalT.x, coalT.y, coalT.z)) {
+if (coalT && await standToHit(coalT)) {
   await sleep(300);
   const r = await holdBreak(coalT, 5000);
   check('mined coal', r.broke && has('coal'), r);

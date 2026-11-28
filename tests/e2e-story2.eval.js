@@ -50,18 +50,6 @@ S.debug.hurry(1.5);
 const keyOf = id => (game.items.itemOfBlock ? game.items.itemOfBlock(id) : String(id));
 const free = (x, y, z) => { const b = W.get(x, y, z); return b === 0 || /tall_grass|flower/.test(keyOf(b) || ''); };
 const solid = (x, y, z) => { const b = W.get(x, y, z); return b !== 0 && !/water|tall_grass|flower|torch|lantern|sign/.test(keyOf(b) || ''); };
-function standNear(tx, ty, tz) {
-  for (const r of [2, 3, 1]) for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) {
-    for (const dy of [0, -1, 1, -2]) {
-      const x = tx + dx, z = tz + dz, y = ty + dy;
-      if (solid(x, y - 1, z) && free(x, y, z) && free(x, y + 1, z)) {
-        p.body.pos.x = x + 0.5; p.body.pos.y = y; p.body.pos.z = z + 0.5; p.body.vel.x = p.body.vel.y = p.body.vel.z = 0;
-        return true;
-      }
-    }
-  }
-  return false;
-}
 function aim(tx, ty, tz) {
   const ex = p.body.pos.x, ey = p.body.pos.y + game.config.player.eye, ez = p.body.pos.z;
   const dx = tx - ex, dy = ty - ey, dz = tz - ez;
@@ -75,6 +63,22 @@ function nearest(pred, radius = 40) {
     if (!best || d < best.d) best = { x, y, z, d };
   }
   return best;
+}
+// Stand where the crosshair really lands on block t (the island is random each run: from the first spot that
+// fits, another block can be in the way and holding left click mines that one instead).
+async function standToHit(t) {
+  for (const r of [2, 1, 3]) for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) {
+    for (const dy of [0, -1, 1, -2, 2]) {
+      const x = t.x + dx, z = t.z + dz, y = t.y + dy;
+      if (!(solid(x, y - 1, z) && free(x, y, z) && free(x, y + 1, z))) continue;
+      p.body.pos.x = x + 0.5; p.body.pos.y = y; p.body.pos.z = z + 0.5; p.body.vel.x = p.body.vel.y = p.body.vel.z = 0;
+      aim(t.x + 0.5, t.y + 0.5, t.z + 0.5);
+      await sleep(70);
+      const tg = game.interaction.target;
+      if (tg && tg.kind === 'block' && tg.x === t.x && tg.y === t.y && tg.z === t.z) return true;
+    }
+  }
+  return false;
 }
 async function holdBreak(t, maxMs) {
   aim(t.x + 0.5, t.y + 0.5, t.z + 0.5);
@@ -90,8 +94,13 @@ async function holdBreak(t, maxMs) {
 async function reachGoal(ch) {
   const before = st().step;
   if (ch === 1) {
-    const t = nearest((x, y, z) => /_log$/.test(keyOf(W.get(x, y, z)) || '') && solid(x, y - 1, z));
-    if (t && standNear(t.x, t.y, t.z)) { await sleep(200); const r = await holdBreak(t, 6000); check('ch1: punched a tree by holding left click', r.broke, r); }
+    // the tree the story turned you to and paints the way to (else the nearest log)
+    const isLog = (x, y, z) => /_log$/.test(keyOf(W.get(x, y, z)) || '');
+    const r = S.debug.route, goal = r && r.targets && r.targets[r.targets.length - 1];
+    let t = null;
+    if (goal) for (let y = goal.y; y < goal.y + 6 && !t; y++) if (isLog(goal.x, y, goal.z)) t = { x: goal.x, y, z: goal.z };
+    if (!t) t = nearest((x, y, z) => isLog(x, y, z) && solid(x, y - 1, z));
+    if (t && await standToHit(t)) { await sleep(200); const r = await holdBreak(t, 6000); check('ch1: punched a tree by holding left click', r.broke, r); }
     else check('ch1: a tree to punch', false, { near: t });
   } else if (ch === 2) {
     const logKey = ['oak_log', 'birch_log', 'pine_log'].find(k => p.unlocked.has(k)) || 'oak_log';
@@ -105,7 +114,7 @@ async function reachGoal(ch) {
     if (game.time.t > 0.5 && game.time.t < 0.945) game.time.t = 0.945;
   } else if (ch === 5) {
     const chest = game.places.mine && game.places.mine.chest;
-    if (chest && standNear(chest.x, chest.y, chest.z)) { await sleep(300); const r = await holdBreak(chest, 6000); check('ch5: broke open the kid\'s chest in the old mine', r.broke, { ...r, diamond: p.unlocked.has('diamond') }); }
+    if (chest && await standToHit(chest)) { await sleep(300); const r = await holdBreak(chest, 6000); check('ch5: broke open the kid\'s chest in the old mine', r.broke, { ...r, diamond: p.unlocked.has('diamond') }); }
     else check('ch5: reached the kid\'s chest', false, { chest });
   }
   if (await until(() => st().step !== before, ch === 4 ? 12000 : 4000)) return 'played';
