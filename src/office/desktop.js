@@ -32,12 +32,13 @@ import { monitorCorners, homography, invert, apply, cssMatrix, usable, moved, re
 import { ICON_SVG, CHROME_SVG, CHECK_SVG, CURSOR_SVG, TITLE_STROKE_SVG, flowerSvg, paintIsland } from './desktop-art.js';
 import { makeTask, chrome, localRect, breakable } from './desktop-tasks.js';
 
-export const W = 960;
+// 800 logical px across: from the chair the monitor is about 620 screen px wide, so body text lands near 11 px.
+export const W = 800;
 const VARIANTS = new Set(['first', 'blinds', 'spreadsheet', 'drips', 'final']);
 const NEXT_DELAY = 1.3;          // seconds between finishing a task and the next one opening
 const AFTER_WORD = 1.6;          // "Back to work." stays this long before the next task
 const FREE_EVERY = 2.6;          // the free inbox gets a new email this often
-const BAR = 26;                  // menu bar height (logical px)
+const BAR = 24;                  // menu bar height (logical px)
 const wait = s => new Promise(r => setTimeout(r, s * 1000));
 const animate = (el, frames, opts) => { try { return el.animate(frames, opts); } catch (e) { return null; } };
 const done = a => (a && a.finished ? a.finished.catch(() => {}) : Promise.resolve());
@@ -102,7 +103,7 @@ export function createDesktop(game) {
 
   // ---------------------------------------------------------------- state
   let isOpen = false, cover = false, coverUntilOffice = false, free = false, freeResolve = null;
-  let Hh = 600, shownLayer = null, hiddenFit = true, lastQ = null, matrix = null, inverse = null;
+  let Hh = 500, shownLayer = null, hiddenFit = true, lastQ = null, matrix = null, inverse = null;
   let quadPin = null, monitorPin = null, stage = 0, stageSet = false;
   let task = null, taskName = null, order = -1, pending = -1, scripted = false, seq = 0;
   let todoMore = T.TODO_MORE_START;
@@ -126,7 +127,7 @@ export function createDesktop(game) {
     return o && o.monitor && Number.isFinite(o.monitor.w) ? o.monitor : null;
   }
   function setAspect(m) {
-    const want = m ? Math.round(Math.max(460, Math.min(780, (W * m.h) / m.w))) : 600;
+    const want = m ? Math.round(Math.max(380, Math.min(650, (W * m.h) / m.w))) : 500;
     if (want !== Hh) { Hh = want; screen.style.height = Hh + 'px'; lastQ = null; }
   }
   screen.style.width = W + 'px';
@@ -287,7 +288,7 @@ export function createDesktop(game) {
   function paintOnce() {
     if (painted) return;
     painted = true;
-    try { paintIsland(paint, W, 600, 1.5); } catch (e) { console.error('[desktop] painting the window failed', e); }
+    try { paintIsland(paint, W, Math.round(W / 1.6), 1.8); } catch (e) { console.error('[desktop] painting the window failed', e); }
   }
   // paint in an idle moment after boot, so the first window shows at once
   (window.requestIdleCallback || (f => setTimeout(f, 400)))(() => paintOnce());
@@ -296,9 +297,9 @@ export function createDesktop(game) {
   const rectFor = variant => {
     const top = BAR, avail = Hh - top;
     if (variant === 'full') return { x: 0, y: 0, w: W, h: Hh };
-    if (variant === 'first') { const w = 372, hh = 262; return { x: W - w - 22, y: Hh - hh - 22, w, h: hh }; }
-    const w = 560, hh = Math.min(380, avail - 40);
-    return { x: Math.round((W - w) / 2) + 20, y: Math.round(top + (avail - hh) / 2), w, h: hh };
+    if (variant === 'first') { const w = 318, hh = 226; return { x: W - w - 16, y: Hh - hh - 16, w, h: hh }; }
+    const w = 470, hh = Math.min(316, avail - 36);
+    return { x: Math.round((W - w) / 2) + 16, y: Math.round(top + (avail - hh) / 2), w, h: hh };
   };
   function place(r) {
     gwin.style.left = r.x + 'px'; gwin.style.top = r.y + 'px';

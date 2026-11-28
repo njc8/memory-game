@@ -45,15 +45,16 @@ if (ownLoop) {
   })(performance.now());
 }
 
-// The monitor as seen from the chair, a little from the left and above.
-const Q = [{ x: 262, y: 118 }, { x: 1022, y: 146 }, { x: 1008, y: 618 }, { x: 274, y: 640 }];
+// The monitor about where it is from the chair at 1280 x 800 (lane O's screen, lane C's seat: about
+// 616 x 381 px), turned a touch so the fit is in perspective.
+const Q = [{ x: 330, y: 172 }, { x: 950, y: 186 }, { x: 944, y: 556 }, { x: 336, y: 566 }];
 const backdrop = document.createElement('div');
 backdrop.style.cssText = 'position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse 60% 55% at 50% 48%, #3a3c40 0%, #1c1d20 60%, #111214 100%)';
 const pts = q => q.map(p => p.x + ',' + p.y).join(' ');
 const grow = (q, k) => { const cx = q.reduce((s, p) => s + p.x, 0) / 4, cy = q.reduce((s, p) => s + p.y, 0) / 4; return q.map(p => ({ x: cx + (p.x - cx) * k, y: cy + (p.y - cy) * k })); };
 backdrop.innerHTML = '<svg width="100%" height="100%" style="position:absolute;inset:0"><polygon points="' + pts(grow(Q, 1.06)) + '" fill="#2b2d31" stroke="#4a4d52" stroke-width="2"/>' +
-  '<polygon points="' + pts([{ x: 560, y: 650 }, { x: 720, y: 650 }, { x: 760, y: 760 }, { x: 520, y: 760 }]) + '" fill="#26282b"/>' +
-  '<polygon points="' + pts([{ x: 300, y: 700 }, { x: 980, y: 700 }, { x: 1060, y: 800 }, { x: 220, y: 800 }]) + '" fill="#202124" stroke="#36383c"/></svg>';
+  '<polygon points="' + pts([{ x: 590, y: 580 }, { x: 690, y: 580 }, { x: 720, y: 640 }, { x: 560, y: 640 }]) + '" fill="#26282b"/>' +
+  '<polygon points="' + pts([{ x: 120, y: 640 }, { x: 1160, y: 640 }, { x: 1280, y: 800 }, { x: 0, y: 800 }]) + '" fill="#202124" stroke="#36383c"/></svg>';
 document.getElementById('ui').prepend(backdrop);
 // Flip the layer as the story does; in the game layer the page covers the whole view (no pinned quad, no
 // fake office), and main.js asks for a pointer lock headless Chrome cannot give, so play resumes by hand.

@@ -18,7 +18,8 @@ export function breakable(name) {
 
 const wait = s => new Promise(r => setTimeout(r, s * 1000));
 
-// An ordinary window of the grey OS: a title bar (with buttons that do nothing) and a body.
+// An ordinary window of the grey OS: a title bar (with buttons that do nothing) and a body. Sizes live in
+// office.css (one place for the page's layout); w and hgt are optional overrides.
 export function osWindow(cls, title, w, hgt) {
   const body = h('div.dk-win-body');
   const el = h('section.dk-win.' + cls, { role: 'dialog', 'aria-label': title },
@@ -60,7 +61,7 @@ export function makeTask(name, ctx) {
 
 // ---------------------------------------------------------------- 1. mark 12 emails as read
 function makeInbox(ctx) {
-  const { el, body } = osWindow('dk-mail', T.INBOX_TITLE, 620, 452);
+  const { el, body } = osWindow('dk-mail', T.INBOX_TITLE);
   const head = h('strong.dk-mail-head');
   const all = h('button.dk-btn.is-off', { type: 'button' }, T.INBOX_ALL);
   const list = h('ol.dk-mail-list');
@@ -103,7 +104,7 @@ function makeInbox(ctx) {
 
 // ---------------------------------------------------------------- 2. type 0 into every cell of column F
 function makeSheet(ctx) {
-  const { el, body } = osWindow('dk-sheet', T.SHEET_NAME, 620, 452);
+  const { el, body } = osWindow('dk-sheet', T.SHEET_NAME);
   const nameBox = h('span.dk-namebox'), formula = h('span.dk-formula');
   const zero = h('button.dk-btn.dk-zero', { type: 'button', title: 'Insert 0' }, '0');
   const tools = h('div.dk-tools', null,
@@ -202,7 +203,7 @@ function makeSheet(ctx) {
 
 // ---------------------------------------------------------------- 3. drag the FINAL files into Archive
 function makeFiles(ctx) {
-  const { el, body } = osWindow('dk-files', T.FILES_TITLE, 620, 420);
+  const { el, body } = osWindow('dk-files', T.FILES_TITLE);
   const { finals, others } = T.filesRound(ctx.round);
   const count = h('span.dk-arch-count');
   const archive = h('div.dk-archive', { role: 'button', 'aria-label': T.FILES_ARCHIVE },
@@ -295,7 +296,7 @@ function makeFiles(ctx) {
 function makeApprove(ctx) {
   const data = T.approveRound(ctx.round);
   const el = h('div.dk-approve');
-  const backing = osWindow('dk-requests', T.APPROVE_TITLE, 520, 300);
+  const backing = osWindow('dk-requests', T.APPROVE_TITLE);
   backing.body.append(h('div.dk-req-empty', null, h('i.dk-req-icon', { html: ICON_SVG.mail }), h('span', null, '1 request waiting')));
   el.append(backing.el);
   let finished = false;
@@ -305,7 +306,7 @@ function makeApprove(ctx) {
     const note = h('p.dk-dlg-note');
     const no = h('button.dk-btn', { type: 'button' }, T.APPROVE_NO);
     const yes = h('button.dk-btn.is-main', { type: 'button' }, T.APPROVE_YES);
-    const { el: win, body } = osWindow('dk-dialog', d.title, 420);
+    const { el: win, body } = osWindow('dk-dialog', d.title);
     body.append(h('p.dk-dlg-text', null, d.text), note, h('div.dk-dlg-btns', null, no, yes));
     win.style.setProperty('--i', i);
     win.classList.add('is-new');
@@ -329,7 +330,7 @@ function makeApprove(ctx) {
 
 // ---------------------------------------------------------------- 5. wait for Sync
 function makeSync(ctx) {
-  const { el, body } = osWindow('dk-sync', T.SYNC_TITLE, 480, 238);
+  const { el, body } = osWindow('dk-sync', T.SYNC_TITLE);
   const text = h('span.dk-sync-text'), pct = h('span.dk-sync-pct');
   const fill = h('i.dk-progress-fill');
   const cancel = h('button.dk-btn', { type: 'button' }, T.SYNC_CANCEL);
@@ -391,7 +392,7 @@ function makeSync(ctx) {
 
 // ---------------------------------------------------------------- 6. select every square that contains a spreadsheet
 function makeCaptcha(ctx) {
-  const { el, body } = osWindow('dk-captcha', T.CAPTCHA_TITLE, 400);
+  const { el, body } = osWindow('dk-captcha', T.CAPTCHA_TITLE);
   const tilesEl = h('div.dk-tiles');
   const go = h('button.dk-btn.is-main', { type: 'button' }, T.CAPTCHA_GO);
   const status = statusLine();

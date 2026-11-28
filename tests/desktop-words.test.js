@@ -93,3 +93,10 @@ test('the spreadsheet: column F starts empty, the other columns are full', () =>
   }
   assert.equal(T.colName(T.SHEET_F), 'F');
 });
+
+test('every spreadsheet value fits its cell: four characters, or a region name in column A', () => {
+  for (let r = 0; r < T.SHEET_ROWS; r++) for (let c = 1; c < T.SHEET_COLS; c++) {
+    const v = T.sheetValue(c, r);
+    assert.ok(v.length <= 5 && (v.length <= 4 || v === '#REF!'), c + ',' + r + ' ' + v);
+  }
+});

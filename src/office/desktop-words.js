@@ -99,7 +99,8 @@ export const SHEET_ONLY_ZERO = 'Column F only accepts 0.';
 export const SHEET_DONE = 'Saved. Column F is now 0.';
 export const SHEET_COLS = 12, SHEET_ROWS = 12, SHEET_F = 5;
 export const colName = i => String.fromCharCode(65 + i);
-// The numbers in every other column: plausible, pointless, the same every time.
+// The numbers in every other column: plausible, pointless, the same every time, never wider than a cell
+// (four characters).
 export function sheetValue(col, row) {
   if (col === SHEET_F) return '';
   const k = (col * 7919 + row * 104729) % 9973;
@@ -107,7 +108,7 @@ export function sheetValue(col, row) {
   if (col === 9 && row === 7) return '#REF!';
   if (col === 11) return (k % 60) + '%';
   if (k % 11 === 0) return '0.00';
-  return (k % 3 ? (1 + (k % 9)) + ',' : '') + String(100 + (k % 900));
+  return k % 4 ? String(10 + (k % 990)) : (1 + (k % 9)) + '.' + (k % 10);
 }
 
 // ---------------------------------------------------------------- 3. the files
