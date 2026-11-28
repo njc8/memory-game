@@ -119,15 +119,29 @@ export function createInteraction(game) {
 
   // ---------------------------------------------------------------- the desk in the meadow (after the ending)
   const storyDone = () => { const st = game.story && game.story.state; return !!(st && st.done); };
+  // Where the view ray meets the desk: the office's own pieces once it stands in the meadow (lane O), else
+  // its box, else a desk-sized box on places.meadowDesk.
+  function deskDistance(o, d, reach) {
+    const office = game.office;
+    if (office && typeof office.hitMeadowDesk === 'function') {
+      const h = office.hitMeadowDesk(o, d, reach);
+      return h && Number.isFinite(h.distance) ? h.distance : null;
+    }
+    const m = office && office.meadowDesk && Number.isFinite(office.meadowDesk.x) ? office.meadowDesk : null;
+    if (m) return rayDesk(o, d, m, reach, m.box || DESK_BOX);
+    const spot = game.places && game.places.meadowDesk;
+    return spot && Number.isFinite(spot.x) ? rayDesk(o, d, spot, reach) : null;
+  }
   function aimsAtDesk() {
-    const spot = game.places && game.places.meadowDesk, cam = game.renderer && game.renderer.camera;
-    if (!spot || !Number.isFinite(spot.x) || !cam || !dir || !storyDone()) return false;
-    const t = rayDesk(cam.position, dir, spot, cfg.player.reach);
+    const cam = game.renderer && game.renderer.camera;
+    if (!cam || !dir || !storyDone()) return false;
+    const spot = (game.office && game.office.meadowDesk) || (game.places && game.places.meadowDesk) || null;
+    const t = deskDistance(cam.position, dir, cfg.player.reach);
     if (t === null) return false;
     const tg = interaction.target;
     // the desk is nearer than the block or creature in the crosshair, or that block is part of the desk
     if (!tg || !(tg.dist < t - 1e-3)) return true;
-    return tg.kind === 'block' && rayDesk({ x: tg.x + 0.5, y: tg.y + 0.5, z: tg.z + 0.5 }, { x: 0, y: 1, z: 0 }, spot, 0) !== null;
+    return tg.kind === 'block' && !!spot && rayDesk({ x: tg.x + 0.5, y: tg.y + 0.5, z: tg.z + 0.5 }, { x: 0, y: 1, z: 0 }, spot, 0, spot.box || DESK_BOX) !== null;
   }
   function useDesk(inp) {
     stopBreaking();

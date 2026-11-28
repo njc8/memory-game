@@ -86,3 +86,19 @@ test('after the ending a click on the meadow desk opens its computer, and never 
   game.input.click('left');
   assert.doesNotThrow(() => act.update(1 / 60));
 });
+
+test('the desk click uses the office\'s own pieces once it stands in the meadow', () => {
+  const game = setup(), act = createInteraction(game);
+  const cam = game.renderer.camera;
+  game.places = { meadowDesk: { x: 24.5, y: 10, z: 21.5, yaw: 0 } };
+  game.story = { state: { done: true } };
+  let opened = 0, asked = 0, placed = false;
+  game.desktop = { openFree() { opened++; } };
+  game.office = { hitMeadowDesk(o, d, max) { asked++; return placed && max > 1 ? { distance: 2, part: 'desk' } : null; } };
+  cam.position.set(24.5, 11.62, 24.5); cam.rotation.set(-0.35, 0, 0);
+  game.input.click('left'); act.update(1 / 60); game.input.endFrame();
+  assert.ok(asked > 0 && opened === 0, 'not placed yet: no desk (even where the box would be)');
+  placed = true;
+  game.input.click('right'); act.update(1 / 60); game.input.endFrame();
+  assert.ok(act.desk && opened === 1);
+});
