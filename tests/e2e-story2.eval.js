@@ -31,7 +31,7 @@ const atSeat = () => distTo(seat) < 0.06;
 const wrap = a => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
 const replay = () => { if (game.mode !== 'play') game.debugPlay(); };
 const events = [];
-for (const name of ['story:step', 'story:layer', 'story:thought', 'story:done', 'desktop:window', 'desktop:play', 'layer']) game.bus.on(name, e => events.push({ name, e, at: performance.now() }));
+for (const name of ['story:step', 'story:layer', 'story:thought', 'story:done', 'desktop:window', 'desktop:opening', 'desktop:play', 'story:music', 'layer']) game.bus.on(name, e => events.push({ name, e, at: performance.now() }));
 const seen = (name, since, pred = () => true) => events.find(v => v.name === name && v.at >= since && pred(v.e));
 // what the wipe was doing at the instant of each layer flip (the story flips and reveals in the same tick)
 const flips = [];
@@ -45,6 +45,10 @@ check('the real story, office, desktop and camera are loaded (lanes S, O, D, C)'
   { story: !!S && !S.isStub, office: !!O && !O.isStub, desktop: !!D && !D.isStub, cinema: !!C && !C.isStub });
 if (!S || !S.debug) return log;
 S.debug.hurry(1.5);
+// sound runs (muted: smoke.mjs launches Chrome with --mute-audio) so the office and island levels can be read
+const A = game.audio;
+try { A.unlock(); } catch (e) { /* no audio: the sound checks report it */ }
+const heard = () => { const s = A && A.state; return s ? { island: +(+s.island).toFixed(2), office: +(+s.office).toFixed(2) } : null; };
 
 // ---------------------------------------------------------------- real play helpers (as tests/e2e.eval.js)
 const keyOf = id => (game.items.itemOfBlock ? game.items.itemOfBlock(id) : String(id));
@@ -138,18 +142,35 @@ for (let ch = 1; ch <= 5 && left() > 0; ch++) {
     check('ch1: the computer\'s page lies on the monitor', off !== null && off < 24,
       { off: off && Math.round(off), monitor: box && [box.x0, box.y0, box.x1, box.y1].map(Math.round), page: page && [page.left, page.top, page.right, page.bottom].map(Math.round) });
     await shot(`story2-${ch}0-office`);
+    const h = heard(), m = A.music && A.music.state;
+    check('ch1: at the desk only the office is heard: no island ambience, no day music', !!h && h.island === 0 && h.office === 1 && !!m && m.counts.day === 0 && m.counts.night === 0,
+      { heard: h, counts: m && m.counts, ctx: A.stats && A.stats().state });
   }
 
   // the interruption: the window comes back
   const tWin = performance.now();
-  let turned = 0;
+  let turned = 0, pageGone = 0, pageSamples = 0;
   S.debug.office();
   const window_ = await until(() => {
     if (seat) turned = Math.max(turned, Math.abs(wrap(cam.rotation.y - seat.yaw)));
+    if (ch === 4 && D.debug && D.debug.screen) {
+      // the computer's page stays on the monitor all through the lamp going out and the drips
+      const el = D.debug.screen, r = el.getBoundingClientRect();
+      pageSamples++;
+      if (getComputedStyle(el).visibility === 'hidden' || r.width < 200 || r.height < 120) pageGone++;
+    }
     return st().step === 'window' && seen('desktop:window', tWin, e => e.open) && !C.active;
-  }, 20000);
+  }, 20000, ch === 4 ? 16 : 50);
+  if (ch === 4) check('ch4: the computer\'s page stays on the monitor all through the drips (never a blank screen)', pageSamples > 50 && pageGone === 0, { pageSamples, pageGone });
   check(`ch${ch}: the interruption opens the game window`, !!window_, { step: st().step, variant: window_ && window_.e && window_.e.variant });
   if (ch === 2) check('ch2: the head turns to the glowing blinds and back', turned > 2 && atSeat() && Math.abs(wrap(cam.rotation.y - seat.yaw)) < 0.05, { turned: r2(turned) });
+  {
+    // the window's music starts as it appears: its tune the first time, its first three notes after
+    const opening = seen('desktop:opening', tWin), music = seen('story:music', tWin);
+    const want = ch === 1 ? (e => e.name === 'first-colour' && !e.full) : (e => e.name === 'window');
+    check(`ch${ch}: the window's music starts as it appears (${ch === 1 ? 'the Memory Game\'s tune' : 'its first three notes'})`,
+      !!opening && !!music && want(music.e) && Math.abs(music.at - opening.at) < 120, { opening: !!opening, music: music && music.e, gapMs: opening && music && Math.round(music.at - opening.at) });
+  }
   await shot(`story2-${ch}1-window`);
 
   // Play: the real button on the game window, then the dive into the monitor
@@ -170,6 +191,11 @@ for (let ch = 1; ch <= 5 && left() > 0; ch++) {
   check(`ch${ch}: playing in the game layer with the goal on screen`, !!playing && game.mode === 'play' && game.input.enabled && game.renderer.handScene.visible && !C.drivesCamera && !!st().goal,
     { step: st().step, mode: game.mode, goal: st().goal, input: game.input.enabled });
   await shot(`story2-${ch}3-play`);
+  if (ch === 1) {
+    await sleep(1500);
+    const h = heard();
+    check('ch1: in the island, the island is heard and the office is not', !!h && h.island === 1 && h.office === 0, { heard: h });
+  }
 
   // the goal, and the thought
   const how = await reachGoal(ch);
@@ -213,6 +239,16 @@ if (left() > 0) {
     { done: st().done, chapter: st().chapter, layer: game.layer, fromDesk: near && r2(near), mode: game.mode });
   const book = document.querySelector('[aria-label="Things to do"]');
   check('ending: the kid\'s notebook shows as "Things to do"', !!book && getComputedStyle(book).display !== 'none' && book.getBoundingClientRect().width > 0);
+  const full = seen('story:music', T0, e => e.name === 'first-colour' && e.full);
+  check('ending: the Memory Game\'s tune plays in full as the walls peel, and the island is heard again', !!full && heard().island === 1 && heard().office === 0, { heard: heard() });
+  // the island around the desk is painted (the walls peeled back on colour), the desk is solid, and you wake beside it
+  const mem = game.renderer.memory, yawD = d ? d.yaw : 0;
+  const paint = mem && d ? [0, 6, 12, 18].map(k => +(mem.at(Math.floor(d.x - Math.sin(yawD) * k), Math.floor(d.z - Math.cos(yawD) * k)) || 0).toFixed(2)) : null;
+  check('ending: the meadow round the desk and out toward the lake is painted for good', !!paint && paint.every(v => v >= 0.6), { paint });
+  const box = (W.boxes || []).find(q => q.what === 'meadow desk'), sp = W.spawn;
+  const inBox = box && sp.x + 0.3 > box.x0 && sp.x - 0.3 < box.x1 && sp.z + 0.3 > box.z0 && sp.z - 0.3 < box.z1;
+  check('ending: the desk is solid, and you wake beside it, not in it', !!box && box.y1 - box.y0 > 1.45 && !inBox && Math.hypot(sp.x - d.x - 0.5, sp.z - d.z - 0.5) < 3,
+    { box: box && [box.x0, box.y0, box.z0, box.x1, box.y1, box.z1].map(r2), spawn: [sp.x, sp.y, sp.z].map(r2) });
   await shot('story2-62-meadow');
 
   // the computer on the desk in the meadow: a click opens it, quietly counting up; Esc walks away
