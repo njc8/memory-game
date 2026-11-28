@@ -2,7 +2,7 @@
 // without pointer lock, optionally runs a lane script inside the page, and saves screenshots.
 //
 //   node tests/smoke.mjs --lane R --port 8102 [--out /abs/dir] [--eval tests/lanes/r.js] [--wait 2500] [--size 1280x800]
-//                        [--query 'mode=host&name=Ada'] [--relay]
+//                        [--query 'mode=host&name=Ada'] [--relay] [--protocol-timeout 600000]
 //
 // --query adds URL parameters after ?debug (the launch mode, room, name, relay: src/config.js).
 // --relay serves the page through relay/server.js instead of the built-in static server, so the same origin
@@ -55,6 +55,8 @@ try {
   browser = await puppeteer.launch({
     executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     headless: 'new',
+    // a whole-story eval runs for minutes; puppeteer's default 180 s protocol timeout would cut it off on a busy machine
+    protocolTimeout: Number(args['protocol-timeout'] || 600000),
     args: ['--ignore-gpu-blocklist', '--enable-webgl', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
   });
   const page = await browser.newPage();
