@@ -4,6 +4,11 @@
 // world into a multisampled target, the hand on top, then the paper post pass to the screen.
 // Story mode adds the colour level (setColorLevel, colour.js): at 0 even your surroundings are a pencil
 // sketch and the sky a grey wash, while memory-map stamps still paint; at 1 the normal look.
+// Story mode also has layers (setLayer): 'game' draws the island as above; 'office' draws only officeScene
+// (lane O fills it) with the office's own copy of the memory material: no paint, no sky, a grey paper that
+// turns charcoal away from the lamp and the monitor, emitting things (the lamp, the screen, the props of the
+// interruptions) painted and glowing. setReveal(v) draws the island around the office as its walls peel
+// away (the ending); the paper post pass applies to both layers.
 import * as THREE from 'three';
 import { BLOCKS } from '../world/blocks.js';
 import { palette, syncOutlineMaterials } from './shared.js';
@@ -20,6 +25,16 @@ import { createColourLevel, paintAround } from './colour.js';
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const WARM = new THREE.Color('#ffb45e');
 const SHADOW_HALF = 42, SHADOW_MAP = 2048;
+const srgbVec = h => new THREE.Vector3(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+// The office's look (sRGB): lamp-lit sketch paper and graphite, charcoal paper and chalk where the light
+// does not reach, a soft neutral daylight only for painted things, and the strength of their glow.
+export const OFFICE_LOOK = {
+  paper: srgbVec('#c4c1b9'), ink: srgbVec('#2c2b29'), darkPaper: srgbVec('#202022'), chalk: srgbVec('#8b8984'),
+  // block light is the room's only light, so it counts several times over: only the far side of the room
+  // falls into shade (hatching), the lamp's pool stays clean paper
+  blockLight: new THREE.Color(0.96, 0.94, 0.9).multiplyScalar(6), hemiSky: new THREE.Color('#f4f1ea'), hemiGround: new THREE.Color('#9a968e'), hemiI: 1.5,
+  emitI: 0.25, shadowTint: new THREE.Vector3(0.8, 0.8, 0.82),
+};
 
 export function createRenderer(game, canvas) {
   const tCreate = performance.now();
@@ -64,6 +79,28 @@ export function createRenderer(game, canvas) {
   const sky = createSky(palette.paper, memU.uTime);
   scene.add(sky.mesh);
   const post = createPost(rt.texture, memU.uTime, reduceMotion);
+
+  // ---------------------------------------------------------------- the office layer (story mode)
+  // Its own uniforms (the same shader code as the island's materials): no paint around the camera, no
+  // memory map, the office's paper and ink, the dark rule always on (the room has no sky).
+  const officeScene = new THREE.Scene();
+  const officeU = createMemoryUniforms(config);
+  const L0 = OFFICE_LOOK;
+  Object.assign(officeU, {
+    uPaper: { value: L0.paper.clone() }, uInk: { value: L0.ink.clone() }, uDarkPaper: { value: L0.darkPaper.clone() }, uChalk: { value: L0.chalk.clone() },
+    uExposure: { value: 1 }, uTime: memU.uTime, uColour: { value: new THREE.Vector2(0, 1) }, uCamDark: { value: 1 }, uNight: { value: 0 },
+    uShadowK: { value: 0 }, uLamp: { value: 1 }, uEmitI: { value: L0.emitI }, uBlockLight: { value: L0.blockLight.clone() }, uShadowTint: { value: L0.shadowTint.clone() },
+  });
+  const blank = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+  blank.needsUpdate = true;
+  officeU.uMem = { value: blank };
+  const officeMats = { solid: createMemoryMaterial(officeU, 'solid'), water: createMemoryMaterial(officeU, 'water'), glass: createMemoryMaterial(officeU, 'glass') };
+  officeScene.add(new THREE.HemisphereLight(L0.hemiSky, L0.hemiGround, L0.hemiI));
+  // what shows where nothing is drawn (never, in a closed room): the charcoal paper, as stored in the target
+  const officeClear = new THREE.Color().setRGB(L0.darkPaper.x, L0.darkPaper.y, L0.darkPaper.z, THREE.LinearSRGBColorSpace);
+  officeScene.background = officeClear;
+  let layer = 'game', reveal = 0;
+  const revealK = () => smooth(0.02, 0.6, reveal);
 
   // ---------------------------------------------------------------- light at a point
   let cs = 0, cb = 0, cb16 = 0;
@@ -140,7 +177,12 @@ export function createRenderer(game, canvas) {
     memU.uLamp.value = P.lamp;
     memU.uEmitI.value = 0.6 + 2.6 * P.lamp;
     if (rootStyle) {
-      const pr = [P.paper.x, P.paper.y, P.paper.z].map(v => Math.round(v * 255)), kr = [P.ink.x, P.ink.y, P.ink.z].map(v => Math.round(v * 255));
+      // in the office the page's paper and ink are the office's (grey paper, graphite), back to the island's
+      // as its walls peel away
+      const ok = layer === 'office' ? 1 - revealK() : 0;
+      const mixK = (a, b) => Math.round((a + (b - a) * ok) * 255);
+      const pr = [mixK(P.paper.x, L0.paper.x), mixK(P.paper.y, L0.paper.y), mixK(P.paper.z, L0.paper.z)];
+      const kr = [mixK(P.ink.x, L0.ink.x), mixK(P.ink.y, L0.ink.y), mixK(P.ink.z, L0.ink.z)];
       const key = pr.join() + '|' + kr.join();
       if (key !== cssKey) {
         cssKey = key;
@@ -223,20 +265,30 @@ export function createRenderer(game, canvas) {
     paintAround(colour.update(dt), around);
     memU.uColour.value.set(around.strength, around.radius);
     applyPalette();
-    const outdoors = !me || game.light.getSky(Math.floor(me.body.pos.x), Math.floor(me.body.pos.y + 1.6), Math.floor(me.body.pos.z)) >= 10;
-    if (memory.update(dt, me && !me.dead ? me.body.pos : null, outdoors, around.strength, around.radius)) memTex.needsUpdate = true;
-    chunks.update(camera, game.mode === 'play' ? 6 : 10);
-    effects.update(dt);
+    // the office layer draws the island only while the walls peel away (setReveal); the island's trail
+    // is painted only while you play in it
+    const office = layer === 'office', island = !office || reveal > 0;
+    if (!office) {
+      const outdoors = !me || game.light.getSky(Math.floor(me.body.pos.x), Math.floor(me.body.pos.y + 1.6), Math.floor(me.body.pos.z)) >= 10;
+      if (memory.update(dt, me && !me.dead ? me.body.pos : null, outdoors, around.strength, around.radius)) memTex.needsUpdate = true;
+    }
+    if (island) {
+      chunks.update(camera, game.mode === 'play' && !office ? 6 : 10);
+      effects.update(dt);
+      glow.update(dt, camera.position, P.lamp);
+    }
     sky.mesh.position.copy(camera.position);
-    placeShadow(me ? tmpP.set(me.body.pos.x, me.body.pos.y, me.body.pos.z) : camera.position);
-    gl.shadowMap.autoUpdate = shadowK > 0.001;
-    glow.update(dt, camera.position, P.lamp);
+    placeShadow(me && !office ? tmpP.set(me.body.pos.x, me.body.pos.y, me.body.pos.z) : camera.position);
+    gl.shadowMap.autoUpdate = island && shadowK > 0.001;
     // underground (out of the sky's reach, torch or not) the paper itself is indigo: the edges of vision
     // and the far, unlit parts of the cave fade to it instead of to daylight paper
-    const dk = light.skyDarkAt(camera.position.x, camera.position.y, camera.position.z);
-    camDark += (dk - camDark) * Math.min(1, dt * 3);
+    if (island) {
+      const dk = light.skyDarkAt(camera.position.x, camera.position.y, camera.position.z);
+      camDark += (dk - camDark) * Math.min(1, dt * 3);
+    }
     post.uniforms.uPaper.value.copy(palette.paper).lerp(DARK_PAPER, camDark);
     memU.uCamDark.value = camDark;
+    if (office) post.uniforms.uPaper.value.lerpVectors(L0.darkPaper, post.uniforms.uPaper.value, revealK());
     stats.updateMs = performance.now() - t0;
   }
 
@@ -254,13 +306,30 @@ export function createRenderer(game, canvas) {
       if (!query) { query = ctx.createQuery(); ctx.beginQuery(timer.TIME_ELAPSED_EXT, query); queryOpen = true; }
     }
     gl.setRenderTarget(rt);
-    gl.render(scene, camera);
-    stats.calls = gl.info.render.calls;
-    stats.triangles = gl.info.render.triangles;
-    gl.autoClear = false;
-    gl.clearDepth();
-    gl.render(handScene, handCamera);
-    gl.autoClear = true;
+    if (layer === 'office') {
+      // the island first when it shows around the peeling office, then the office over it, depth kept
+      // (a Color background would clear the target even with autoClear off)
+      let calls = 0, tris = 0;
+      if (reveal > 0) {
+        gl.render(scene, camera);
+        calls = gl.info.render.calls; tris = gl.info.render.triangles;
+        officeScene.background = null;
+        gl.autoClear = false;
+      }
+      gl.render(officeScene, camera);
+      gl.autoClear = true;
+      officeScene.background = officeClear;
+      stats.calls = calls + gl.info.render.calls;
+      stats.triangles = tris + gl.info.render.triangles;
+    } else {
+      gl.render(scene, camera);
+      stats.calls = gl.info.render.calls;
+      stats.triangles = gl.info.render.triangles;
+      gl.autoClear = false;
+      gl.clearDepth();
+      gl.render(handScene, handCamera);
+      gl.autoClear = true;
+    }
     gl.setRenderTarget(null);
     gl.render(post.scene, post.camera);
     if (queryOpen) { ctx.endQuery(timer.TIME_ELAPSED_EXT); queryOpen = false; }
@@ -291,9 +360,26 @@ export function createRenderer(game, canvas) {
   if (gl.compileAsync) gl.compileAsync(scene, camera).catch(() => {});
   stats.createMs = performance.now() - tCreate;
 
+  // Story mode's layers: 'office' draws only officeScene in the office's look; 'game' the island.
+  function setLayer(l) {
+    if (l !== 'office' && l !== 'game') return false;
+    layer = l;
+    return true;
+  }
+  // 0..1: the island drawn around the office as its walls peel away (lane O's props.peel). The first
+  // reveal builds the island's nearest columns at once, so nothing pops in behind the first wall to go.
+  function setReveal(v) {
+    const r = Math.min(1, Math.max(0, Number(v) || 0));
+    if (r > 0 && reveal === 0) chunks.warm(camera.position.x, camera.position.z, 2);
+    reveal = r;
+  }
+
   return {
     scene, camera, handScene, handCamera, gl, stats, chunks,
     resize, update, render, onBlockChanged, project, lightAt, setPixelRatio, setColorLevel, paintAt,
+    setLayer, setReveal, officeScene, officeMaterials: officeMats, officeUniforms: officeU, materials: mats, officeLook: OFFICE_LOOK,
+    get layer() { return layer; },
+    get reveal() { return reveal; },
     get colorLevel() { return colour.value; },
     effects: { burst: effects.burst, setBreaking: effects.setBreaking, popBlock: effects.popBlock, setHighlight: effects.setHighlight },
     memory: { stamp: memory.stamp, toBytes: memory.toBytes, fromBytes: b => { memory.fromBytes(b); memTex.needsUpdate = true; }, at: memory.at },
