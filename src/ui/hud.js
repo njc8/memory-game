@@ -135,11 +135,12 @@ export function createHud(game) {
 
   // ---------------------------------------------------------------- goal line
   // The first-minute goals stay quiet where they would talk over something else: in multiplayer (everything
-  // is remembered already), at the story's desk (the work list says what to do) and under its ending card.
+  // is remembered already), at the story's desk (the work list says what to do) and under its ending card,
+  // and in story v2 altogether, whose director draws each chapter's own goal line.
   function hushed() {
     if (creative) return true;
     const st = game.story && game.story.state;
-    return !!((st && st.phase === 'prologue') || (game.storyUi && game.storyUi.ending));
+    return !!((st && (st.phase === 'prologue' || 'chapter' in st)) || (game.storyUi && game.storyUi.ending));
   }
   function refreshGoal() {
     const p = me();
