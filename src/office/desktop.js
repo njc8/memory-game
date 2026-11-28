@@ -202,7 +202,11 @@ export function createDesktop(game) {
     // over the live game the game window is a hole the island shows through
     const live = layer === 'game' && gw.state === 'full' && !gw.closing;
     if (screen.classList.contains('is-live') !== live) screen.classList.toggle('is-live', live);
+    // whatever the pointer holds on a task (a file mid-drag) is let go once input stops reaching the tasks:
+    // a game window or a scripted move over them, the free desktop, the game layer, the desktop closed
+    if (task && !inputOK()) cancelTask(task);
   }
+  function cancelTask(t) { try { t.cancel(); } catch (e) { console.error('[desktop] task cancel failed', e); } }
 
   // ---------------------------------------------------------------- input on the page
   // Clicks and drags on the computer never reach the canvas behind it (where a drag turns your head).
@@ -228,6 +232,7 @@ export function createDesktop(game) {
     if (!task) return;
     const t = task;
     task = null; taskName = null;
+    cancelTask(t);
     try { t.destroy(); } catch (e) { console.error('[desktop] task destroy failed', e); }
     if (animateOut) {
       t.el.classList.add('is-leaving');

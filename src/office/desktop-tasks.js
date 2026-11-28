@@ -1,13 +1,16 @@
 // The six useless tasks on the grey computer. Lane D.
 //
-// Each factory makes one round of one task: makeTask(name, ctx) -> { name, el, update(dt), key(e), destroy() }
+// Each factory makes one round of one task: makeTask(name, ctx) -> { name, el, update(dt), key(e), cancel(), destroy() }
 // plus the hooks an interruption needs (inbox.arrive(), sheet.paint() and sheet.gridRect(), sync.rewind()).
+// cancel() lets go of whatever the pointer holds (a file mid-drag): the desktop calls it when input stops
+// reaching the tasks, and before destroy() when the task goes away.
 // ctx: { round, stage, play(name), done(message), toLocal(clientX, clientY), screen, inputOK() }.
 // A task calls ctx.done(message) once when it is finished; the desktop then brings the next one.
 // Every task is a real interaction that takes 10 to 20 seconds and asks nothing clever of you.
 import { h } from '../ui/hud-dom.js';
 import * as T from './desktop-words.js';
 import { CHROME_SVG, CHECK_SVG, ICON_SVG, TILE_SVG, fileSvg, pixelColour } from './desktop-art.js';
+import { trackPress } from '../ui/press.js';
 
 // A file name that may wrap only after an underscore or before its extension (never mid-word).
 export function breakable(name) {
@@ -55,6 +58,7 @@ export function makeTask(name, ctx) {
   t.name = name;
   t.update = t.update || (() => {});
   t.key = t.key || (() => false);
+  t.cancel = t.cancel || (() => {});
   t.destroy = t.destroy || (() => {});
   return t;
 }
@@ -236,14 +240,17 @@ function makeFiles(ctx) {
     return true;
   }
   // Drag with the pointer; a click without moving picks the file up, and a click on Archive files it.
+  // One drag at a time. The ghost floats on the whole page (outside this window), so it is cleared in one
+  // place, the press's end, whatever ends it: the release, the browser taking the pointer, the window losing
+  // focus, or cancel() (this task going away, the desktop no longer taking input). Only a release drops.
+  let drag = null;
   function grab(e, f) {
-    if (!ctx.inputOK() || f.classList.contains('is-filed') || e.button !== 0) return;
+    if (drag || !ctx.inputOK() || f.classList.contains('is-filed') || e.button !== 0) return;
     e.preventDefault();
     const start = ctx.toLocal(e.clientX, e.clientY);
     const r = localRect(f, ctx.screen);
     const off = { x: start.x - r.x, y: start.y - r.y };
     let ghost = null, moved = false;
-    try { f.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
     const move = ev => {
       const p = ctx.toLocal(ev.clientX, ev.clientY);
       if (!moved && Math.hypot(p.x - start.x, p.y - start.y) < 5) return;
@@ -258,20 +265,16 @@ function makeFiles(ctx) {
       ghost.style.transform = 'translate(' + (p.x - off.x) + 'px,' + (p.y - off.y) + 'px)';
       archive.classList.toggle('is-over', overArchive(ev));
     };
-    const up = ev => {
-      f.removeEventListener('pointermove', move);
-      f.removeEventListener('pointerup', up);
-      f.removeEventListener('pointercancel', up);
+    const end = (ev, how) => {
+      drag = null;
       archive.classList.remove('is-over');
-      if (!moved) { pick(f); return; }
-      const hit = overArchive(ev);
       if (ghost) ghost.remove();
       f.classList.remove('is-dragging');
-      if (hit) fileIt(f);
+      if (how !== 'up' || !ctx.inputOK()) return;
+      if (!moved) pick(f);
+      else if (overArchive(ev)) fileIt(f);
     };
-    f.addEventListener('pointermove', move);
-    f.addEventListener('pointerup', up);
-    f.addEventListener('pointercancel', up);
+    drag = trackPress(f, e, { move, end });
   }
   // The pointer is over Archive, or very near it (forgiving for a first-time mouse).
   function overArchive(ev) {
@@ -289,7 +292,11 @@ function makeFiles(ctx) {
     const f = picked; picked = null;
     if (!fileIt(f)) f.classList.remove('is-picked');
   });
-  return { el, get filed() { return filed; }, files, archive, destroy() { status.stop(); } };
+  return {
+    el, get filed() { return filed; }, files, archive,
+    cancel() { if (drag) drag.cancel(); },
+    destroy() { status.stop(); },
+  };
 }
 
 // ---------------------------------------------------------------- 4. approve a request to approve a request
