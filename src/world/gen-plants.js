@@ -49,8 +49,9 @@ function plantTrees(ctx) {
     if (roll >= wOak + wBirch + wPine) continue;
     const g = ground[i], id = ctx.world.get(x, g, z);
     if ((id !== B.grass && id !== B.dirt) || g <= sea + 1 || g !== ctx.H[i] || ctx.reserved[i]) continue;
-    // no tree (leaves included) within 8 blocks of the cabin's walls, no trunk within 4 of spawn
-    if ((x - c.x) ** 2 + (z - c.z) ** 2 < 12.5 * 12.5 || (x - spx) ** 2 + (z - spz) ** 2 < 5 * 5) continue;
+    // no tree (leaves included) within 8 blocks of the cabin's walls, measured square like the walls
+    // (the walls are 2 from the middle and a canopy reaches 3 from its trunk), no trunk within 4 of spawn
+    if (Math.max(Math.abs(x - c.x), Math.abs(z - c.z)) < 13 || (x - spx) ** 2 + (z - spz) ** 2 < 5 * 5) continue;
     let crowded = false;
     for (let dz = -2; dz <= 2 && !crowded; dz++) for (let dx = -2; dx <= 2; dx++) if (taken[(z + dz) * sx + x + dx]) { crowded = true; break; }
     if (crowded) continue;
