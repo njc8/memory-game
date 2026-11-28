@@ -4,10 +4,17 @@
 // broken lane never takes the whole game down.
 //
 // The URL picks the launch mode (src/config.js), and each mode boots its own world:
-//   story  the island (generate mode 'story'), game.story + game.storyUi, the story save
+//   story  the island (generate mode 'story'), game.story + game.storyUi, the story save, and the office
+//          the story starts in: game.office (lane O), game.desktop (lane D), game.cinema (lane C)
 //   host   the flat creative world (generate mode 'flat'), game.net as host, the hosted-world save
 //   join   the same flat world from the fixed creative seed, game.net as client, no save; the loading
 //          screen stays up until net.ready (the host's edits have been applied)
+//
+// Layers (story mode): game.layer is 'office' (the grey room, seated at the computer, the real cursor) or
+// 'game' (the island on its screen). The story director (lane S) flips it; this file reacts: interaction,
+// creatures, health and game time run only in the game layer, the island player keeps its own place on
+// game.localPlayer while the cinema seats the camera in the office, and the pointer is locked only in the
+// game. Multiplayer is always the game layer.
 import { CONFIG } from './config.js';
 import { Events } from './core/events.js';
 import { World } from './world/world.js';
@@ -36,6 +43,21 @@ function make(lane, factory, stub, ...args) {
 const noStory = () => ({ isStub: true, state: null, update() {}, toJSON: () => null, fromJSON: () => false });
 const noStoryUi = () => ({ isStub: true, update() {} });
 const noNet = (game, { role, room }) => ({ isStub: true, role, room: room || null, players: new Map(), status: 'offline', update() {}, ready: Promise.resolve() });
+// ... and for the phase 3 office modules (lanes O, D, C): the story still runs, there is just less to see.
+const done = () => Promise.resolve();
+const noOffice = () => ({
+  isStub: true, world: null, seat: null, monitor: null, blinds: null, setStage() {}, update() {},
+  props: { blindsGlow() {}, cupFlower() {}, drips() {}, lamp() {}, peel() {} },
+});
+const noDesktop = () => ({
+  isStub: true, isOpen: false, open() {}, close() {}, nextTask() {}, showGameWindow() {}, hideGameWindow() {},
+  autoClose: done, refuseClose: done, openFree() {}, update() {},
+});
+const noCinema = () => ({
+  isStub: true, active: false, drivesCamera: false, seat: done, stand: done, look: done, lookAt: done,
+  dollyIntoMonitor: done, pullOut: done, wipe: done, update() {},
+});
+const OVERLAYS = new Set(['inventory', 'note', 'name']);
 // A client never loads or writes a save: its world lives with the host.
 const noSave = () => ({ load: () => null, write: () => false, clear() {} });
 
@@ -62,7 +84,7 @@ async function boot() {
   const seed = multi ? CONFIG.creative.seed : saved ? saved.seed : (Math.random() * 2147483647) | 0;
   let clockSec = 0;
 
-  const [genM, lightM, renderM, inputM, ctrlM, interM, handM, itemsM, memM, invM, iconM, invScreenM, hudM, menuM, notesM, entM, audioM, storyM, storyUiM, netM] = await Promise.all([
+  const [genM, lightM, renderM, inputM, ctrlM, interM, handM, itemsM, memM, invM, iconM, invScreenM, hudM, menuM, notesM, entM, audioM, storyM, storyUiM, netM, officeM, deskM, cinemaM] = await Promise.all([
     load('./world/gen.js', 'G'), load('./world/light.js', 'L'), load('./render/renderer.js', 'R'),
     load('./player/input.js', 'P'), load('./player/controller.js', 'P'), load('./player/interaction.js', 'P'), load('./player/hand.js', 'P'),
     load('./items/items.js', 'I'), load('./items/memories.js', 'I'), load('./items/inventory.js', 'I'), load('./items/icons.js', 'I'), load('./ui/inventoryScreen.js', 'I'),
@@ -70,13 +92,30 @@ async function boot() {
     load('./entities/entities.js', 'E'), load('./audio/audio.js', 'A'),
     story ? load('./story/story.js', 'S') : null, story ? load('./ui/story-ui.js', 'J') : null,
     multi ? load('./net/net.js', 'M1') : null,
+    story ? load('./office/officeWorld.js', 'O') : null, story ? load('./office/desktop.js', 'D') : null, story ? load('./office/cinema.js', 'C') : null,
   ]);
 
   const game = {
     config: CONFIG, bus, seed, launch, mode: 'boot', players: new Map(), localPlayer: null, save,
     clock: () => clockSec,
+    office: null, desktop: null, cinema: null,
   };
   if (CONFIG.debug) window.__game = game;
+
+  // The layer: story mode boots into the office. Setting game.layer (lane S does) flips it; see onLayer.
+  let layer = story ? 'office' : 'game';
+  Object.defineProperty(game, 'layer', {
+    enumerable: true,
+    get: () => layer,
+    set: v => {
+      const next = story && v === 'office' ? 'office' : 'game';
+      if (next === layer) return;
+      const prev = layer;
+      layer = next;
+      try { onLayer(next, prev); } catch (e) { console.error('[layer] the flip to ' + next + ' failed', e); }
+    },
+  });
+  let waitingForLock = false, lockTimer = 0;
 
   // Player settings (menus lane writes them, everyone reads them). Persisted separately from the world.
   const SETTINGS_KEY = 'memory-game-settings';
@@ -175,9 +214,16 @@ async function boot() {
   game.inventoryScreen = make('I', invScreenM && invScreenM.createInventoryScreen, stubs.createInventoryScreen, game);
   game.menus = make('U', menuM && menuM.createMenus, stubs.createMenus, game);
 
-  // ---- story mode: the engine, then its pages, then the saved progress (so the pages hear it come back)
+  // ---- story mode: the office (the room, its computer, the camera in the chair), then the engine, then its
+  // pages, then the saved progress (so the pages hear it come back). The story reads the office modules.
   game.story = null; game.storyUi = null; game.net = null;
   if (story) {
+    game.office = make('O', officeM && officeM.createOffice, noOffice, game);
+    game.desktop = make('D', deskM && deskM.createDesktop, noDesktop, game);
+    game.cinema = make('C', cinemaM && cinemaM.createCinema, noCinema, game);
+    try { if (game.renderer.setLayer) game.renderer.setLayer(layer); } catch (e) { console.error('[boot] lane O: renderer.setLayer threw', e); }
+    if (game.renderer.handScene) game.renderer.handScene.visible = layer === 'game';
+    try { game.cinema.seat(null, 0); } catch (e) { console.error('[boot] lane C: seat() threw', e); }
     game.story = make('S', storyM && storyM.createStory, noStory, game, game.places);
     game.storyUi = make('J', storyUiM && storyUiM.createStoryUi, noStoryUi, game);
     if (saved && saved.story) {
@@ -200,14 +246,21 @@ async function boot() {
   }
 
   // ---- modes: title -> play <-> paused | inventory | note | name | dead
-  const setMode = m => {
+  // The game's controls read input only in the game layer; the office works the desktop with the real cursor.
+  function setMode(m) {
     const prev = game.mode;
     game.mode = m;
-    game.input.enabled = m === 'play';
+    game.input.enabled = m === 'play' && layer === 'game';
     bus.emit('mode', { mode: m, prev });
-  };
-  let waitingForLock = false, lockTimer = 0;
+  }
   function enterPlay() {
+    // The office never locks the pointer: its cursor is the real mouse (drag the room to look around).
+    if (layer === 'office') {
+      waitingForLock = false; clearTimeout(lockTimer);
+      game.menus.hideAll();
+      setMode('play');
+      return;
+    }
     // Pointer lock must be requested inside a user gesture. If it does not arrive (Esc cooldown,
     // or no gesture), fall back to a "click to continue" card.
     waitingForLock = true;
@@ -220,7 +273,7 @@ async function boot() {
       waitingForLock = false;
       game.menus.hideAll();
       setMode('play');
-    } else if (game.mode === 'play') {
+    } else if (game.mode === 'play' && layer === 'game') {   // the office lets the pointer go on purpose
       setMode('paused');
       game.menus.showPause();
       game.save.write(game);
@@ -249,6 +302,33 @@ async function boot() {
   game.forgetWorld = () => { save.clear(); location.reload(); };
   if (CONFIG.debug) game.debugPlay = () => { game.menus.hideAll(); setMode('play'); };   // headless tests: play without pointer lock
 
+  // The flip between the office and the game (lane S sets game.layer). The game's hand shows only in the
+  // game; a flip while playing locks the pointer for the game (a lock the dolly already asked for inside the
+  // Play click is kept; otherwise ask inside a gesture, else the "click to continue" card) and lets it go for
+  // the office. An open satchel or sign closes first. The renderer is told too, in case it was not yet.
+  function onLayer(next, prev) {
+    const r = game.renderer;
+    if (!r || !game.input || !game.menus) return;                  // a flip during boot: set up as modules arrive
+    try { if (r.setLayer && r.layer !== next) r.setLayer(next); } catch (e) { console.error('[layer] renderer.setLayer threw', e); }
+    if (r.handScene) r.handScene.visible = next === 'game';
+    if (OVERLAYS.has(game.mode)) game.closeOverlay();
+    game.input.enabled = game.mode === 'play' && next === 'game';
+    bus.emit('layer', { layer: next, prev });
+    if (game.mode !== 'play' && game.mode !== 'resuming') return;  // paused or on a card: resuming picks it up
+    if (next === 'office') {
+      waitingForLock = false; clearTimeout(lockTimer);
+      game.input.releaseLock();
+      if (game.mode !== 'play') { game.menus.hideAll(); setMode('play'); }
+    } else if (game.input.locked) {
+      waitingForLock = false; game.menus.hideAll(); setMode('play');
+    } else {
+      setMode('resuming');
+      const ua = typeof navigator !== 'undefined' && navigator.userActivation;
+      if (!ua || ua.isActive) enterPlay();
+      else { clearTimeout(lockTimer); waitingForLock = true; game.menus.showResume(); }   // no gesture to lock with
+    }
+  }
+
   bus.on('player:died', ({ id }) => {
     if (id !== me.id) return;
     setMode('dead');
@@ -258,6 +338,11 @@ async function boot() {
 
   document.addEventListener('keydown', e => {
     if (e.repeat) return;
+    if (layer === 'office') {
+      // no satchel at the desk; Esc pauses (there is no pointer lock to let go of)
+      if (game.mode === 'play' && e.code === 'Escape') { e.preventDefault(); setMode('paused'); game.menus.showPause(); game.save.write(game); }
+      return;
+    }
     if (game.mode === 'play' && e.code === 'KeyE') { e.preventDefault(); game.openInventory('satchel'); }
     else if (game.mode === 'inventory' && (e.code === 'KeyE' || e.code === 'Escape')) {
       if (document.activeElement && document.activeElement.tagName === 'INPUT' && e.code === 'KeyE') return;
@@ -274,7 +359,9 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden && !unsaved()) save.write(game); });
 
   let last = performance.now(), saveTimer = 0, frameErrors = 0;
-  const live = () => game.mode === 'play' || game.mode === 'inventory' || game.mode === 'note' || game.mode === 'name' || game.mode === 'resuming';
+  const HOLD = { hold: true };
+  // 'desktop': after the ending, the computer on the desk in the meadow is open (lane D); the island goes on.
+  const live = () => game.mode === 'play' || game.mode === 'inventory' || game.mode === 'note' || game.mode === 'name' || game.mode === 'resuming' || game.mode === 'desktop';
   // A shared world never stops for one player's menus: in multiplayer it runs from the first card on.
   const running = () => (multi ? game.mode !== 'boot' : live());
 
@@ -298,12 +385,15 @@ async function boot() {
     catch (e) { failures[lane] = (failures[lane] || 0) + 1; if (failures[lane] <= 3) console.error('[loop] lane ' + lane + ': update failed', e); }
   }
 
-  // The shared simulation: time, creatures, health, the story, autosave.
+  // The shared simulation: time, creatures and health (in the game layer only: the island stands still
+  // while you are at your desk), the story (both layers), autosave.
   function simulate(dt) {
     if (!running()) return;
-    if (game.time.update(dt)) bus.emit('time:phase', { phase: game.time.phase(), day: game.time.day });
-    game.entities.update(dt);
-    regen();
+    if (layer === 'game') {
+      if (game.time.update(dt)) bus.emit('time:phase', { phase: game.time.phase(), day: game.time.day });
+      game.entities.update(dt);
+      regen();
+    }
     if (game.story) step('S', game.story, dt);
     saveTimer += dt;
     if (saveTimer > CONFIG.save.autosaveSeconds) { saveTimer = 0; save.write(game); }
@@ -315,12 +405,22 @@ async function boot() {
     clockSec += dt;
     try {
       simulate(dt);
-      if (game.mode === 'play') { game.controller.update(dt); game.interaction.update(dt); }
-      else if (game.controller.placeCamera) game.controller.placeCamera(dt);
+      // the office's props, then the cinema (its moves, its wipes, and the camera in the office or a chair),
+      // then the player's own controls in the game layer (held still while a cinema move or wipe runs)
+      if (game.office) step('O', game.office, dt);
+      const cin = game.cinema;
+      if (cin) step('C', cin, dt);
+      if (!(cin && cin.drivesCamera)) {
+        if (game.mode === 'play' && layer === 'game') {
+          game.controller.update(dt, cin && cin.active ? HOLD : undefined);
+          game.interaction.update(dt);
+        } else if (game.controller.placeCamera) game.controller.placeCamera(dt);
+      }
       if (game.net) step('M1', game.net, dt);
       game.hand.update(dt);
       game.renderer.update(dt);
       game.renderer.render(dt);
+      if (game.desktop) step('D', game.desktop, dt);     // after drawing: it fits itself to the monitor as drawn
       game.hud.update(dt);
       game.notes.update(dt);
       if (game.storyUi) step('J', game.storyUi, dt);
