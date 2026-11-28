@@ -15,6 +15,9 @@ export class World {
     this.notes = new Map();                         // "x,y,z" -> { text, by, at } words players wrote on signs
     this.spawn = { x: sx / 2 + 0.5, y: sy - 10, z: sz / 2 + 0.5, yaw: 0 };
     this.listeners = [];
+    // Solid things that are not blocks, as axis-aligned boxes {x0, y0, z0, x1, y1, z1} (story mode's desk left
+    // standing in the meadow). Bodies collide with them (player/physics.js); they are never saved.
+    this.boxes = [];
   }
 
   index(x, y, z) { return (y * this.sz + z) * this.sx + x; }

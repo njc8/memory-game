@@ -15,7 +15,7 @@ export function makeBody({ halfWidth = 0.3, height = 1.8, stepUp = true } = {}) 
 
 export const isSolid = (world, x, y, z) => BLOCKS[world.get(x, y, z)].solid;
 
-export function hitsWorld(world, px, py, pz, hw, h) {
+function hitsBlocks(world, px, py, pz, hw, h) {
   const x0 = Math.floor(px - hw), x1 = Math.floor(px + hw - 1e-4);
   const y0 = Math.floor(py), y1 = Math.floor(py + h - 1e-4);
   const z0 = Math.floor(pz - hw), z1 = Math.floor(pz + hw - 1e-4);
@@ -23,6 +23,20 @@ export function hitsWorld(world, px, py, pz, hw, h) {
     if (BLOCKS[world.get(x, y, z)].solid) return true;
   }
   return false;
+}
+
+// The first of world.boxes (solid things that are not blocks) a body there overlaps, or null.
+export function hitBox(world, px, py, pz, hw, h) {
+  const list = world.boxes;
+  if (!list || !list.length) return null;
+  for (const q of list) {
+    if (px + hw > q.x0 && px - hw < q.x1 && py + h > q.y0 && py < q.y1 && pz + hw > q.z0 && pz - hw < q.z1) return q;
+  }
+  return null;
+}
+
+export function hitsWorld(world, px, py, pz, hw, h) {
+  return hitsBlocks(world, px, py, pz, hw, h) || hitBox(world, px, py, pz, hw, h) !== null;
 }
 
 // Integrate gravity and velocity with collisions. The caller sets vel.x / vel.z (and jump impulses on vel.y).
@@ -63,9 +77,15 @@ function axis(world, b, ax, d, grounded, fly) {
       if (ny - p.y <= 1.05 && !hitsWorld(world, p.x, ny, p.z, b.hw, b.h)) { b.eyeOffset -= ny - p.y; p.y = ny; return; }
     }
     p[ax] = old; b.vel[ax] = 0; b.hitWall = true;
-  } else if (d < 0) {
-    p.y = Math.floor(p.y) + 1; b.landSpeed = -b.vel.y; b.vel.y = 0; b.onGround = true;
   } else {
-    p.y = Math.floor(p.y + b.h) - b.h - 1e-3; b.vel.y = 0;
+    // onto (or up against) whatever was hit: a block's face on the grid, a box's own top or bottom
+    const q = hitBox(world, p.x, p.y, p.z, b.hw, b.h), block = hitsBlocks(world, p.x, p.y, p.z, b.hw, b.h);
+    if (d < 0) {
+      p.y = Math.max(block ? Math.floor(p.y) + 1 : -Infinity, q ? q.y1 : -Infinity);
+      b.landSpeed = -b.vel.y; b.vel.y = 0; b.onGround = true;
+    } else {
+      p.y = Math.min(block ? Math.floor(p.y + b.h) - b.h - 1e-3 : Infinity, q ? q.y0 - b.h - 1e-3 : Infinity);
+      b.vel.y = 0;
+    }
   }
 }
