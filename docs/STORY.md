@@ -1,100 +1,73 @@
-# Story mode (draft for Nolan)
+# Story mode (v2)
 
-Status: proposal, nothing built yet.
-Edit anything here; I will build from whatever this page says.
+Status: approved direction from Nolan, details designed by the orchestrator. Edit anything; the build follows this page.
 
-## The one-line version
+## The shape
 
-You start the game as an adult at a desk with a to-do list that never ends.
-You finish it by going outside and doing the things you used to do as a kid.
+Two places, one person.
 
-## Why this shape
+**The office (the "real world").** You are someone at a desk in a dark, colourless room, doing comically useless work on a grey computer. You can look around the room but you cannot leave your chair.
 
-You will not be standing next to the game explaining it, so the game has to say it on its own, fast, and without walls of text.
-Gallery visitors play for 5 to 20 minutes, many are not gamers, and in multiplayer they will be busy with each other.
-So the story is carried by two lists, the art style, and the clock, not by dialogue.
+**Memory Game (the game on the screen).** A window opens on the computer by itself: the first colour you have seen. Inside it is the painted island. Every time you play a little, the character pulls themself back to work, and every time, something stranger pulls them back in.
 
-## The device: two lists
+The story is the tug of war between the two, and it ends when the office simply stops being there.
 
-**The work list** is grey, typed, tidy, and it refills.
-It sits in the corner like a notification panel: `Inbox (12)`, "Sort the stone by shade", "Re: Re: Fwd: quick sync", "Update the spreadsheet".
-Every time you finish one, another arrives.
-It is the only part of the game drawn in clean digital type.
+## What it is about
 
-**The play list** is a page torn from a kid's notebook: crayon doodles, wobbly checkboxes, no words needed.
-Each doodle is something you used to do in this kind of game for no reason at all.
-You find out what a doodle means by doing it; then it gets a crayon tick.
+Finding yourself again: the person who used to lose whole afternoons to building things, who was curious about every cave, who was brave in the dark and happy doing things that were for nothing.
+The game shows it rather than says it: each chapter in Memory Game gives back one of those things (curiosity, making, a place of your own, courage, wonder, rest), and the office loses one more piece of its grey each time.
+Words are rare, first-person and plain, never inspirational. One short thought per chapter at most.
 
-The contrast between the two pages is the whole story.
-Nobody has to read a sentence to get it.
+## The loop
 
-## The arc
+`office tasks -> something supernatural -> the window is open again -> play one chapter -> "back to work" -> office tasks (now stranger)` x 5, then the ending.
 
-### 1. Clocked in (the first minute)
+### The office
 
-- You wake at a desk inside the cabin. The world outside the window is a pencil sketch, flat grey light, and the sun does not move.
-- The desk has a stack of paper blocks. The work list says to process them. Breaking one adds two more to the inbox.
-- After a few tries (or 20 seconds), a sheep bleats outside the open door. One flower by the door is in colour.
-- The moment you step outside, a pencil line strikes through the work list and the play list slides in.
+- Dark room, pencil-sketch grey, one desk lamp, one wall clock that never moves, a window behind you with the blinds down.
+- The camera sits in your chair. You can look around a little; the big moments turn your head for you (short, smooth camera moves) so nobody misses them.
+- The computer is a fake desktop in clean grey type: an inbox, a spreadsheet, files, a progress bar. Each task takes 10 to 20 seconds and is useless on purpose:
+  - mark 12 emails as read ("Re: Re: Fwd: quick sync", "Please ignore previous email", "Updated: Updated agenda")
+  - type 0 into every cell of column F
+  - drag FINAL.doc, FINAL_v2.doc and FINAL_v2_REAL.doc into "Archive"
+  - approve a request to approve a request (three dialogs deep)
+  - wait for "Syncing" (the bar fills, then goes backwards)
+  - "Select every square that contains a spreadsheet"
+- The work never ends; a new task always appears.
 
-### 2. The play list (the rest of the session)
+### The five interruptions (how the window comes back)
 
-Each item is a crayon doodle. Doing it ticks it, plays a small chime, and brings a little more colour back into how *you* see the world (your paint radius and saturation grow; at the start even your surroundings are sketch-grey).
-The order is free; the first three are easy on purpose.
+1. **The first colour.** Halfway through the inbox, an email arrives with no subject. The screen dims; a small window opens in the corner, in full colour, painted: *Memory Game*. Its title music is the first sound that is not a keyboard.
+2. **Light at the blinds.** A few tasks later, warm golden light leaks through the blinds behind you and birds start outside. The camera turns to look: the blinds are glowing, a painted leaf drifts past. When you turn back, the window is open on the screen again.
+3. **The spreadsheet paints itself.** The cells you are filling with zeros start filling with colours on their own, until the grid is a little pixel picture of a tree and a sheep. A real bleat comes from under the desk. A flower has grown out of the pencil cup. The game window opens out of the spreadsheet.
+4. **The lamp goes out.** It is night in the office too. The lamp flickers off; only the monitor glows. Paint drips from the bottom of the screen onto the keyboard. The progress bar runs backwards to zero, and the window opens.
+5. **The window won't close.** After the last chapter, the character reaches for the close button and it slides away. Clicking it makes it bloom into a flower. The office walls peel back like paper, and the painted island is all around: the desk is standing in the meadow. You stand up. The office is gone for good.
 
-| Doodle | Do this | How the game knows |
-|---|---|---|
-| a fist and a tree | punch a tree | an oak, birch or pine log remembered |
-| a lopsided little house | build a really bad first house | 15 blocks placed within 6 blocks of each other |
-| a sheep with a heart | name a sheep | right click a sheep, type a name; it floats above it |
-| a sun half under a line | watch a whole sunset | stand mostly still outside from golden hour to dusk |
-| a moon over a tiny house | make it through the first night | be alive at dawn |
-| an arrow going down | dig straight down | get 12 blocks under the surface by breaking blocks below you |
-| a tall tower in a cloud | build a tower to the clouds | stand on a block you placed at y 60 or higher |
-| a stick figure diving | jump off something high into water | land in water after falling 8 blocks |
-| a question mark | get properly lost | be 80 blocks from the cabin |
-| a diamond | find diamonds | diamond remembered |
-| two stick figures with swords | play with someone | hit another player, or build within 4 blocks of them for a while |
-| a rainbow of squares | make something just because it is pretty | place 4 different colours of wool or flowers side by side |
+### The chapters (inside Memory Game)
 
-The sunset item is the quiet centre of the whole piece: the game only gives it to you if you stop and do nothing for a minute.
+Each chapter has one clear goal on screen (a single handwritten line) and the way to it painted ahead of you: the ground toward the goal brightens into colour, so the memory itself shows the way. The character's thought appears once, at the end.
 
-### 3. Time starts moving
+| # | Gives back | Goal on screen | Ends when | Thought |
+|---|---|---|---|---|
+| 1 | curiosity | Punch a tree. | a log is remembered | "...huh." |
+| 2 | making | Make planks, then a wooden pickaxe. | the pickaxe is in your hand | "I used to be good at this." |
+| 3 | a place of your own | Build a little shelter before dark, and light it. | a torch is placed inside a roofed space you built | "Mine." |
+| 4 | courage | Make it through the night. | dawn, alive | "I wasn't scared of this before." |
+| 5 | wonder | Go down into the cave and find something that shines. | iron or diamond is remembered | (no words) |
 
-The sun stays frozen in flat office light until you leave the cabin.
-Once you are outside, the day and night cycle starts: golden hour, dusk, the first night, morning.
-Work stops time; play gives it back.
+Between chapters the character closes the game: the cursor moves to the close button by itself, a short "Back to work." in grey type, and the screen pulls back out to the office.
+In chapter 5 the cave holds the kid's old mine: a cramped hand-dug tunnel, torches in a wobbly line, a chest with a single diamond and a sign in a child's spelling: "DONT TELL ANYONE". It is the only place the old you speaks.
 
-### 4. Balance (the ending)
+### The ending
 
-After enough ticks (say 8 of 12), the work list changes: it stops refilling.
-If you walk back to the desk, the last few papers go quickly and the corner reads `Inbox (0)`.
-No big cinematic: a card in the notebook style ("Day 3. Done for today.") and then the game keeps going, because the point is that both lists can live in one day.
+After the walls peel away you are standing in the meadow next to the empty desk, at golden hour, with everything the story taught you. The music from the first colour plays in full.
+From here it is the whole game, free: the doodle notebook from v1 appears as "Things to do", and the computer on the desk, if you click it, just shows the inbox counting up quietly. You can walk away.
 
-## Multiplayer at the gallery
+## Pacing
 
-- Every visitor gets their own two lists, saved by the name they join with.
-- Everyone's play paints the same shared island, so by the end of class the world shows where people played.
-- "Play with someone" is the one item that needs another person, and PvP counts. That nudges the class toward fighting and building together without telling them to.
+About 12 to 18 minutes to the ending for a first-time player: office stretches of 30 to 60 seconds, chapters of 1 to 4 minutes. The night in chapter 4 is shortened to about a minute.
+Every chapter can be finished by someone who has never played a block game: goals are explicit, the painted path leads, the controls panel stays on screen.
 
 ## What we avoid
 
-- No narrator, no letters from your younger self, no glowing collectibles, no motivational lines.
-- Hardly any words. The work list has a few dry, specific ones; the play list has none.
-- Colour coming back is a familiar idea in games. Here it is a side effect of choosing to play, not the goal, and it can be cut if it feels like a trope.
-
-## What I need from you
-
-1. **Your real list.** The play list should be *your* childhood: the specific things you actually did in Minecraft as a kid. Give me 8 to 12 and I will turn them into doodles and triggers. The table above is a placeholder.
-2. **Words or no words?** I lean almost wordless (doodles only, plus the dry work list).
-3. **The desk start.** Is waking at a desk inside the cabin right, or should "work" look different?
-4. **The ending.** `Inbox (0)` and the game carries on, or something else?
-
-## Rough build plan (after we agree)
-
-Four parallel lanes on top of the current game, about a day of work:
-
-- **Story engine:** data-driven list items, triggers from game events, per-player progress and save.
-- **Lists UI:** the two pages, crayon doodles, ticks, the strike-through, the ending card.
-- **World and look:** the desk, paper blocks and the open door at the cabin; frozen office light; colour that grows with your ticks; naming sheep.
-- **Multiplayer:** still needed for the class; it can run alongside this (see `docs/MULTIPLAYER.md`).
+No narrator, no letters from your younger self, no inspirational lines, no glowing collectibles. The one sign from the kid is short, misspelled and funny.
