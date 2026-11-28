@@ -1,8 +1,12 @@
 // End-to-end playthrough for `node tests/smoke.mjs --eval tests/e2e.eval.js --out <dir>`.
 // Drives the real input state (held mouse buttons, aim) and the real authority, UI and mob code through
 // the first ten minutes of a new player: tree -> planks -> pickaxe -> stone -> coal -> torch -> sign -> night -> death.
+// Story mode boots into the office (docs/STORY.md); this survival loop runs in free play after the ending
+// (story.debug.goto(6)): the island, the desk in the meadow, the whole game. The whole story itself is
+// tests/e2e-story2.eval.js.
 const log = [];
 const p = game.localPlayer, W = game.world;
+const home = { ...W.spawn };                     // the yard, before free play moves the wake-up spot to the meadow
 const B = id => (W.get ? W.get : null);
 void B;
 const keyAt = (x, y, z) => { const id = W.get(x, y, z); return id; };
@@ -30,7 +34,7 @@ function aim(tx, ty, tz) {
   p.yaw = Math.atan2(-dx, -dz); p.pitch = Math.atan2(dy, Math.hypot(dx, dz));
 }
 function nearest(pred, radius = 48) {
-  const s = W.spawn; let best = null;
+  const s = home; let best = null;
   for (let y = 4; y < W.sy - 1; y++) for (let z = Math.max(0, Math.floor(s.z - radius)); z < Math.min(W.sz, s.z + radius); z++) for (let x = Math.max(0, Math.floor(s.x - radius)); x < Math.min(W.sx, s.x + radius); x++) {
     if (!pred(x, y, z)) continue;
     const d = Math.hypot(x - s.x, z - s.z);
@@ -50,6 +54,18 @@ async function holdBreak(t, maxMs) {
 const has = k => p.unlocked.has(k);
 const check = (name, ok, extra) => log.push((ok ? 'PASS ' : 'FAIL ') + name + (extra ? ' ' + JSON.stringify(extra) : ''));
 const replay = () => { if (game.mode !== 'play') game.debugPlay(); };
+
+// 0. free play: the game layer, on your feet beside the meadow desk
+{
+  const st = game.story;
+  check('story mode boots into the office', game.layer === 'office', { layer: game.layer });
+  if (st && st.debug && st.debug.goto) st.debug.goto(6); else game.layer = 'game';
+  const t0 = performance.now();
+  while ((game.layer !== 'game' || (game.cinema && game.cinema.active)) && performance.now() - t0 < 10000) await sleep(100);
+  replay(); await sleep(300);
+  check('free play: the game layer, standing, controls on', game.layer === 'game' && game.mode === 'play' && game.input.enabled && !(game.cinema && game.cinema.drivesCamera),
+    { layer: game.layer, mode: game.mode, story: st && st.state && { chapter: st.state.chapter, done: st.state.done } });
+}
 
 // 1. a tree
 const logT = nearest((x, y, z) => blockKey(W.get(x, y, z)) === 'oak_log' && solid(x, y - 1, z));
