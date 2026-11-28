@@ -1,230 +1,559 @@
-// The story engine: the desk prologue, the two lists and the colour that comes back with play.
-// docs/STORY.md is the design, docs/PHASE2.md ("Story engine (S)") the contract.
+// The story director (story mode v2): the office, the game on the screen, five chapters and the ending.
+// docs/STORY.md is the design, docs/PHASE3.md ("S") the contract, chapters.js every word and number.
 //
-//   prologue  time frozen at flat noon (time.speed 0, t 0.33), colour 0. Each desk paper you break adds two
-//             to the inbox and comes back a moment later. After 3 papers or 20 s a sheep bleats by the door.
-//             Stepping out of the cabin starts time: phase outside.
-//   outside   the play list ticks; each tick brings back 1/12 of the colour. The inbox refills (+1 every
-//             40 s, +2 per desk paper) until 8 ticks: phase balanced.
-//   balanced  the inbox stops refilling; each desk paper counts it down by 4. At 0: phase done.
-//   done      any paper left on the desk lifts away, the desk stays clear and the game carries on; the
-//             play list still ticks.
+// createStory(game, places?) -> { state, update(dt), toJSON(), fromJSON(o), debug, dispose() }
+//   state  {chapter 0..6, layer 'office' | 'game', step, done, goal, goalDone, nudge, thought, items, ticks}
+//          chapter 0 before the story starts, 1..5 the chapters, 6 after the ending (the whole game, free).
+//          A chapter is its office stretch, the interruption that opens the window, the play and the way
+//          back out. Steps: office -> window -> enter -> play -> thought -> leave (chapter 5: ending -> free).
 //
-// createStory(game, places?) -> { update(dt), state, toJSON(), fromJSON(o), items }
-// places is generate()'s result ({desk, cabin: {x0,z0,x1,z1}, flower, yard, papers}); defaults to
-// game.places. Once the story is past the prologue, world.spawn is the yard in view of the cabin, so
-// waking up never puts you back at the desk.
-// Events: story:tick {id, ticks}, story:phase {phase, restored?}, story:inbox {count, restored?},
-// and story:lure {x, y, z, entityId} when the prologue sheep bleats.
-import { AIR, BLOCKS } from '../world/blocks.js';
+// It sequences lanes O (game.office), D (game.desktop) and C (game.cinema). Every call is guarded: a
+// missing method, a throw or a Promise that never settles (each gets its own length plus STORY.slack
+// seconds) never stalls the story. Waits run on the story's own clock, which stops with the game
+// (title, pause, death), so a scene paused mid-way carries on where it was.
+//
+// The story owns the layer flip (game.layer = l; renderer.setLayer(l)) and the player's place in the
+// island: it remembers where you were in the game and puts you back there on each way in (the yard,
+// facing a tree, the first time; by the desk in the meadow after the ending).
+//
+// Saves resume at the start of the current chapter (its office stretch); after the ending, free play.
+// Events: story:chapter {chapter, restored}, story:step {chapter, step}, story:goal {chapter, text, done},
+// story:thought {chapter, text}, story:layer {layer}, story:music {name, full}, story:done {},
+// story:tick {id, ticks} (Things to do).
+import { CHAPTERS, LAST_CHAPTER, FREE, NUDGES, STORY } from './chapters.js';
 import {
-  ITEM_IDS, itemForKey, itemsForHarvest, houseCluster, prettyRow, onTower, onMountain, dugDown, farFrom,
-  naturalSurface, createSunsetWatch, createNightWatch, createDiveWatch, paperId,
+  ITEM_IDS, LOGS, itemForKey, itemsForHarvest, houseCluster, prettyRow, onTower, onMountain, dugDown, farFrom,
+  naturalSurface, createSunsetWatch, createNightWatch, createDiveWatch, createDawnWatch,
+  rememberedLog, holdsPickaxe, foundShine, sheltered, placedLights, lightIds,
 } from './triggers.js';
+import { createRouteSearch, nearestBlock, nearestOnRoute, standable, footCell } from './route.js';
 
 export { ITEM_IDS } from './triggers.js';
+export { CHAPTERS, STORY } from './chapters.js';
 
-export const STORY = {
-  prologueT: 0.33,          // flat office noon
-  inboxStart: 12,           // docs/STORY.md: `Inbox (12)`
-  inboxEvery: 40,           // seconds outside per new message
-  paperAdds: 2,             // a desk paper broken before balance
-  paperClears: 4,           // a desk paper broken once balanced
-  balanceAt: 8,             // ticks
-  refillDelay: 0.8,         // seconds before a broken desk paper comes back
-  lureAfter: { seconds: 20, papers: 3 },
-  lureEvery: 6,             // seconds between bleats
-  lureNear: 10,             // an existing sheep this close to the flower will do
-  flowerStamp: { r: 3, v: 1 },
-  // The desk is painted faintly for good: in the colour-0 sketch the white paper stack is otherwise lost
-  // against the white walls. Painted cells drop their pencil lines, so the stack reads as clean, tidy work.
-  deskStamp: { r: 1.6, v: 0.55 },
-};
-
-// Modes where the world is running (main.js `live()` plus the name editor); anything else waits.
+// Modes where the game is not running (main.js `live()` covers the rest); the story waits with them.
 const IDLE_MODES = new Set(['boot', 'title', 'paused', 'dead']);
+const GAME_STEPS = new Set(['play', 'thought', 'free']);
+const CANCEL = Object.freeze({ cancelled: true });
+const PLANKS = ['oak_planks', 'birch_planks', 'pine_planks'];
+const SHINE_BLOCKS = ['iron_ore', 'diamond_ore'];
 
 const freshItems = () => Object.fromEntries(ITEM_IDS.map(id => [id, { done: false, at: null }]));
+const finite = (...v) => v.every(Number.isFinite);
+const smooth = t => t * t * (3 - 2 * t);
+const yawTo = (from, x, z) => Math.atan2(-(x - from.x), -(z - from.z));     // forward = (-sin yaw, 0, -cos yaw)
 
 export function createStory(game, places = game.places) {
   const { bus, world } = game;
   const P = places || {};
   const me = () => game.localPlayer;
   const isMe = id => !!me() && id === me().id;
+  const office = () => game.office, desktop = () => game.desktop, cinema = () => game.cinema;
+  const props = () => (game.office && game.office.props) || null;
+  const audio = () => game.audio;
 
-  const state = { phase: 'prologue', items: freshItems(), ticks: 0, inbox: STORY.inboxStart, colour: 0 };
+  const state = {
+    chapter: 0, layer: 'office', step: 'start', done: false,
+    goal: '', goalDone: false, nudge: '', thought: '',
+    items: freshItems(), ticks: 0,
+  };
 
-  // the cabin footprint, walls included; without one (a stub world) a 7 x 7 box around the spawn
+  // ---------------------------------------------------------------- places
   const sp = world.spawn || { x: world.sx / 2, z: world.sz / 2 };
   const cabin = P.cabin || { x0: Math.floor(sp.x) - 3, z0: Math.floor(sp.z) - 3, x1: Math.floor(sp.x) + 3, z1: Math.floor(sp.z) + 3 };
   const cabinCentre = { x: (cabin.x0 + cabin.x1 + 1) / 2, z: (cabin.z0 + cabin.z1 + 1) / 2 };
   const surface = game.surface || naturalSurface(world);
+  const centred = v => (Number.isInteger(v) ? v + 0.5 : v);
 
-  const sunset = createSunsetWatch(), night = createNightWatch(), dive = createDiveWatch();
-  let clock = 0, inboxTimer = 0, prologueTime = 0, prologuePapers = 0;
-  let lured = false, lureTimer = 0, lureSheep = null;
-  let pending = [];               // desk papers waiting to come back: {x, y, z, at}
+  // Where the island begins: the yard outside the cabin (else the generated spawn), turned toward the
+  // nearest tree, because the first goal is "Punch a tree."
+  function firstSpot() {
+    const y = P.yard && finite(P.yard.x, P.yard.y, P.yard.z) ? P.yard : world.spawn;
+    const s = { x: centred(y.x), y: y.y, z: centred(y.z), yaw: Number.isFinite(y.yaw) ? y.yaw : 0, pitch: 0 };
+    try {
+      const tree = nearestBlock(world, s, LOGS, { radius: 32, below: 3, above: 8 });
+      if (tree) s.yaw = yawTo(s, tree.x + 0.5, tree.z + 0.5);
+    } catch (e) { /* keep the yard's own view */ }
+    return s;
+  }
+  // After the ending: on your feet beside the desk in the meadow, looking the way the desk looks.
+  function deskSpot() {
+    const d = P.meadowDesk;
+    if (!d || !finite(d.x, d.y, d.z)) return { ...gameSpawn };
+    const yaw = Number.isFinite(d.yaw) ? d.yaw : 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    // the chair is behind the desk (you sat facing it): stand there, or the nearest place a body fits
+    const cx = centred(d.x) - fx * 1.5, cz = centred(d.z) - fz * 1.5;
+    const near = fitNear(world, cx, d.y, cz);
+    return { ...(near || { x: cx, y: d.y, z: cz }), yaw, pitch: 0 };
+  }
+  const gameSpawn = firstSpot();
+  world.spawn = { x: gameSpawn.x, y: gameSpawn.y, z: gameSpawn.z, yaw: gameSpawn.yaw, pitch: 0 };
+
+  // ---------------------------------------------------------------- the story clock, waits and cues
+  let clock = 0, token = 0, hurry = 1;
+  const timers = [], tweens = [];
+  let warned = 0;
+  const warn = (what, e) => { if (warned++ < 12) console.warn('[story] ' + what, e); };
+
+  // Resolves after `seconds` of story time, or as soon as pred() is true. Rejects with CANCEL when a new
+  // scene takes over.
+  function wait(seconds, pred = null) {
+    const tok = token;
+    return new Promise((resolve, reject) => timers.push({ at: clock + Math.max(0, seconds), pred, resolve, reject, tok }));
+  }
+  function tickTimers() {
+    for (let i = timers.length - 1; i >= 0; i--) {
+      const w = timers[i];
+      if (w.tok !== token) { timers.splice(i, 1); w.reject(CANCEL); continue; }
+      let met = clock >= w.at;
+      if (!met && w.pred) { try { met = !!w.pred(); } catch (e) { met = true; } }
+      if (met) { timers.splice(i, 1); w.resolve(); }
+    }
+  }
+  // fn(value) every frame from `from` to `to` (smoothstep) over `seconds` of story time.
+  function tween(fn, from, to, seconds) {
+    const tok = token;
+    try { fn(from); } catch (e) { warn('a tween failed', e); }
+    return new Promise((resolve, reject) => tweens.push({ t: 0, dur: Math.max(1e-3, seconds), from, to, fn, resolve, reject, tok }));
+  }
+  function tickTweens(dt) {
+    for (let i = tweens.length - 1; i >= 0; i--) {
+      const w = tweens[i];
+      if (w.tok !== token) { tweens.splice(i, 1); w.reject(CANCEL); continue; }
+      w.t += dt;
+      const k = Math.min(1, w.t / w.dur);
+      try { w.fn(w.from + (w.to - w.from) * smooth(k)); } catch (e) { warn('a tween failed', e); }
+      if (k >= 1) { tweens.splice(i, 1); w.resolve(); }
+    }
+  }
+  const alive = tok => (tok !== token ? Promise.reject(CANCEL) : Promise.resolve(false));
+  // Calls get()[name](...args) and waits for it: a Promise it returns settles, or `seconds` + slack
+  // pass, whichever comes first. Missing or throwing: goes straight on. Resolves true when it settled.
+  function cue(get, name, args = [], seconds = 0) {
+    const tok = token, o = get(), fn = o && typeof o[name] === 'function' ? o[name] : null;
+    if (!fn) return alive(tok);
+    let r;
+    try { r = fn.apply(o, args); } catch (e) { warn(name + '() threw', e); return alive(tok); }
+    if (!r || typeof r.then !== 'function') return alive(tok).then(() => true);
+    const settled = Promise.resolve(r).then(() => true, e => { warn(name + '() failed', e); return true; });
+    return Promise.race([settled, wait(seconds + STORY.slack).then(() => false)])
+      .then(v => { if (tok !== token) throw CANCEL; return v; });
+  }
+  // Calls it and carries on (a returned Promise is left to itself).
+  function poke(get, name, ...args) {
+    const o = get(), fn = o && typeof o[name] === 'function' ? o[name] : null;
+    if (!fn) return undefined;
+    try {
+      const r = fn.apply(o, args);
+      if (r && typeof r.catch === 'function') r.catch(e => warn(name + '() failed', e));
+      return r;
+    } catch (e) { warn(name + '() threw', e); return undefined; }
+  }
+  // One scene at a time: a new one cancels whatever was running. onFail keeps the story moving if a
+  // scene breaks for a reason other than being cancelled.
+  function run(scene, onFail) {
+    token++;
+    for (const w of timers.splice(0)) w.reject(CANCEL);
+    for (const w of tweens.splice(0)) w.reject(CANCEL);
+    const tok = token;
+    Promise.resolve().then(scene).catch(e => {
+      if (e === CANCEL || tok !== token) return;
+      console.error('[story] a scene failed; moving on', e);
+      if (onFail) { try { onFail(); } catch (e2) { console.error('[story] could not move on', e2); } }
+    });
+  }
+  function cancel() {
+    token++;
+    for (const w of timers.splice(0)) w.reject(CANCEL);
+    for (const w of tweens.splice(0)) w.reject(CANCEL);
+  }
 
   // ---------------------------------------------------------------- state changes
-  // Wake up in the yard, facing the cabin, instead of at the desk.
-  function spawnInYard() {
-    const y = P.yard;
-    if (!y || !Number.isFinite(y.x) || !Number.isFinite(y.y) || !Number.isFinite(y.z)) return;
-    const x = Number.isInteger(y.x) ? y.x + 0.5 : y.x, z = Number.isInteger(y.z) ? y.z + 0.5 : y.z;
-    const yaw = Number.isFinite(y.yaw) ? y.yaw : Math.atan2(-(cabinCentre.x - x), -(cabinCentre.z - z));
-    world.spawn = { x, y: y.y, z, yaw };
+  function setStep(step) {
+    if (state.step === step) return;
+    state.step = step;
+    bus.emit('story:step', { chapter: state.chapter, step });
   }
-  function setPhase(phase) {
-    if (state.phase === phase) return;
-    state.phase = phase;
-    if (phase !== 'prologue') { if (game.time) game.time.speed = 1; spawnInYard(); }
-    if (phase === 'done') clearDesk(true);
-    bus.emit('story:phase', { phase });
+  function flip(layer) {
+    if (state.layer === layer && game.layer === layer) return;
+    state.layer = layer;
+    game.layer = layer;
+    poke(() => game.renderer, 'setLayer', layer);
+    bus.emit('story:layer', { layer });
   }
-  function setInbox(n) {
-    n = Math.max(0, n | 0);
-    if (n === state.inbox) return;
-    state.inbox = n;
-    bus.emit('story:inbox', { count: n });
+  function music(full) {
+    poke(audio, 'play', 'story:first-colour', { full });
+    bus.emit('story:music', { name: 'first-colour', full });
   }
-  function applyColour() {
-    const r = game.renderer;
-    if (r && typeof r.setColorLevel === 'function') {
-      try { r.setColorLevel(state.colour); } catch (e) { console.error('[story] setColorLevel failed', e); }
-    }
+  function setGoal(text) {
+    state.goal = text; state.goalDone = false; state.nudge = '';
+    bus.emit('story:goal', { chapter: state.chapter, text, done: false });
   }
-  function tick(id) {
-    const it = state.items[id];
-    if (!it || it.done || state.phase === 'prologue') return false;
-    it.done = true; it.at = Date.now();
-    state.ticks = ITEM_IDS.filter(k => state.items[k].done).length;
-    state.colour = Math.min(1, state.ticks / ITEM_IDS.length);
-    applyColour();
-    bus.emit('story:tick', { id, ticks: state.ticks });
-    if (state.phase === 'outside' && state.ticks >= STORY.balanceAt) setPhase('balanced');
-    return true;
-  }
-  const open = id => state.phase !== 'prologue' && !state.items[id].done;
 
-  // ---------------------------------------------------------------- the desk
-  function atDesk(x, y, z) {
-    const d = P.desk;
-    if (Array.isArray(P.papers) && P.papers.some(c => c.x === x && c.y === y && c.z === z)) return true;
-    if (!d) return !Array.isArray(P.papers);
-    return Math.abs(x - d.x) <= 2 && Math.abs(z - d.z) <= 2 && y >= d.y && y <= d.y + 8;
+  // The player's place in the island, kept while you are in the office.
+  let gamePos = null;
+  function recordGamePos() {
+    const p = me();
+    if (!p || p.dead) return;
+    const b = p.body.pos;
+    gamePos = { x: b.x, y: b.y, z: b.z, yaw: p.yaw, pitch: p.pitch };
   }
-  function paperBroken(e) {
-    if (!isMe(e.by) || !atDesk(e.x, e.y, e.z)) return;
-    if (state.phase === 'prologue') { prologuePapers++; setInbox(state.inbox + STORY.paperAdds); }
-    else if (state.phase === 'outside') setInbox(state.inbox + STORY.paperAdds);
-    else if (state.phase === 'balanced') {
-      setInbox(state.inbox - STORY.paperClears);
-      if (state.inbox === 0) setPhase('done');
-    }
-    if (state.phase !== 'done') pending.push({ x: e.x, y: e.y, z: e.z, at: clock + STORY.refillDelay });
+  function place(at) {
+    const p = me();
+    if (!p || !at) return;
+    const b = p.body;
+    b.pos.x = at.x; b.pos.y = at.y; b.pos.z = at.z;
+    if (b.vel) { b.vel.x = 0; b.vel.y = 0; b.vel.z = 0; }
+    if (Number.isFinite(at.yaw)) p.yaw = at.yaw;
+    p.pitch = Number.isFinite(at.pitch) ? at.pitch : 0;
   }
-  const overlapsPlayer = (x, y, z) => {
-    for (const p of game.players ? game.players.values() : []) {
-      const b = p.body;
-      if (!p.dead && x + 1 > b.pos.x - b.hw && x < b.pos.x + b.hw && z + 1 > b.pos.z - b.hw && z < b.pos.z + b.hw && y + 1 > b.pos.y && y < b.pos.y + b.h) return true;
-    }
-    return false;
+  const fits = at => !!at && finite(at.x, at.y, at.z) && world.inBounds(Math.floor(at.x), Math.floor(at.y), Math.floor(at.z))
+    && standable(world, Math.floor(at.x), Math.floor(at.y + 0.01), Math.floor(at.z));
+  // Into the island: where you left it, or the first spot.
+  function placeInGame() {
+    place(fits(gamePos) ? gamePos : gameSpawn);
+  }
+
+  // ---------------------------------------------------------------- time of day
+  function chapterTime(ch) {
+    const T = game.time, c = CHAPTERS[ch] && CHAPTERS[ch].time;
+    if (!T || !c) return;
+    T.speed = 1;
+    if (ch === 1) T.t = c.t;
+    else if (ch === 4) { T.t = c.t; T.speed = nightSpeed(); }
+    else if (ch === 5) { if (c.nextDay && T.t > 0.5) T.day += 1; T.t = c.t; }
+    else T.t = Math.min(c.max, Math.max(c.t, T.t));      // later that day, never past the chapter's hours
+  }
+  const nightSpeed = () => {
+    const c = CHAPTERS[4].time, len = (game.time && game.time.length) || 450;
+    return ((c.dawn - c.t) * len) / c.seconds;
   };
-  // The desk's paper cells: where V1 stacked them, else any paper standing on or above the desk.
-  function deskPapers() {
-    if (Array.isArray(P.papers)) return P.papers;
-    const d = P.desk, id = paperId(), out = [];
-    if (!d || id < 0) return out;
-    for (let x = d.x - 2; x <= d.x + 2; x++) for (let z = d.z - 2; z <= d.z + 2; z++) for (let y = d.y; y <= d.y + 8; y++) {
-      if (world.get(x, y, z) === id) out.push({ x, y, z });
-    }
-    return out;
+  function holdTime(ch) {
+    const T = game.time;
+    if (!T) return;
+    if (ch === 3) {
+      const c = CHAPTERS[3].time;
+      if (T.t >= c.holdFrom && T.t < 0.9) T.speed = Math.max(0, Math.min(1, (c.holdAt - T.t) / (c.holdAt - c.holdFrom)));
+    } else if (ch === 4 && dawn.reachedDawn && T.speed !== 1) T.speed = 1;
   }
-  // Done for today: whatever paper is still on the desk lifts away, so the desk is clear.
-  function clearDesk(show) {
-    pending = [];
-    const id = paperId();
-    if (id < 0) return;
-    const fx = show && game.renderer && game.renderer.effects;
-    for (const c of deskPapers()) {
-      if (world.get(c.x, c.y, c.z) !== id) continue;
-      world.set(c.x, c.y, c.z, AIR, { by: 'story' });
-      if (!fx) continue;
-      try {
-        if (fx.popBlock) fx.popBlock(c.x, c.y, c.z, id, false);
-        if (fx.burst) fx.burst(c.x, c.y, c.z, id, 8);
-      } catch (e) { /* cosmetic */ }
+
+  // ---------------------------------------------------------------- the office stretch
+  let officeTime = 0, task = null, taskSince = 0, forceOffice = false, played = false;
+  function begin(ch, restored) {
+    cancel();
+    state.chapter = ch;
+    state.step = 'office';
+    state.done = false;
+    state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
+    officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false;
+    flip('office');
+    poke(office, 'setStage', ch - 1);
+    poke(cinema, 'seat');
+    poke(desktop, 'open');
+    bus.emit('story:chapter', { chapter: ch, restored: !!restored });
+    bus.emit('story:step', { chapter: ch, step: 'office' });
+  }
+  function taskReady(o) {
+    if (!o.task) return true;
+    return !!task && o.task.test(task) && clock - taskSince >= (o.into || 0);
+  }
+  function updateOffice(dt) {
+    officeTime += dt;
+    const o = CHAPTERS[state.chapter].office;
+    if (forceOffice || officeTime >= o.max || (officeTime >= o.min && taskReady(o))) startWindow(state.chapter);
+  }
+
+  // ---------------------------------------------------------------- the five ways the window comes back
+  function startWindow(ch) {
+    played = false;
+    setStep('window');
+    run(async () => {
+      await interruption(ch);
+      poke(office, 'setStage', ch);
+      const wantClick = !!desktop() && typeof desktop().showGameWindow === 'function';
+      await wait(wantClick ? STORY.autoPlay : STORY.autoPlayAlone, () => played);
+      await enterGame(ch);
+    }, () => { poke(office, 'setStage', ch); enterNow(ch); });
+  }
+  async function interruption(ch) {
+    const variant = CHAPTERS[ch].window, O = office();
+    if (ch === 1) {
+      // the first colour: an email with no subject, the screen dims, a painted window in the corner
+      const shown = cue(desktop, 'showGameWindow', [variant], 6);
+      music(false);
+      await shown;
+    } else if (ch === 2) {
+      // light at the blinds: the glow rises and the birds start, the head turns to look; meanwhile the
+      // window opens on the screen, and it is there when you turn back
+      poke(audio, 'play', 'story:birds');
+      const glow = tween(v => poke(props, 'blindsGlow', v), 0, 1, STORY.blindsRise);
+      if (O && O.blinds) await cue(cinema, 'lookAt', [O.blinds, STORY.look], STORY.look);
+      await glow;
+      poke(desktop, 'showGameWindow', variant);
+      await wait(STORY.blindsLook);
+      const seat = O && O.seat;
+      if (seat && finite(seat.yaw, seat.pitch)) await cue(cinema, 'look', [seat.yaw, seat.pitch, STORY.look], STORY.look);
+    } else if (ch === 3) {
+      // the spreadsheet paints itself into a tree and a sheep; a bleat from under the desk; a flower in the cup
+      const shown = cue(desktop, 'showGameWindow', [variant], 8);
+      await wait(STORY.bleatAfter);
+      const seat = O && O.seat;
+      if (seat && finite(seat.x, seat.y, seat.z)) {
+        const yaw = Number.isFinite(seat.yaw) ? seat.yaw : 0;
+        poke(audio, 'play', 'mob:sheep', { x: seat.x - Math.sin(yaw) * 0.7, y: seat.y + 0.3, z: seat.z - Math.cos(yaw) * 0.7 });
+      } else poke(audio, 'play', 'mob:sheep');
+      await wait(STORY.flowerAfter);
+      poke(props, 'cupFlower', true);
+      await shown;
+    } else if (ch === 4) {
+      // the lamp flickers out, paint drips from the screen, the progress bar runs back to zero
+      let on = false;
+      for (const s of STORY.flicker) { poke(props, 'lamp', on); on = !on; await wait(s); }
+      poke(props, 'lamp', false);
+      const drips = tween(v => poke(props, 'drips', v), 0, 1, STORY.dripRise);
+      await wait(STORY.dripRise * 0.4);
+      await cue(desktop, 'showGameWindow', [variant], 8);
+      await drips;
+    } else {
+      // after the night the window opens by itself once more
+      await cue(desktop, 'showGameWindow', [variant], 8);
     }
   }
-  function refillPapers() {
-    if (!pending.length) return;
-    const id = paperId();
-    pending = pending.filter(r => {
-      if (r.at > clock) return true;
-      if (state.phase === 'done' || id < 0 || world.get(r.x, r.y, r.z) !== AIR) return false;
-      if (overlapsPlayer(r.x, r.y, r.z)) { r.at = clock + 0.5; return true; }
-      world.set(r.x, r.y, r.z, id, { by: 'story' });
-      const fx = game.renderer && game.renderer.effects;
-      if (fx && fx.popBlock) { try { fx.popBlock(r.x, r.y, r.z, id, true); } catch (e) { /* cosmetic */ } }
-      return false;
+  // Into the monitor, flip, paint in: the chapter starts.
+  async function enterGame(ch) {
+    setStep('enter');
+    await cue(cinema, 'dollyIntoMonitor', [STORY.dolly], STORY.dolly);
+    flip('game');
+    placeInGame();
+    chapterTime(ch);
+    await cue(cinema, 'wipe', ['paint', STORY.wipe], STORY.wipe);
+    startPlay(ch);
+  }
+  function enterNow(ch) {
+    flip('game');
+    placeInGame();
+    chapterTime(ch);
+    startPlay(ch);
+  }
+
+  // ---------------------------------------------------------------- playing a chapter
+  let playTime = 0, part = '', partSince = 0, forceGoal = false;
+  let lights = [], shelterLit = null, shelter = null;
+  const dawn = createDawnWatch();
+  function startPlay(ch) {
+    setStep('play');
+    playTime = 0; part = ''; partSince = 0; forceGoal = false; route = null;
+    if (ch === 3) { lights = placedLights(world); shelterLit = null; checkLights(null); }
+    if (ch === 4) dawn.fromJSON(null);
+    setGoal(CHAPTERS[ch].goal);
+  }
+  function goalMet(ch, p) {
+    if (forceGoal) return true;
+    if (ch === 1) return rememberedLog(p);
+    if (ch === 2) return holdsPickaxe(p);
+    if (ch === 3) return !!shelterLit;
+    if (ch === 4) { const T = game.time; return !!T && dawn.step({ t: T.t, phase: T.phase(), alive: !p.dead }); }
+    if (ch === 5) return foundShine(p);
+    return false;
+  }
+  // Which part of the chapter you are at (the nudges and the path follow it).
+  function partOf(ch, p) {
+    const has = k => !!(p.unlocked && p.unlocked.has(k));
+    if (ch === 1) return 'tree';
+    if (ch === 2) return PLANKS.some(has) ? 'pickaxe' : 'planks';
+    if (ch === 3) return !has('coal') && !has('torch') ? 'coal' : !has('torch') ? 'torch' : 'build';
+    if (ch === 4) return 'night';
+    return 'cave';
+  }
+  function updatePlay(dt) {
+    const ch = state.chapter, p = me();
+    if (!p) return;
+    playTime += dt;
+    holdTime(ch);
+    if (!p.dead && goalMet(ch, p)) { finishChapter(ch); return; }
+    const now = partOf(ch, p);
+    if (now !== part) { part = now; partSince = playTime; state.nudge = ''; planRoute(ch, p); }
+    const n = NUDGES[ch] && NUDGES[ch][part];
+    const nudge = n && playTime - partSince >= n.after ? n.text : '';
+    if (nudge !== state.nudge) state.nudge = nudge;
+    if (ch === 4) shelterCall(p);
+    updatePath(dt, p);
+  }
+  function finishChapter(ch) {
+    setStep('thought');
+    state.goalDone = true; state.nudge = '';
+    route = null;
+    if (ch === 3 && shelterLit) shelter = { ...shelterLit };
+    bus.emit('story:goal', { chapter: ch, text: state.goal, done: true });
+    run(async () => {
+      if (ch === 4 && game.time) game.time.speed = 1;
+      await wait(STORY.thoughtDelay);
+      const text = CHAPTERS[ch].thought;
+      if (text) {
+        state.thought = text;
+        bus.emit('story:thought', { chapter: ch, text });
+        await wait(STORY.thoughtHold);
+        state.thought = '';
+        await wait(STORY.thoughtGap);
+      } else await wait(STORY.wonder);
+      state.goal = ''; state.goalDone = false;
+      if (ch >= LAST_CHAPTER) { await ending(); return; }
+      setStep('leave');
+      await cue(desktop, 'autoClose', [], 3);
+      poke(desktop, 'hideGameWindow');
+      recordGamePos();
+      if (game.time) game.time.speed = 1;
+      flip('office');
+      await cue(cinema, 'pullOut', [STORY.pullOut], STORY.pullOut);
+      begin(ch + 1, false);
+    }, () => {
+      state.thought = ''; state.goal = '';
+      if (ch >= LAST_CHAPTER) freeNow(); else { flip('office'); begin(ch + 1, false); }
     });
   }
 
-  // ---------------------------------------------------------------- the prologue sheep
-  function findLureSheep() {
-    const ents = game.entities, f = P.flower;
-    if (!ents || !ents.list) return null;
-    if (lureSheep) { const e = ents.list.find(x => x.id === lureSheep && !x.dying && !x.gone); if (e) return e; }
-    const cx = f ? f.x + 0.5 : cabinCentre.x, cz = f ? f.z + 0.5 : cabinCentre.z;
-    let best = null, bd = STORY.lureNear;
-    for (const e of ents.list) {
-      if (e.type !== 'sheep' || e.dying || e.gone) continue;
-      const d = Math.hypot(e.body.pos.x - cx, e.body.pos.z - cz);
-      if (d < bd) { bd = d; best = e; }
+  // chapter 3: lights you placed, and whether one of them is inside a shelter you built
+  function checkLights(near) {
+    if (shelterLit) return;
+    for (const L of lights) {
+      if (near && Math.max(Math.abs(L.x - near.x), Math.abs(L.y - near.y), Math.abs(L.z - near.z)) > 10) continue;
+      try { if (sheltered(world, L.x, L.y, L.z).ok) { shelterLit = { x: L.x, y: L.y, z: L.z }; return; } }
+      catch (e) { warn('the shelter check failed', e); }
     }
-    if (!best && ents.spawn) {
-      // three blocks past the flower, away from the cabin, on dry ground
-      const f0 = f || { x: Math.floor(cabin.x1) + 2, z: Math.floor(cabinCentre.z) };
-      let dx = f0.x + 0.5 - cabinCentre.x, dz = f0.z + 0.5 - cabinCentre.z;
-      const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-      for (const k of [3, 2, 4, 1]) {
-        const x = Math.floor(f0.x + 0.5 + dx * k), z = Math.floor(f0.z + 0.5 + dz * k), g = world.topY(x, z);
-        if (g < 0 || !BLOCKS[world.get(x, g, z)].solid) continue;
-        try { best = ents.spawn('sheep', x + 0.5, g + 1, z + 0.5); } catch (e) { console.error('[story] could not spawn the sheep', e); }
-        break;
-      }
-    }
-    lureSheep = best ? best.id : null;
-    return best;
   }
-  function bleat() {
-    const e = findLureSheep(), f = P.flower;
-    const pos = e ? { x: e.body.pos.x, y: e.body.pos.y + 1, z: e.body.pos.z } : f ? { x: f.x + 0.5, y: f.y + 1, z: f.z + 0.5 } : null;
-    if (!pos) return;
-    if (game.audio && game.audio.play) game.audio.play('mob:sheep', pos);
-    bus.emit('story:lure', { ...pos, entityId: e ? e.id : null });
-  }
-  function updatePrologue(dt) {
-    if (game.time) game.time.speed = 0;
-    prologueTime += dt;
-    if (!lured && (prologueTime >= STORY.lureAfter.seconds || prologuePapers >= STORY.lureAfter.papers)) {
-      lured = true; lureTimer = 0;
-    }
-    if (lured && (lureTimer -= dt) <= 0) { lureTimer = STORY.lureEvery; bleat(); }
-    const p = me();
-    if (p && !p.dead) {
-      const x = Math.floor(p.body.pos.x), z = Math.floor(p.body.pos.z);
-      if (x < cabin.x0 || x > cabin.x1 || z < cabin.z0 || z > cabin.z1) setPhase('outside');
-    }
+  // chapter 4: wander far from your shelter and the path leads back to it
+  function shelterCall(p) {
+    if (!shelter) return;
+    const far = Math.hypot(p.body.pos.x - shelter.x - 0.5, p.body.pos.z - shelter.z - 0.5) > STORY.shelterCall;
+    const routed = !!route && route.key === 'shelter';
+    if (far && !routed) startRoute('shelter', [shelter], p);
+    else if (!far && routed && route.ready) route = null;
   }
 
-  // ---------------------------------------------------------------- the play list, every frame
+  // ---------------------------------------------------------------- the painted path
+  let route = null;     // {key, targets, leg, search, path, i, ready, at, off}
+  let stampTimer = 0;
+  function startRoute(key, targets, p) {
+    if (!targets || !targets.length) { route = null; return; }
+    const from = p.body.pos;
+    route = { key, targets, leg: 0, search: createRouteSearch(world, from, targets[0]), path: [], i: 0, ready: false, at: clock, off: 0 };
+  }
+  // Waypoints still ahead: past the mine's entrance (closer to the chest than the entrance is), only the chest.
+  function remaining(targets, p) {
+    if (targets.length < 2) return targets;
+    const last = targets[targets.length - 1], first = targets[0], b = p.body.pos;
+    const d = (a, c) => Math.hypot(a.x - c.x, (a.y - c.y), a.z - c.z);
+    return d(b, last) < d(first, last) ? [last] : targets;
+  }
+  function planRoute(ch, p) {
+    const at = p.body.pos;
+    let targets = null;
+    try {
+      if (ch === 1) { const t = nearestBlock(world, at, LOGS, { radius: 44, below: 4, above: 9 }); targets = t && [t]; }
+      else if (ch === 3 && part === 'coal') { const t = nearestBlock(world, at, ['coal_ore'], { radius: 44, below: 10, above: 14, exposed: true }); targets = t && [t]; }
+      else if (ch === 5) {
+        const m = P.mine;
+        if (m && m.chest && finite(m.chest.x, m.chest.y, m.chest.z)) targets = m.entrance && finite(m.entrance.x, m.entrance.y, m.entrance.z) ? [m.entrance, m.chest] : [m.chest];
+        else { const t = nearestBlock(world, at, SHINE_BLOCKS, { radius: 60, below: 40, above: 10, exposed: true }); targets = t && [t]; }
+      }
+    } catch (e) { warn('could not find the way', e); targets = null; }
+    if (targets) startRoute('ch' + ch + ':' + part, remaining(targets, p), p); else route = null;
+  }
+  function stepRoute() {
+    if (!route || route.ready) return;
+    const st = route.search.step(STORY.path.budget);
+    if (st === 'searching') return;
+    const cells = route.search.path || [];
+    route.path = route.path.length ? route.path.concat(cells.slice(1)) : cells;
+    if (++route.leg < route.targets.length) {
+      const last = route.path[route.path.length - 1] || footCell(world, me().body.pos);
+      route.search = createRouteSearch(world, { x: last.x + 0.5, y: last.y, z: last.z + 0.5 }, route.targets[route.leg]);
+    } else route.ready = true;
+  }
+  function updatePath(dt, p) {
+    if (!route) return;
+    stepRoute();
+    if ((stampTimer -= dt) > 0) return;
+    const S = STORY.path;
+    stampTimer = S.every;
+    const mem = game.renderer && game.renderer.memory;
+    if (!mem || typeof mem.stamp !== 'function') return;
+    const goal = route.targets[route.targets.length - 1];
+    try {
+      mem.stamp(goal.x + 0.5, goal.z + 0.5, S.goal.radius, S.goal.value, false);
+      const path = route.path;
+      if (!path.length) return;
+      const n = nearestOnRoute(path, p.body.pos, route.i);
+      route.i = Math.max(0, n.i);
+      for (let j = route.i + S.from; j <= Math.min(path.length - 1, route.i + S.to); j++) {
+        const k = (j - route.i - S.from) / Math.max(1, S.to - S.from);
+        mem.stamp(path[j].x + 0.5, path[j].z + 0.5, S.radius, S.near - (S.near - S.far) * k, false);
+      }
+      // wandered off: find the way again from here (not too often)
+      route.off = n.d > S.offRoute ? route.off + S.every : 0;
+      if (route.ready && route.off >= S.offFor && clock - route.at >= S.rerouteEvery) startRoute(route.key, remaining(route.targets, p), p);
+    } catch (e) { warn('painting the path failed', e); route = null; }
+  }
+
+  // ---------------------------------------------------------------- the ending
+  async function ending() {
+    setStep('ending');
+    // the window will not close: the button slides away, and blooms when you catch it
+    await cue(desktop, 'refuseClose', [], STORY.refuseWait);
+    recordGamePos();
+    flip('office');
+    poke(office, 'setStage', 5);
+    await cue(cinema, 'pullOut', [STORY.pullOut], STORY.pullOut);
+    // golden hour on the island behind the walls; the first colour's music, in full
+    if (game.time) { game.time.t = STORY.golden; game.time.speed = 1; }
+    music(true);
+    await tween(v => poke(props, 'peel', v), 0, 1, STORY.peel);
+    flip('game');
+    poke(desktop, 'close');
+    const spot = deskSpot();
+    world.spawn = { x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, pitch: 0 };
+    place(spot);
+    await cue(cinema, 'stand', [], STORY.standUp);
+    free(false);
+  }
+  function freeNow() {
+    flip('game');
+    poke(desktop, 'close');
+    const spot = deskSpot();
+    world.spawn = { x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, pitch: 0 };
+    place(spot);
+    poke(cinema, 'stand');
+    free(false);
+  }
+  function free(restored) {
+    state.chapter = FREE;
+    state.step = 'free';
+    state.done = true;
+    state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
+    route = null;
+    if (game.time && game.time.speed !== 1) game.time.speed = 1;
+    bus.emit('story:chapter', { chapter: FREE, restored: !!restored });
+    bus.emit('story:step', { chapter: FREE, step: 'free' });
+    if (!restored) bus.emit('story:done', {});
+  }
+
+  // ---------------------------------------------------------------- Things to do (the v1 notebook)
+  const sunset = createSunsetWatch(), night = createNightWatch(), dive = createDiveWatch();
+  function tick(id) {
+    const it = state.items[id];
+    if (!it || it.done) return false;
+    it.done = true; it.at = Date.now();
+    state.ticks = ITEM_IDS.filter(k => state.items[k].done).length;
+    bus.emit('story:tick', { id, ticks: state.ticks });
+    return true;
+  }
+  const open = id => !!state.items[id] && !state.items[id].done;
   function outdoors(p) {
     const L = game.light;
     if (!L || !L.getSky) return true;
     return L.getSky(Math.floor(p.body.pos.x), Math.floor(p.body.pos.y + 1.6), Math.floor(p.body.pos.z)) >= 10;
   }
-  function checkFrame(dt) {
+  function notebookFrame(dt) {
     const p = me();
     if (!p) return;
     const b = p.body, alive = !p.dead, time = game.time;
@@ -242,15 +571,32 @@ export function createStory(game, places = game.places) {
   }
 
   // ---------------------------------------------------------------- events
+  const inGame = () => state.layer === 'game';
+  const chestAt = (x, y, z) => {
+    const c = P.mine && P.mine.chest;
+    return !!c && c.x === x && c.y === y && c.z === z;
+  };
+  const LIGHT_IDS = lightIds();
   const offs = [
+    bus.on('desktop:task', e => {
+      if (!e || typeof e.name !== 'string') return;
+      if (!e.done) { task = e.name; taskSince = clock; } else if (task === e.name) task = null;
+    }),
+    bus.on('desktop:play', () => { if (state.step === 'window') played = true; }),
     bus.on('item:unlocked', e => { if (isMe(e.id)) { const id = itemForKey(e.key); if (id && open(id)) tick(id); } }),
     bus.on('block:broken', e => {
-      if (e.id === paperId() && paperId() >= 0) { paperBroken(e); return; }
       if (!isMe(e.by)) return;
+      // the kid's chest: one diamond, kept all these years
+      if (chestAt(e.x, e.y, e.z) && game.memories && typeof game.memories.collect === 'function') {
+        try { game.memories.collect(me(), ['diamond'], { source: 'story' }); } catch (err) { warn('could not remember the diamond', err); }
+      }
+      if (!inGame()) return;
       for (const id of itemsForHarvest(e.id, e.harvest)) if (open(id)) tick(id);
     }),
     bus.on('block:placed', e => {
-      if (!isMe(e.by)) return;
+      if (!isMe(e.by) || !inGame()) return;
+      if (LIGHT_IDS.includes(e.id)) lights.push({ x: e.x, y: e.y, z: e.z });
+      if (state.chapter === 3 && state.step === 'play') checkLights(e);
       if (open('bad_house') && houseCluster(world, e.x, e.y, e.z)) tick('bad_house');
       if (open('pretty_thing') && prettyRow(world, e.x, e.y, e.z)) tick('pretty_thing');
     }),
@@ -258,83 +604,122 @@ export function createStory(game, places = game.places) {
   ];
 
   // ---------------------------------------------------------------- boot
-  // A fresh story starts frozen at noon. main.js restored any saved time of day before this runs, so
-  // keep it: fromJSON puts it back when the saved story is already past the prologue.
-  const bootT = game.time ? game.time.t : 0;
-  if (game.time) { game.time.speed = 0; game.time.t = STORY.prologueT; }
-  applyColour();
-  const mem = game.renderer && game.renderer.memory;
-  if (mem && mem.stamp) {
-    if (P.flower) mem.stamp(P.flower.x + 0.5, P.flower.z + 0.5, STORY.flowerStamp.r, STORY.flowerStamp.v, true);
-    if (P.desk) mem.stamp(P.desk.x + 0.5, P.desk.z + 0.5, STORY.deskStamp.r, STORY.deskStamp.v, true);
+  // Story mode starts in the office (docs/PHASE3.md). A fresh story begins on the first frame of play;
+  // a saved one (fromJSON) at the start of its chapter, or free after the ending.
+  let pendingBegin = null;
+  game.layer = 'office';
+  poke(() => game.renderer, 'setLayer', 'office');
+  {
+    // a fresh story: the island waits for you in the yard, so anything that remembers the player's place
+    // in the game before the first chapter remembers the yard
+    const p = me();
+    if (p && !p.dead) place(gameSpawn);
   }
 
   const story = {
     state,
     items: ITEM_IDS,
+    chapters: CHAPTERS,
     cabin, cabinCentre,
+    get gameSpawn() { return { ...gameSpawn }; },
+    get route() { return route ? route.path : null; },
 
     update(dt) {
       if (IDLE_MODES.has(game.mode)) return;
+      dt *= hurry;
       clock += dt;
-      refillPapers();
-      if (state.phase === 'prologue') { updatePrologue(dt); return; }
-      if (state.phase === 'outside') {
-        inboxTimer += dt;
-        let n = state.inbox;
-        while (inboxTimer >= STORY.inboxEvery) { inboxTimer -= STORY.inboxEvery; n++; }
-        setInbox(n);
-      }
-      checkFrame(dt);
+      if (pendingBegin) { const b = pendingBegin; pendingBegin = null; begin(b.chapter, b.restored); }
+      else if (state.step === 'start') begin(1, false);
+      tickTimers();
+      tickTweens(dt);
+      if (state.step === 'office') updateOffice(dt);
+      if (state.layer === 'game' && GAME_STEPS.has(state.step)) { recordGamePos(); notebookFrame(dt / hurry); }
+      if (state.step === 'play') updatePlay(dt);
+      else if (state.step === 'thought') holdTime(state.chapter);
     },
 
     toJSON() {
       return {
-        v: 1,
-        phase: state.phase,
+        v: 2,
+        chapter: state.chapter, done: state.done,
         items: JSON.parse(JSON.stringify(state.items)),
-        ticks: state.ticks, inbox: state.inbox, colour: state.colour,
         track: {
-          inboxTimer, prologueTime, prologuePapers, lured,
+          gamePos: gamePos ? { ...gamePos } : null,
+          shelter: shelter ? { ...shelter } : null,
           sunset: sunset.toJSON(), night: night.toJSON(),
-          pending: pending.map(r => [r.x, r.y, r.z]),
         },
       };
     },
 
     fromJSON(o) {
-      if (!o || typeof o !== 'object') return false;
-      let phase = ['prologue', 'outside', 'balanced', 'done'].includes(o.phase) ? o.phase : 'prologue';
+      if (!o || typeof o !== 'object' || o.v !== 2) return false;
+      cancel();
+      const ch = Math.max(0, Math.min(FREE, Number.isFinite(o.chapter) ? o.chapter | 0 : 0));
       state.items = freshItems();
       for (const id of ITEM_IDS) {
         const it = o.items && o.items[id];
         if (it && it.done) state.items[id] = { done: true, at: it.at ?? null };
       }
       state.ticks = ITEM_IDS.filter(k => state.items[k].done).length;
-      state.colour = Math.min(1, state.ticks / ITEM_IDS.length);
-      state.inbox = Math.max(0, Number.isFinite(o.inbox) ? o.inbox | 0 : STORY.inboxStart);
-      if (phase === 'outside' && state.ticks >= STORY.balanceAt) phase = 'balanced';
-      state.phase = phase;
       const t = o.track || {};
-      inboxTimer = +t.inboxTimer || 0; prologueTime = +t.prologueTime || 0; prologuePapers = t.prologuePapers | 0;
-      lured = !!t.lured; lureTimer = 0; lureSheep = null;
+      const g = t.gamePos;
+      gamePos = g && finite(g.x, g.y, g.z) ? { x: g.x, y: g.y, z: g.z, yaw: Number.isFinite(g.yaw) ? g.yaw : 0, pitch: Number.isFinite(g.pitch) ? g.pitch : 0 } : null;
+      shelter = t.shelter && finite(t.shelter.x, t.shelter.y, t.shelter.z) ? { x: t.shelter.x, y: t.shelter.y, z: t.shelter.z } : null;
       sunset.fromJSON(t.sunset); night.fromJSON(t.night); dive.reset();
-      pending = Array.isArray(t.pending) ? t.pending.map(([x, y, z]) => ({ x, y, z, at: clock + STORY.refillDelay })) : [];
-      if (game.time) {
-        if (phase === 'prologue') { game.time.speed = 0; game.time.t = STORY.prologueT; }
-        else { game.time.speed = 1; if (clock === 0) game.time.t = bootT; }
+      if (ch >= FREE) {
+        const spot = deskSpot();
+        world.spawn = { x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, pitch: 0 };
+        flip('game');
+        pendingBegin = null;
+        free(true);
+        return true;
       }
-      if (phase !== 'prologue') spawnInYard();
-      if (phase === 'done') clearDesk(false);
-      applyColour();
-      bus.emit('story:phase', { phase, restored: true });
-      bus.emit('story:inbox', { count: state.inbox, restored: true });
+      // the start of the chapter: its office stretch, with the office as the earlier chapters left it
+      const start = Math.max(1, ch);
+      state.chapter = start; state.step = 'office'; state.done = false;
+      state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
+      flip('office');
+      pendingBegin = { chapter: start, restored: true };
       return true;
     },
 
-    // For tests and debugging: tick an item by hand (respects the same rules as a real trigger).
-    tick: id => tick(id),
-    dispose() { for (const off of offs) off(); },
+    // Debug hooks (?debug, lane C's e2e): move the story along without playing it.
+    debug: {
+      office() { forceOffice = true; },                       // end the office stretch now
+      play() { if (state.step === 'window') played = true; },  // as if Play was clicked on the game window
+      goal() { if (state.step === 'play') forceGoal = true; }, // the chapter's goal is met
+      hurry(k = 1) { hurry = Number(k) > 0 ? Number(k) : 1; }, // the story's own clock runs k times faster
+      // whatever the story is waiting for, now
+      skip() {
+        if (state.step === 'start' || state.step === 'office') forceOffice = true;
+        else if (state.step === 'window') played = true;
+        else if (state.step === 'play') forceGoal = true;
+        else for (const w of timers) w.at = clock;
+      },
+      // restart at the start of a chapter (1..5), or free play (6), as a save would
+      goto(ch) {
+        ch = Math.max(1, Math.min(FREE, ch | 0));
+        if (ch >= FREE) { cancel(); freeNow(); return; }
+        begin(ch, true);
+      },
+      get route() { return route ? { key: route.key, ready: route.ready, length: route.path.length, i: route.i, targets: route.targets } : null; },
+      get clock() { return clock; },
+      get shelter() { return shelterLit || shelter; },
+    },
+
+    dispose() { cancel(); for (const off of offs) off(); },
   };
   return story;
+}
+
+// The nearest place around x,y,z (feet) where a body fits: same column first, then a growing ring.
+function fitNear(world, x, y, z) {
+  const fx = Math.floor(x), fz = Math.floor(z), fy = Math.floor(y);
+  for (let r = 0; r <= 3; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+    for (const dy of [0, 1, -1, 2, -2, 3]) {
+      if (standable(world, fx + dx, fy + dy, fz + dz)) return { x: fx + dx + 0.5, y: fy + dy, z: fz + dz + 0.5 };
+    }
+  }
+  return null;
 }
