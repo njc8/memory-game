@@ -4,7 +4,9 @@
 //   world                    the room as a tiny voxel World (props.js), meshed with the island's mesher and
 //                            drawn with the memory material in the renderer's office look (renderer.setLayer)
 //   seat {x, y, z, yaw, pitch}                 the eye in the chair
-//   monitor {x, y, z, w, h, normal, right, up, corners}   the screen rectangle (its centre and plane)
+//   monitor {x, y, z, w, h, normal, right, up, corners}   the screen rectangle: its centre, size, the normal
+//                            toward the chair, the in-plane axes, and corners bottom-left, bottom-right,
+//                            top-right, top-left as seen from the chair
 //   blinds {x, y, z}         the middle of the blinds behind the chair
 //   spots {lamp, cup, keyboard, clock, door, chair, screen, blinds}   points worth turning to
 //   setStage(n, opts?)       0..5: the room as the interruptions so far left it (props.js STAGES). One step
@@ -355,6 +357,7 @@ export function createOffice(game) {
     for (const c of hidden) if (R.chunks) R.chunks.unhide(c.x, c.y, c.z);
     hidden.length = 0;
     if (R.setReveal && R.layer === 'office') R.setReveal(1);
+    if (R.prepareReveal) R.prepareReveal(false);
     if (!isle || !R.materials) return true;
     // outdoors: open sky on every face, nothing glows but the screen, a little
     const g = new THREE.Group();
