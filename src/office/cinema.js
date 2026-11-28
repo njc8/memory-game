@@ -1,0 +1,634 @@
+// Lane C: the camera's director in story mode. The seated view in the office, the scripted head turns,
+// the dolly into the monitor and the pull-out, and the paint and paper wipes between the two layers.
+// No three.js import: the camera is only moved through its own position / rotation / fov, so node tests
+// drive this with a plain object (the wipe canvas and the drag listener only exist where there is a DOM).
+//
+//   seat(pose?, seconds?)       sit in the chair: the office's seat, or in the game layer `pose` (an eye
+//                               pose) or wherever the player stands. Seated: no walking; a drag (or a
+//                               pointer-locked mouse) looks around within about 110 degrees of the desk.
+//   stand(seconds?)             get up out of the chair (the ending: the story puts the player on the chair's
+//                               spot behind the meadow desk, then calls this). In the game layer walking
+//                               comes back from where the eye ends up; in the office the view just rises.
+//   look(yaw, pitch, seconds)   turn the head to an absolute view (the Player.yaw / pitch convention)
+//   lookAt({x, y, z}, seconds)  turn to face a point in the current layer's space
+//   dollyIntoMonitor(seconds)   from wherever the head is, glide into office.monitor until the screen fills
+//                               the view; over the last part paint blooms out of the screen and holds, so the
+//                               story can flip game.layer to 'game' unseen, then call wipe('paint')
+//   pullOut(seconds)            after the story flips to 'office': from the screen filling the view (where
+//                               the flip put the camera) back to the chair
+//   wipe(kind, seconds, opts)   'paint' | 'paper'. Reveals a held cover (the dolly's paint), otherwise covers
+//                               and then reveals; opts.hold keeps it covered until the next wipe() call,
+//                               opts.onCovered(fn) runs when the screen is fully covered. The returned
+//                               Promise resolves when the wipe has cleared and has .covered (a Promise).
+//   active                      true while a move or a wipe runs: main.js holds the player still
+//   drivesCamera                true while the cinema places the camera (the office, or seated in the game)
+//   update(dt)                  main.js, every frame, after the story and before anything uses the camera
+//
+// Every move returns a Promise. A new move takes over from wherever the running one got to (its Promise
+// resolves then), so the camera never snaps. The story director (lane S) owns game.layer; the cinema only
+// reacts to it: a flip to the office from the game lands the camera at the screen (and pulls out by itself
+// if no pullOut follows), and the game layer's player keeps its own place on game.localPlayer throughout.
+
+import { hitsWorld } from '../player/physics.js';
+
+const DEG = Math.PI / 180;
+const TAU = Math.PI * 2;
+export const SEATED_LOOK = { yaw: 55 * DEG, up: 30 * DEG, down: 42 * DEG };   // around the chair's rest view
+export const SEATED_EYE = 1.18;   // metres from the floor to the eye while sitting
+const LOOK = 0.0022;              // radians per pixel at sensitivity 1 (the controller's)
+const DRAG_GAIN = 1.4;            // drags are short: a little further per pixel (as input.js)
+const DRAG_START_PX = 4;
+const DIVE_FOV = 0.86;            // the field of view narrows a little as the camera dives into the screen
+const COVER_FROM = 0.55;          // the paint starts to bloom out of the screen this far into the dolly
+const HOLD_LIMIT = 2.5;           // seconds a held cover waits for its reveal before it reveals by itself
+const PULL_WAIT = 1.2;            // seconds after a flip to the office before the cinema pulls out by itself
+const TITLE_DRIFT = 0.09;         // radians the seated view sways on the title card
+const WIPE_SCALE = 4;             // the wipe is drawn at a quarter of the CSS resolution and scaled up softly
+const PITCH_LIMIT = 1.55;
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+export const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+export const smoother = t => { t = clamp(t, 0, 1); return t * t * t * (t * (t * 6 - 15) + 10); };
+const inOutCubic = t => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+export const wrapAngle = a => a - Math.round(a / TAU) * TAU;
+
+// Yaw and pitch that look from `from` to `to` (forward = (-sin yaw cos pitch, sin pitch, -cos yaw cos pitch)).
+export function anglesTo(from, to) {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  return { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+}
+
+function unit(v) {
+  const x = Array.isArray(v) ? v[0] : v && v.x, y = Array.isArray(v) ? v[1] : v && v.y, z = Array.isArray(v) ? v[2] : v && v.z;
+  const l = Math.hypot(x || 0, y || 0, z || 0);
+  return l > 1e-9 ? { x: x / l, y: y / l, z: z / l } : { x: 0, y: 0, z: 1 };
+}
+
+// The eye pose in front of the monitor where its screen just fills a camera of this fov and aspect.
+// The normal is turned towards `toward` (the chair) if it points into the screen.
+export function monitorView(monitor, { fov = 70, aspect = 1.6, fill = 0.94, toward = null } = {}) {
+  const n = unit(monitor.normal);
+  if (toward && (toward.x - monitor.x) * n.x + (toward.y - monitor.y) * n.y + (toward.z - monitor.z) * n.z < 0) { n.x = -n.x; n.y = -n.y; n.z = -n.z; }
+  const t = Math.tan((fov * DEG) / 2);
+  const w = monitor.w > 0 ? monitor.w : 0.5, h = monitor.h > 0 ? monitor.h : 0.32;
+  const dist = Math.max(0.08, Math.min(h / 2 / t, w / 2 / (t * aspect)) * fill);
+  const pos = { x: monitor.x + n.x * dist, y: monitor.y + n.y * dist, z: monitor.z + n.z * dist };
+  const a = anglesTo(pos, monitor);
+  return { x: pos.x, y: pos.y, z: pos.z, yaw: a.yaw, pitch: a.pitch, dist };
+}
+
+// Seated free look along one axis: `rel` is the view's offset from the rest view, `delta` the turn asked for.
+// The result stays within [lo, hi]; a view a scripted move left outside (the blinds behind you) is never
+// pushed further out and never snaps back, so a drag can only bring it home.
+export function seatedLook(rel, delta, lo, hi) {
+  return clamp(rel + delta, Math.min(lo, rel), Math.max(hi, rel));
+}
+
+// The seated eye for a chair standing on `spot` (feet level), facing spot.yaw, looking down at the desk.
+export function chairEye(spot) {
+  return { x: spot.x, y: spot.y + SEATED_EYE, z: spot.z, yaw: spot.yaw || 0, pitch: Number.isFinite(spot.pitch) && spot.pitch !== 0 ? spot.pitch : -0.2 };
+}
+
+const prefersReducedMotion = () => {
+  try { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  catch (e) { return false; }
+};
+
+export function createCinema(game) {
+  const cfg = game.config, P = cfg.player;
+  const baseFov = (cfg.render && cfg.render.fov) || 70;
+  const reduceMotion = prefersReducedMotion();
+  const pace = reduceMotion ? 0.7 : 1;
+  const layer = () => game.layer || 'game';
+
+  const view = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: baseFov };   // the camera while the cinema drives it
+  let officeRest = null;      // the chair's rest view in the office (an eye pose)
+  let gameSeat = null;        // seated in the game layer (the ending's chair): its rest view
+  let tween = null, wipeS = null;
+  let clock = 0, drift = 0, seenLayer = layer();
+  let pullDue = -1;           // clock time when a flip to the office pulls out by itself, if nothing else moved
+  let dragDX = 0, dragDY = 0;
+  const painter = createWipePainter();
+  const drag = createDragLook();
+
+  // ---------------------------------------------------------------- poses
+  function restView() {
+    if (officeRest) return officeRest;
+    const o = game.office, s = o && o.seat;
+    if (s && Number.isFinite(s.x)) return (officeRest = { x: s.x, y: s.y, z: s.z, yaw: s.yaw || 0, pitch: s.pitch || 0 });
+    // no office (its lane failed to load): sit at the island's spawn looking at the ground ahead
+    const sp = (game.world && game.world.spawn) || { x: 0, y: 0, z: 0, yaw: 0 };
+    return { x: sp.x, y: sp.y + SEATED_EYE, z: sp.z, yaw: sp.yaw || 0, pitch: -0.25 };
+  }
+  function monitor() {
+    const m = game.office && game.office.monitor;
+    if (m && Number.isFinite(m.x)) return m;
+    const r = restView(), d = 0.75;   // no office: a pretend screen just ahead of the chair
+    return { x: r.x - Math.sin(r.yaw) * d, y: r.y - 0.1, z: r.z - Math.cos(r.yaw) * d, w: 0.56, h: 0.34, normal: { x: Math.sin(r.yaw), y: 0, z: Math.cos(r.yaw) } };
+  }
+  function screenView() {
+    const cam = game.renderer && game.renderer.camera;
+    const aspect = cam && cam.aspect > 0 ? cam.aspect : 1.6;
+    return monitorView(monitor(), { fov: baseFov * DIVE_FOV, aspect, toward: restView() });
+  }
+  const copyPose = (to, from) => { to.x = from.x; to.y = from.y; to.z = from.z; to.yaw = from.yaw; to.pitch = from.pitch; return to; };
+
+  // A chair where the game layer's player stands (the story puts them on its spot).
+  function chairHere() {
+    const p = game.localPlayer;
+    return p ? chairEye({ x: p.body.pos.x, y: p.body.pos.y, z: p.body.pos.z, yaw: p.yaw, pitch: p.pitch }) : null;
+  }
+
+  // The angles a look move turns: the cinema's view while it drives the camera, else the player's own.
+  const drives = () => layer() === 'office' || !!gameSeat;
+  function angles() {
+    const p = game.localPlayer;
+    if (drives() || !p) return view;
+    return p;
+  }
+  function eye() {
+    const p = game.localPlayer;
+    if (drives() || !p) return view;
+    return { x: p.body.pos.x, y: p.body.pos.y + P.eye, z: p.body.pos.z };
+  }
+
+  // ---------------------------------------------------------------- moves
+  function startTween(seconds, step, onEnd) {
+    if (tween) endTween(false);
+    pullDue = -1;
+    return new Promise(resolve => {
+      tween = { t: 0, dur: Math.max(0, (Number(seconds) || 0) * pace), step, onEnd, resolve };
+      if (tween.dur === 0) endTween(true);
+    });
+  }
+  function endTween(complete) {
+    const tw = tween;
+    if (!tw) return;
+    tween = null;
+    try { if (complete) tw.step(1); if (tw.onEnd) tw.onEnd(complete); }
+    catch (e) { console.error('[cinema] a move failed to finish', e); }
+    tw.resolve();
+  }
+
+  // A flip the cinema has not seen yet (no bus, or set in the same tick) is taken in before any move.
+  function syncLayer() { if (layer() !== seenLayer) onLayer(layer(), seenLayer); }
+
+  function look(yaw, pitch, seconds = 0.9) {
+    syncLayer();
+    const a = angles();
+    const y0 = a.yaw, p0 = a.pitch;
+    const dy = wrapAngle((Number.isFinite(yaw) ? yaw : y0) - y0);
+    const p1 = clamp(Number.isFinite(pitch) ? pitch : p0, -PITCH_LIMIT, PITCH_LIMIT);
+    return startTween(seconds, k => {
+      const e = smoother(k), t = angles();
+      t.yaw = wrapAngle(y0 + dy * e);
+      t.pitch = p0 + (p1 - p0) * e;
+    });
+  }
+
+  function lookAt(point, seconds = 0.9) {
+    if (!point || !Number.isFinite(point.x)) return Promise.resolve();
+    syncLayer();
+    const a = anglesTo(eye(), point);
+    return look(a.yaw, a.pitch, seconds);
+  }
+
+  // A tween of the view from where it is to `to` (an eye pose), angles first so the head turns as it moves.
+  function glide(to, seconds, { turnBy = 0.6, fov = baseFov, onStep = null, onEnd = null } = {}) {
+    const from = { x: view.x, y: view.y, z: view.z, yaw: view.yaw, pitch: view.pitch, fov: view.fov };
+    const dy = wrapAngle(to.yaw - from.yaw);
+    return startTween(seconds, k => {
+      const ka = smoother(k / turnBy), kp = inOutCubic(k);
+      view.x = from.x + (to.x - from.x) * kp;
+      view.y = from.y + (to.y - from.y) * kp;
+      view.z = from.z + (to.z - from.z) * kp;
+      view.yaw = wrapAngle(from.yaw + dy * ka);
+      view.pitch = from.pitch + (to.pitch - from.pitch) * ka;
+      view.fov = from.fov + (fov - from.fov) * kp;
+      if (onStep) onStep(k);
+    }, onEnd);
+  }
+
+  function seat(pose = null, seconds = 0.8) {
+    syncLayer();
+    if (layer() === 'office') {
+      gameSeat = null;
+      const r = restView();
+      if (pose && Number.isFinite(pose.x)) { officeRest = copyPose({}, pose); return glide(officeRest, seconds); }
+      return glide(r, seconds);
+    }
+    // the game layer: the given eye pose, else sit where the player stands
+    const p = game.localPlayer;
+    const at = pose && Number.isFinite(pose.x) ? { ...pose } : chairHere();
+    if (!at) return Promise.resolve();
+    if (!gameSeat && p) copyPose(view, { x: p.body.pos.x, y: p.body.pos.y + P.eye, z: p.body.pos.z, yaw: p.yaw, pitch: p.pitch });
+    gameSeat = { x: at.x, y: at.y, z: at.z, yaw: at.yaw || 0, pitch: at.pitch || 0 };
+    view.fov = baseFov;
+    return glide(gameSeat, seconds);
+  }
+
+  // Standing up: the eye rises out of the chair, leans back a little as the chair is pushed out, and the
+  // head dips towards the desk and comes up again.
+  function stand(seconds = 1.6) {
+    syncLayer();
+    if (layer() === 'game' && !gameSeat) {
+      // the story has put the player on the chair's spot: they are sitting there as the view arrives
+      const chair = chairHere();
+      if (!chair) return Promise.resolve();
+      gameSeat = chair; copyPose(view, chair); view.fov = baseFov;
+    }
+    const from = { x: view.x, y: view.y, z: view.z, yaw: view.yaw, pitch: view.pitch };
+    seatFeet = { x: view.x, z: view.z };
+    const rise = P.eye - SEATED_EYE, back = 0.12, endPitch = Math.max(-0.1, Math.min(0.05, from.pitch + 0.15));
+    const bx = Math.sin(from.yaw) * back, bz = Math.cos(from.yaw) * back;
+    return startTween(seconds, k => {
+      const e = smoother(k), up = smoother((k - 0.1) / 0.8);
+      view.x = from.x + bx * e; view.z = from.z + bz * e;
+      view.y = from.y + rise * up;
+      view.pitch = from.pitch + (endPitch - from.pitch) * e - 0.16 * Math.sin(Math.PI * clamp(k / 0.7, 0, 1));
+    }, () => {
+      if (layer() === 'game') release();
+      else if (officeRest) { officeRest.y = view.y; officeRest.x = view.x; officeRest.z = view.z; }
+    });
+  }
+
+  // Hand the body back to the walking controller where the eye is (or right on the chair's spot, if the
+  // step back from the desk would put it in a wall).
+  let seatFeet = null;
+  function release() {
+    const p = game.localPlayer;
+    gameSeat = null;
+    if (!p) return;
+    const b = p.body, y = view.y - P.eye;
+    const w = game.world, blocked = w && w.get && seatFeet && hitsWorld(w, view.x, y, view.z, b.hw, b.h);
+    b.pos.x = blocked ? seatFeet.x : view.x; b.pos.y = y; b.pos.z = blocked ? seatFeet.z : view.z;
+    seatFeet = null;
+    b.vel.x = b.vel.y = b.vel.z = 0;
+    p.yaw = wrapAngle(view.yaw); p.pitch = clamp(view.pitch, -PITCH_LIMIT, PITCH_LIMIT);
+  }
+
+  function dollyIntoMonitor(seconds = 1.8) {
+    syncLayer();
+    if (layer() !== 'office') return Promise.resolve();
+    // The click on Play is the gesture the pointer lock needs; asking now (not after the dive) keeps it.
+    lockPointer();
+    const to = screenView();
+    const cover = coverWith('paint', seconds * (1 - COVER_FROM));
+    let started = false;
+    const move = glide(to, seconds, {
+      turnBy: 0.45, fov: baseFov * DIVE_FOV,
+      onStep: k => { if (!started && k >= COVER_FROM) { started = true; cover.start(); } },
+    });
+    return move.then(() => { if (!started) cover.start(); return cover.covered; });
+  }
+
+  function pullOut(seconds = 1.6) {
+    syncLayer();
+    if (layer() !== 'office') return Promise.resolve();
+    if (wipeS && wipeS.hold) revealWipe(Math.min(0.8, seconds * 0.5));
+    gameSeat = null;
+    return glide(restView(), seconds, { turnBy: 0.8, fov: baseFov });
+  }
+
+  // ---------------------------------------------------------------- wipes
+  // One wipe at a time: { kind, phase: 'wait' | 'cover' | 'hold' | 'reveal', t, cover, reveal, hold, held }.
+  function makeWipe(kind, coverS, revealS, hold) {
+    const w = { kind, phase: 'cover', t: 0, held: 0, cover: Math.max(0.05, coverS * pace), reveal: Math.max(0.05, revealS * pace), hold };
+    w.covered = new Promise(r => { w.coveredResolve = r; });
+    w.done = new Promise(r => { w.doneResolve = r; });
+    w.done.covered = w.covered;
+    return w;
+  }
+  function finishWipe() {
+    const w = wipeS;
+    if (!w) return;
+    wipeS = null;
+    w.coveredResolve(); w.doneResolve();
+    painter.hide();
+  }
+  function revealWipe(seconds) {
+    const w = wipeS;
+    if (!w) return;
+    w.hold = false;
+    if (Number.isFinite(seconds) && seconds > 0) w.reveal = seconds * pace;
+    if (w.phase === 'hold') { w.phase = 'reveal'; w.t = 0; }
+  }
+
+  // A cover that waits to be started (the dolly starts it part way in) and then holds.
+  function coverWith(kind, seconds) {
+    if (wipeS) finishWipe();
+    const w = makeWipe(kind, seconds, 1, true);
+    w.phase = 'wait';
+    wipeS = w;
+    return { covered: w.covered, start() { if (w.phase === 'wait') { w.phase = 'cover'; w.t = 0; } } };
+  }
+
+  function wipe(kind = 'paint', seconds = 1.2, opts = {}) {
+    kind = kind === 'paper' ? 'paper' : 'paint';
+    seconds = Number.isFinite(seconds) && seconds > 0 ? seconds : 1.2;
+    const w0 = wipeS;
+    // A cover that is up (or going up) is revealed by this call: the flip happened under it.
+    if (w0 && (w0.phase === 'hold' || w0.phase === 'cover' || w0.phase === 'wait')) {
+      if (w0.phase === 'wait') { w0.phase = 'cover'; w0.t = 0; }
+      w0.hold = !!opts.hold;
+      w0.reveal = seconds * pace;
+      if (w0.phase === 'hold' && !w0.hold) { w0.phase = 'reveal'; w0.t = 0; }
+      if (typeof opts.onCovered === 'function') w0.covered.then(opts.onCovered);
+      return w0.done;
+    }
+    if (w0) finishWipe();
+    const w = makeWipe(kind, seconds * 0.45, seconds * 0.55, !!opts.hold);
+    if (opts.from && Number.isFinite(opts.from.x)) w.origin = { x: opts.from.x, y: opts.from.y };
+    wipeS = w;
+    if (typeof opts.onCovered === 'function') w.covered.then(opts.onCovered);
+    return w.done;
+  }
+
+  function tickWipe(dt) {
+    const w = wipeS;
+    if (!w) return;
+    if (w.phase === 'wait') return;
+    w.t += dt;
+    if (w.phase === 'cover' && w.t >= w.cover) {
+      w.coveredResolve();
+      if (w.hold) { w.phase = 'hold'; w.held = 0; } else { w.phase = 'reveal'; w.t = 0; }
+    } else if (w.phase === 'hold') {
+      w.held += dt;
+      if (w.held > HOLD_LIMIT) revealWipe();     // nobody asked for the reveal: never leave the screen covered
+    } else if (w.phase === 'reveal' && w.t >= w.reveal) {
+      finishWipe();
+    }
+  }
+
+  // ---------------------------------------------------------------- the layer, as the story sets it
+  function onLayer(next, prev) {
+    seenLayer = next;
+    dragDX = dragDY = 0; drag.cancel();
+    if (next === 'office') {
+      gameSeat = null;
+      const live = game.mode !== 'boot' && game.mode !== 'title';
+      if (prev === 'game' && live) {
+        // Back from the game: the screen fills the view, and pullOut() takes it back to the chair.
+        const s = screenView();
+        copyPose(view, s); view.fov = baseFov * DIVE_FOV;
+        if (tween) endTween(false);
+        pullDue = clock + PULL_WAIT;
+      } else { copyPose(view, restView()); view.fov = baseFov; }
+    } else if (wipeS && wipeS.hold) {
+      // into the game under the dolly's paint: wipe('paint') reveals it (or the hold limit does)
+      wipeS.held = Math.min(wipeS.held, HOLD_LIMIT - 1.5);
+    }
+  }
+  if (game.bus) game.bus.on('layer', ({ layer: next, prev }) => { if (next !== seenLayer) onLayer(next, prev); });
+
+  function lockPointer() {
+    const inp = game.input;
+    if (!inp || inp.locked || typeof inp.requestLock !== 'function') return;
+    // only inside a user gesture: a refused request counts towards input.js giving up on pointer lock
+    const ua = typeof navigator !== 'undefined' && navigator.userActivation;
+    if (ua && !ua.isActive) return;
+    try { inp.requestLock(); } catch (e) { /* main.js asks again when the game layer shows */ }
+  }
+
+  // ---------------------------------------------------------------- the frame
+  const frozen = () => game.mode === 'paused' || game.mode === 'dead';
+
+  function freeLook() {
+    const inp = game.input;
+    let dx = dragDX, dy = dragDY;
+    dragDX = dragDY = 0;
+    if (inp && inp.enabled && inp.locked && inp.lookDelta) { dx += inp.lookDelta.x; dy += inp.lookDelta.y; }
+    if (tween || game.mode !== 'play' || (!dx && !dy)) return;
+    const rest = gameSeat || restView();
+    const s = LOOK * (game.settings && game.settings.sensitivity != null ? game.settings.sensitivity : 1);
+    const ry = seatedLook(wrapAngle(view.yaw - rest.yaw), -dx * s, -SEATED_LOOK.yaw, SEATED_LOOK.yaw);
+    const rp = seatedLook(view.pitch - rest.pitch, -dy * s, -SEATED_LOOK.down, SEATED_LOOK.up);
+    view.yaw = wrapAngle(rest.yaw + ry);
+    view.pitch = clamp(rest.pitch + rp, -PITCH_LIMIT, PITCH_LIMIT);
+  }
+
+  function place(dt) {
+    const cam = game.renderer && game.renderer.camera;
+    if (!cam) return;
+    const want = game.mode === 'title' && !reduceMotion ? Math.sin(clock * 0.15) * TITLE_DRIFT : 0;
+    drift = game.mode === 'title' ? want : drift * Math.exp(-3 * dt);
+    cam.position.set(view.x, view.y, view.z);
+    if (cam.rotation.order !== 'YXZ') cam.rotation.order = 'YXZ';
+    cam.rotation.set(clamp(view.pitch, -PITCH_LIMIT, PITCH_LIMIT), view.yaw + drift, 0);
+    if (Math.abs(cam.fov - view.fov) > 1e-4) { cam.fov = view.fov; if (cam.updateProjectionMatrix) cam.updateProjectionMatrix(); }
+  }
+
+  function update(dt) {
+    dt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    clock += dt;
+    syncLayer();
+    if (!frozen()) {
+      if (tween) {
+        tween.t += dt;
+        const k = tween.dur > 0 ? Math.min(1, tween.t / tween.dur) : 1;
+        tween.step(k);
+        if (k >= 1) endTween(true);
+      }
+      tickWipe(dt);
+      if (pullDue > 0 && clock >= pullDue && !tween && layer() === 'office') { pullDue = -1; pullOut(1.4); }
+    }
+    if (drives()) { freeLook(); place(dt); }
+    drag.sync();
+    painter.draw(wipeS);
+  }
+
+  // ---------------------------------------------------------------- seated drag look (office, no pointer lock)
+  function createDragLook() {
+    const canvas = typeof document !== 'undefined' ? document.getElementById('game') : null;
+    if (!canvas || !canvas.addEventListener) return { cancel() {}, sync() {} };
+    let id = null, moved = false, lx = 0, ly = 0, cursor = '';
+    // Only while nothing else reads the mouse: the office has input disabled (the real cursor works the desktop).
+    const can = () => drives() && game.mode === 'play' && !(game.input && game.input.enabled) && !tween;
+    canvas.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !can()) return;
+      id = e.pointerId; moved = false; lx = e.clientX; ly = e.clientY;
+      try { canvas.setPointerCapture(id); } catch (err) { /* a synthetic pointer */ }
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX - lx, dy = e.clientY - ly;
+      if (!moved && Math.hypot(dx, dy) <= DRAG_START_PX) return;
+      moved = true;
+      if (can()) { dragDX += dx * DRAG_GAIN; dragDY += dy * DRAG_GAIN; }
+      lx = e.clientX; ly = e.clientY;
+    });
+    const end = e => { if (e.pointerId === id) { id = null; moved = false; } };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+    return {
+      cancel() { id = null; moved = false; },
+      // the open hand while the room can be looked around, the closed one while dragging
+      sync() {
+        const want = can() ? (id !== null && moved ? 'grabbing' : 'grab') : '';
+        if (want === cursor && canvas.style.cursor === want) return;
+        if (want || cursor) canvas.style.cursor = want;
+        cursor = want;
+      },
+    };
+  }
+
+  // The view starts in the chair (the story boots into the office).
+  copyPose(view, restView());
+
+  return {
+    seat, stand, look, lookAt, dollyIntoMonitor, pullOut, wipe, update,
+    get active() { return !!tween || !!(wipeS && wipeS.phase !== 'wait'); },
+    get drivesCamera() { return drives(); },
+    get seated() { return drives(); },
+    get covered() { return !!(wipeS && wipeS.phase === 'hold'); },
+    view,
+    get wipeState() { return wipeS ? { kind: wipeS.kind, phase: wipeS.phase } : null; },
+    stats: painter.stats,
+  };
+}
+
+// ---------------------------------------------------------------- the wipe painter
+// A canvas over the game (above the HUD and the desktop, below the menus), drawn at a quarter resolution
+// into an ImageData and scaled up softly, so the edges stay wet. Paint: pigments bloom out from the centre
+// with a noisy, darker drying edge, then recede outwards like a wash soaking into the page. Paper: a sheet
+// with a torn edge slides across from the right and on out to the left, its shadow running ahead of it.
+const PIGMENTS = ['#8fbf6a', '#5f9a55', '#8db8dc', '#6aa7c4', '#f8c68e', '#e9a07f', '#cc9d66'].map(h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
+
+function hash(i, j, s) {
+  let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(s, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, y, s) {
+  const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const a = hash(i, j, s), b = hash(i + 1, j, s), c = hash(i, j + 1, s), d = hash(i + 1, j + 1, s);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, y, s, oct) {
+  let t = 0, n = 0, a = 0.5, f = 1;
+  for (let k = 0; k < oct; k++) { t += a * vnoise(x * f, y * f, s + k * 17); n += a; a *= 0.5; f *= 2.03; }
+  return t / n;
+}
+
+function readRgb(name, fallback) {
+  try {
+    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim().split(',').map(Number);
+    if (v.length === 3 && v.every(Number.isFinite)) return v;
+  } catch (e) { /* no CSS */ }
+  return fallback;
+}
+
+function createWipePainter() {
+  const stats = { drawMs: 0, frames: 0 };
+  if (typeof document === 'undefined' || !document.createElement) return { draw() {}, hide() {}, stats };
+  const canvas = document.createElement('canvas');
+  canvas.className = 'cinema-wipe';
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:8;pointer-events:none;display:none';
+  (document.getElementById('ui') || document.body).appendChild(canvas);
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, img = null, px = null, n1 = null, n2 = null, n3 = null, grain = null, tear = null, tear2 = null;
+  let shown = false, paper = [245, 235, 219], ink = [79, 63, 53], forWipe = null;
+
+  function fit() {
+    const w = Math.max(64, Math.ceil(innerWidth / WIPE_SCALE)), h = Math.max(40, Math.ceil(innerHeight / WIPE_SCALE));
+    if (w === W && h === H) return;
+    W = w; H = h; canvas.width = W; canvas.height = H;
+    img = ctx.createImageData(W, H); px = new Uint32Array(img.data.buffer);
+    n1 = new Float32Array(W * H); n2 = new Float32Array(W * H); n3 = new Float32Array(W * H); grain = new Float32Array(W * H);
+    const sc = 1 / H;
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+      const u = x * sc, v = y * sc;
+      n1[i] = fbm(u * 3.2, v * 3.2, 11, 5);
+      n2[i] = fbm(u * 2.6 + 9, v * 2.6, 23, 5);
+      n3[i] = fbm(u * 1.4, v * 1.4 + 4, 37, 3);
+      grain[i] = hash(x, y, 5);
+    }
+    tear = new Float32Array(H); tear2 = new Float32Array(H);
+    for (let y = 0; y < H; y++) { tear[y] = fbm(y * sc * 9, 0.5, 41, 4) + 0.35 * (hash(y, 1, 43) - 0.5); tear2[y] = fbm(y * sc * 9, 3.5, 47, 4) + 0.35 * (hash(y, 2, 53) - 0.5); }
+  }
+
+  function hide() { if (shown) { canvas.style.display = 'none'; shown = false; } forWipe = null; }
+  // The noise fields take a few tens of ms: build them while the title card is up, not on a wipe's first frame.
+  const soon = typeof requestIdleCallback === 'function' ? f => requestIdleCallback(f, { timeout: 3000 }) : f => setTimeout(f, 1200);
+  soon(fit);
+
+  // 0..1 progress of the cover (c) and the reveal (r) for a wipe's phase
+  function progress(w) {
+    if (w.phase === 'cover') return { c: smooth(w.t / w.cover), r: 0 };
+    if (w.phase === 'hold') return { c: 1, r: 0 };
+    return { c: 1, r: smooth(w.t / w.reveal) };
+  }
+
+  function drawPaint(c, r, origin) {
+    const ox = origin ? origin.x : 0.5, oy = origin ? origin.y : 0.5, asp = W / H;
+    const far = Math.max(Math.hypot(ox * asp, oy), Math.hypot((1 - ox) * asp, oy), Math.hypot(ox * asp, 1 - oy), Math.hypot((1 - ox) * asp, 1 - oy));
+    const thrC = -0.4 + c * 1.85, thrR = -0.4 + r * 1.85, NP = PIGMENTS.length - 1;
+    const [pr, pg, pb] = paper;
+    for (let y = 0, i = 0; y < H; y++) {
+      const dy = y / H - oy;
+      for (let x = 0; x < W; x++, i++) {
+        const dx = (x / W - ox) * asp, rad = Math.sqrt(dx * dx + dy * dy) / far;
+        const eC = thrC - (rad + (n1[i] - 0.5) * 0.75);
+        if (eC <= 0) { px[i] = 0; continue; }
+        let a = eC < 0.03 ? eC / 0.03 : 1, edge = eC < 0.08 ? 1 - eC / 0.08 : 0;
+        if (r > 0) {
+          const eR = rad + (n2[i] - 0.5) * 0.75 - thrR;
+          if (eR <= 0) { px[i] = 0; continue; }
+          if (eR < 0.03) a *= eR / 0.03;
+          if (eR < 0.08) edge = Math.max(edge, 1 - eR / 0.08);
+        }
+        // pigment: two neighbours blended by a slow field, washed lighter inside, darker where it dries
+        let q = n3[i] * 1.6 % 2; if (q > 1) q = 2 - q;
+        const t = q * NP * 0.999, k = t | 0, f = t - k, A = PIGMENTS[k], B = PIGMENTS[k + 1];
+        const wash = 0.18 + 0.22 * n1[i], shade = (0.9 + 0.16 * grain[i]) * (1 - 0.32 * edge);
+        const R = ((A[0] + (B[0] - A[0]) * f) * (1 - wash) + pr * wash) * shade;
+        const G = ((A[1] + (B[1] - A[1]) * f) * (1 - wash) + pg * wash) * shade;
+        const Bl = ((A[2] + (B[2] - A[2]) * f) * (1 - wash) + pb * wash) * shade;
+        px[i] = ((a * 255) << 24) | (clamp(Bl, 0, 255) << 16) | (clamp(G, 0, 255) << 8) | clamp(R, 0, 255);
+      }
+    }
+  }
+
+  function drawPaper(c, r) {
+    const lead = 1.06 - c * 1.16, trail = r > 0 ? 1.06 - r * 1.16 : 2, SH = 0.035;
+    const [pr, pg, pb] = paper, [ir, ig, ib] = ink;
+    for (let y = 0, i = 0; y < H; y++) {
+      const e1 = lead + (tear[y] - 0.5) * 0.05, e2 = trail + (tear2[y] - 0.5) * 0.05;
+      for (let x = 0; x < W; x++, i++) {
+        const u = x / W;
+        const inSheet = u > e1 && u < e2;
+        if (!inSheet) {
+          // the sheet's shadow on what it is about to cover (ahead) and what it has just left (behind)
+          const d = u <= e1 ? e1 - u : u - e2;
+          if (d < SH) { const a = 0.24 * (1 - d / SH); px[i] = ((a * 255) << 24) | (ib << 16) | (ig << 8) | ir; }
+          else px[i] = 0;
+          continue;
+        }
+        const fibre = 0.94 + 0.05 * n1[i] + 0.03 * grain[i];
+        const de = Math.min(u - e1, e2 - u), deckle = de < 0.005 ? 0.22 : 0;
+        const R = (pr * fibre) * (1 - deckle) + ir * deckle, G = (pg * fibre) * (1 - deckle) + ig * deckle, B = (pb * fibre) * (1 - deckle) + ib * deckle;
+        px[i] = (255 << 24) | (clamp(B, 0, 255) << 16) | (clamp(G, 0, 255) << 8) | clamp(R, 0, 255);
+      }
+    }
+  }
+
+  function draw(w) {
+    if (!w || w.phase === 'wait') { hide(); return; }
+    const t0 = performance.now();
+    if (forWipe !== w) {
+      forWipe = w;
+      paper = readRgb('--paper-rgb', paper); ink = readRgb('--ink-rgb', ink);
+    }
+    fit();
+    const { c, r } = progress(w);
+    if (w.kind === 'paper') drawPaper(c, r); else drawPaint(c, r, w.origin);
+    ctx.putImageData(img, 0, 0);
+    if (!shown) { canvas.style.display = 'block'; shown = true; }
+    const ms = performance.now() - t0;
+    stats.drawMs = stats.frames ? stats.drawMs * 0.9 + ms * 0.1 : ms; stats.frames++;
+  }
+
+  return { draw, hide, stats };
+}
