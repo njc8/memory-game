@@ -78,6 +78,20 @@ try {
   if (args.eval) {
     const body = fs.readFileSync(path.resolve(String(args.eval)), 'utf8');
     await page.exposeFunction('__shot', async name => { if (out) await page.screenshot({ path: path.join(out, String(name) + '.png') }); return true; });
+    // Trusted input (real CDP events: they take pointer capture, unlike a PointerEvent built in the page):
+    //   await __input('move', x, y, steps?)   await __input('down' | 'up', button?)
+    //   await __input('blur')                 another tab takes focus (a real window blur)
+    //   await __input('focus')                this tab takes it back
+    let other = null;
+    await page.exposeFunction('__input', async (action, a, b, c) => {
+      if (action === 'move') await page.mouse.move(Number(a), Number(b), { steps: Number(c) || 1 });
+      else if (action === 'down') await page.mouse.down({ button: a || 'left' });
+      else if (action === 'up') await page.mouse.up({ button: a || 'left' });
+      else if (action === 'blur') { other = other || await browser.newPage(); await other.bringToFront(); }
+      else if (action === 'focus') await page.bringToFront();
+      else throw new Error('__input: no action ' + action);
+      return true;
+    });
     result = await page.evaluate(new Function('return (async () => { const game = window.__game; const sleep = ms => new Promise(r => setTimeout(r, ms)); const shot = n => window.__shot(n);\n' + body + '\n})();'));
   } else if (out) {
     await page.screenshot({ path: path.join(out, '01-play.png') });
