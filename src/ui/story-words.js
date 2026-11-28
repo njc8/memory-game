@@ -1,57 +1,15 @@
-// Every word the story UI and the mode picker say, plus the URL and input rules, kept pure (no DOM)
-// so node can test them. Lane J.
-//
-// The work list is the only place the story uses words: dry, specific, typed. The kid's notebook has none.
-import { SUNSET } from '../core/time.js';
+// Words for the story's pages and the mode picker, plus the URL and input rules, kept pure (no DOM) so
+// node can test them. The chapters' own words (goals, thoughts, nudges) live in src/story/chapters.js,
+// with the rest of the story; the notebook itself has no words but its title.
 
-// The play list, in display order (the contract with lane S, docs/PHASE2.md).
+// The notebook's twelve things, in display order (src/story/triggers.js ITEM_IDS, the contract with the story).
 export const ITEM_IDS = [
   'punch_tree', 'bad_house', 'name_sheep', 'sunset', 'first_night', 'dig_down',
   'tower', 'high_dive', 'get_lost', 'diamonds', 'mountain_top', 'pretty_thing',
 ];
 
-// Subjects that arrive in the inbox, newest on top. They cycle; nobody reads past the third.
-export const WORK = [
-  'Re: Re: Fwd: quick sync',
-  'Sort the stone by shade',
-  'Update the spreadsheet',
-  'Reminder: timesheet due today',
-  'Fwd: per my last email',
-  'Count the gravel again',
-  'Can you hop on a quick call?',
-  'Notes from the notes meeting',
-  'Approve the plank budget',
-  'Re: Re: Re: circling back',
-  'Rename report_final_v2_FINAL',
-  'Survey: how is the survey going',
-  'Re: the paper stack',
-  'Calendar: sync about the sync',
-  'Please file these files',
-  'Quarterly dirt review',
-];
-export const workSubject = n => WORK[((n % WORK.length) + WORK.length) % WORK.length];
-
-// The one line that stays at the top of the work list, by story phase ('' for none).
-export function pinnedLine(phase) {
-  if (phase === 'prologue') return 'Process the papers on your desk';
-  if (phase === 'balanced') return 'Finish the last papers on your desk';
-  if (phase === 'done') return 'All caught up';
-  return '';
-}
-
-export const inboxLabel = count => 'Inbox (' + Math.max(0, count | 0) + ')';
-
-// A wall-clock time for game.time.t, as the inbox stamps it: sunrise 6:00, noon at t = 1/3,
-// sunset 18:00 at SUNSET, then the night runs to the next 6:00. The frozen prologue reads 11:56.
-export function clockText(t) {
-  const x = ((Number(t) || 0) % 1 + 1) % 1;
-  const hours = x < SUNSET ? 6 + (x / SUNSET) * 12 : 18 + ((x - SUNSET) / (1 - SUNSET)) * 12;
-  const mins = Math.floor((hours % 24) * 60 + 1e-6) % 1440;
-  return Math.floor(mins / 60) + ':' + String(mins % 60).padStart(2, '0');
-}
-
-// The quiet card when the work list reaches zero.
-export const endingLines = day => ['Day ' + Math.max(1, day | 0) + '.', 'Done for today.'];
+// After the ending, the v1 notebook comes back with a name (docs/STORY.md: "Things to do").
+export const BOOK_TITLE = 'Things to do';
 
 // ---------------------------------------------------------------- the mode picker and join form
 
