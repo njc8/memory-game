@@ -182,7 +182,7 @@ test('at least ten diamond veins show in cave walls', () => {
   assert.ok(showing >= 10, 'diamond veins touching cave air: ' + showing);
 });
 
-// The story wakes you at the desk (tests/gen-story.test.js); the yard point is where you can wake later.
+// The yard point: the island's spawn, where story mode first puts you (tests/gen-story.test.js).
 test('the yard point is standable and looks straight at the cabin', () => {
   for (const seed of [SEED, 777, 31337]) {
     const { world, res } = gen(seed);

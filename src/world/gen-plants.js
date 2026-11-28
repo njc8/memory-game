@@ -2,7 +2,6 @@
 // on the highlands), pumpkin patches at the forest edge, flower clusters and tall grass.
 // Trunks stand only on grass or dirt and leaves only fill air, so nothing overwrites the world.
 import { smooth, hash2 } from './noise.js';
-import { NO_FLOWERS } from './gen-story.js';
 
 // Sixteen compass directions (unit vectors written out, so no trig is needed).
 const DIRS16 = [[1, 0], [0.924, 0.383], [0.707, 0.707], [0.383, 0.924], [0, 1], [-0.383, 0.924], [-0.707, 0.707], [-0.924, 0.383],
@@ -185,7 +184,7 @@ export function flowersAndGrass(ctx) {
     let got = 0;
     for (let t = 0; t < n * 3 && got < n; t++) {
       const fx = x + rand.int(5) - 2, fz = z + rand.int(5) - 2, g = open(fx, fz);
-      if (g < 0 || ctx.reserved[fz * sx + fx] & NO_FLOWERS) continue;   // the story flower stays the only one near the door
+      if (g < 0) continue;
       ctx.world.setRaw(fx, g + 1, fz, id);
       got++;
     }
