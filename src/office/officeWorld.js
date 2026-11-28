@@ -18,6 +18,8 @@
 //   props.cupFlower(on, o?)  the flower grows out of the pencil cup (o.instant to skip the growing)
 //   props.drips(v)           0..1 paint running from under the screen onto the keyboard
 //   props.lamp(on, o?)       on or off at once (the story flickers it); o.flicker: seconds of flickering out
+//   props.dawn(v)            0..1 the morning after the night (chapter 5): the blinds glow in full again while
+//                            the lamp stays out. setStage(n < 5) clears it; stage 5 keeps it
 //   props.peel(t)            0..1 the walls and the ceiling roll up like paper, the floor sinks under the
 //                            meadow; the island shows around the office (renderer.setReveal). At 1 the
 //                            desk is left standing in the meadow (placeMeadowDesk)
@@ -245,8 +247,8 @@ export function createOffice(game) {
 
   // ---------------------------------------------------------------- state
   // night: 0..1, eases in while the lamp is out (the blinds' light dims with it: only the monitor glows)
-  const S = { stage: 0, glow: 0, drips: 0, peel: 0, flowerOn: false, flowerT: 0, lampOn: true, lampLit: true, placed: false, night: 0 };
-  const shownGlow = () => S.glow * (1 - 0.6 * S.night);
+  const S = { stage: 0, glow: 0, drips: 0, peel: 0, flowerOn: false, flowerT: 0, lampOn: true, lampLit: true, placed: false, night: 0, dawn: 0 };
+  const shownGlow = () => S.glow * (1 - 0.6 * S.night * (1 - S.dawn));
   const built = { key: 1, glow: -1, drips: -1, peel: 0, leaves: false, revealed: false };
   const tweens = new Map();     // prop -> {from, to, delay, dur, t}
   let flicker = null;           // {t, dur} while the lamp is going out
@@ -259,6 +261,7 @@ export function createOffice(game) {
   // ---------------------------------------------------------------- props
   function blindsGlow(v) { tweens.delete('glow'); S.glow = clamp01(v); }
   function setDrips(v) { tweens.delete('drips'); S.drips = clamp01(v); }
+  function dawn(v) { tweens.delete('dawn'); S.dawn = clamp01(v); }
   function peel(t) { tweens.delete('peel'); S.peel = clamp01(t); if (S.peel >= 1) placeMeadowDesk(); }
   function playEnding(seconds = 6) {
     if (S.placed) return Promise.resolve();
@@ -291,6 +294,7 @@ export function createOffice(game) {
     if (stageRun) { const r = stageRun.resolve; stageRun = null; r(); }
     const step = n === S.stage + 1 && !opts.instant && !S.placed;
     S.stage = n;
+    if (n < 5) { tweens.delete('dawn'); S.dawn = 0; }
     // the ending is next: let the island build behind the walls a little each frame, without the bits of
     // it that stand inside the room (they come back as the floor sinks)
     if (R.prepareReveal) R.prepareReveal(n >= 5 && !S.placed);
@@ -559,10 +563,10 @@ export function createOffice(game) {
     spots: Object.fromEntries(Object.entries(O.SPOTS).map(([k, v]) => [k, W(v)])),
     meadowDesk,
     setStage, update, placeMeadowDesk, hitMeadowDesk, playEnding,
-    props: { blindsGlow, cupFlower, drips: setDrips, lamp, peel },
+    props: { blindsGlow, cupFlower, drips: setDrips, lamp, peel, dawn },
     get stage() { return S.stage; },
     get placed() { return S.placed; },
-    get state() { return { stage: S.stage, glow: S.glow, flower: S.flowerT, lamp: S.lampLit, drips: S.drips, peel: S.peel, placed: S.placed, leaves: leaves.length }; },
+    get state() { return { stage: S.stage, glow: S.glow, flower: S.flowerT, lamp: S.lampLit, drips: S.drips, peel: S.peel, placed: S.placed, leaves: leaves.length, dawn: S.dawn }; },
     get meadowGroup() { return meadow; },
   };
   return office;

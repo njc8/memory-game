@@ -47,7 +47,7 @@ const noNet = (game, { role, room }) => ({ isStub: true, role, room: room || nul
 const done = () => Promise.resolve();
 const noOffice = () => ({
   isStub: true, world: null, seat: null, monitor: null, blinds: null, setStage() {}, update() {},
-  props: { blindsGlow() {}, cupFlower() {}, drips() {}, lamp() {}, peel() {} },
+  props: { blindsGlow() {}, cupFlower() {}, drips() {}, lamp() {}, peel() {}, dawn() {} },
 });
 const noDesktop = () => ({
   isStub: true, isOpen: false, open() {}, close() {}, nextTask() {}, showGameWindow() {}, hideGameWindow() {},
