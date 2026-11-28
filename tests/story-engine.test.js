@@ -338,6 +338,29 @@ test('chapter 5 and the ending: the chest, the window that will not close, the m
   assert.ok(Math.abs(s.game.world.spawn.x - s.body.pos.x) < 1e-9, 'you wake by the desk from now on');
 });
 
+test('the window\'s music: its tune the first time it appears, its first three notes each time after, once a window', async () => {
+  const s = setup({ never: ['showGameWindow'] });      // a window that takes its time to open, as lane D's does
+  await run(s, 0.1);
+  s.story.debug.office();
+  await until(s, () => step(s) === 'window');
+  assert.ok(!s.rec.sounds.some(([n]) => n === 'story:first-colour'), 'not before the window appears');
+  s.bus.emit('desktop:opening', { variant: 'first' });
+  s.bus.emit('desktop:opening', { variant: 'first' });
+  const first = s.rec.sounds.filter(([n]) => n === 'story:first-colour');
+  assert.equal(first.length, 1);
+  assert.equal(first[0][1].full, false);
+  s.bus.emit('desktop:play', {});
+  await until(s, () => step(s) === 'play', 30);
+  s.story.debug.goal();
+  await outOfChapter(s, 2);
+  s.story.debug.office();
+  await until(s, () => step(s) === 'window');
+  s.bus.emit('desktop:opening', { variant: 'blinds' });
+  assert.equal(s.rec.sounds.filter(([n]) => n === 'story:window').length, 1);
+  assert.equal(s.rec.sounds.filter(([n]) => n === 'story:first-colour').length, 1, 'the whole tune waits for the ending');
+  assert.ok(s.rec.sounds.some(([n]) => n === 'story:birds'), 'the birds start at the blinds');
+});
+
 test('chapter 5 follows the walk lane W found into the mine, joining it from wherever you are', async () => {
   const s = setup();
   // W's walk: from the yard (70, 64) west along z 64 to x 40, then south down x 40 to the chest's door (z 89)

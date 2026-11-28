@@ -188,6 +188,18 @@ export function createStory(game, places = game.places) {
     poke(audio, 'play', 'story:first-colour', { full });
     bus.emit('story:music', { name: 'first-colour', full });
   }
+  // The window's music starts the moment it appears (lane D's desktop:opening): the first time its tune,
+  // each later time the tune's first three notes. Once per window.
+  let windowMusic = false;
+  function windowAppears() {
+    if (windowMusic || state.step !== 'window') return;
+    windowMusic = true;
+    if (state.chapter === 1) music(false);
+    else {
+      poke(audio, 'play', 'story:window');
+      bus.emit('story:music', { name: 'window', full: false });
+    }
+  }
   function setGoal(text) {
     state.goal = text; state.goalDone = false; state.nudge = '';
     bus.emit('story:goal', { chapter: state.chapter, text, done: false });
@@ -276,7 +288,7 @@ export function createStory(game, places = game.places) {
 
   // ---------------------------------------------------------------- the five ways the window comes back
   function startWindow(ch) {
-    played = false;
+    played = false; windowMusic = false;
     setStep('window');
     run(async () => {
       await interruption(ch);
@@ -289,10 +301,9 @@ export function createStory(game, places = game.places) {
   async function interruption(ch) {
     const variant = CHAPTERS[ch].window, O = office();
     if (ch === 1) {
-      // the first colour: an email with no subject, the screen dims, a painted window in the corner
-      const shown = cue(desktop, 'showGameWindow', [variant], 6);
-      music(false);
-      await shown;
+      // the first colour: an email with no subject, the screen dims, a painted window in the corner, and its
+      // tune is the first sound that is not a keyboard (it starts as the window appears: windowAppears)
+      await cue(desktop, 'showGameWindow', [variant], 6);
     } else if (ch === 2) {
       // light at the blinds: the glow rises and the birds start, the head turns to look; meanwhile the
       // window opens on the screen, and it is there when you turn back
@@ -329,6 +340,7 @@ export function createStory(game, places = game.places) {
       // after the night the window opens by itself once more
       await cue(desktop, 'showGameWindow', [variant], 8);
     }
+    windowAppears();      // a window that came without its event (no lane D) still has its music
   }
   // Into the monitor, flip, paint in: the chapter starts.
   async function enterGame(ch) {
@@ -613,6 +625,7 @@ export function createStory(game, places = game.places) {
       if (!e.done) { task = e.name; taskSince = clock; } else { if (task === e.name) task = null; taskDone(e.name); }
     }),
     bus.on('desktop:play', () => { if (state.step === 'window') played = true; }),
+    bus.on('desktop:opening', () => windowAppears()),
     bus.on('item:unlocked', e => { if (isMe(e.id)) { const id = itemForKey(e.key); if (id && open(id)) tick(id); } }),
     bus.on('block:broken', e => {
       if (!isMe(e.by)) return;
