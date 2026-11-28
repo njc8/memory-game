@@ -50,7 +50,7 @@ Task: story mode v2's camera (`createCinema`: the seated office view, scripted l
 - S and O disagree on what `places.meadowDesk` is. O stands the chair on that cell with the desk 0.9 m ahead; S's `deskSpot()` treats it as the desk and puts the wake-up spot (`world.spawn`) 1.5 m behind it, which is about 1.5 m behind O's chair.
   The ending itself is fine (the cinema stands up from O's chair), but waking up after a death in free play lands behind the chair.
 - smoke.mjs could take a `--protocol-timeout` (or set `protocolTimeout: 600000`) so a whole-story e2e is never at the mercy of machine load.
-- The D and O monitor corner order: D's fit expected the first corner top-left, while O lists bottom-left first, so the page stayed unfitted at 0,0. D's working tree has since fixed it (uncommitted when I last ran), and e2e-story2 now checks "the computer's page lies on the monitor" (offset 0 px after the fix).
+- The D and O monitor corner order: D's fit expected the first corner top-left, while O lists bottom-left first, so the page stayed unfitted at 0,0. Lane D fixed it (a509e2d), and e2e-story2 now checks "the computer's page lies on the monitor" (offset 0 px after the fix).
 
 ## Proof
 - Unit tests: `npm test` 394 / 394 (20 are lane C's).
