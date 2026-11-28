@@ -179,6 +179,37 @@ export function nearestBlock(world, from, ids, { radius = 40, below = 8, above =
   return best;
 }
 
+// The closest tree to `from`: a trunk of natural logs (never placed) with leaves within `crown` cells above
+// its top, so the cabin's log corner posts (a roof over them, not leaves) never count. Returns the trunk's
+// lowest log {x, y, z, id}, the one you punch from the ground, or null.
+export function nearestTree(world, from, { radius = 40, below = 6, above = 10, crown = 3 } = {}) {
+  const logs = new Set(['oak_log', 'birch_log', 'pine_log'].filter(k => BLOCK[k]).map(k => BLOCK[k].id));
+  const leaves = new Set(['oak_leaves', 'birch_leaves', 'pine_leaves'].filter(k => BLOCK[k]).map(k => BLOCK[k].id));
+  const natural = (x, y, z) => !world.edits.has(world.index(x, y, z));
+  const fx = Math.floor(from.x), fy = Math.floor(from.y), fz = Math.floor(from.z);
+  let best = null, bd = Infinity;
+  for (let z = fz - radius; z <= fz + radius; z++) for (let x = fx - radius; x <= fx + radius; x++) {
+    const dh = Math.hypot(x - fx, z - fz);
+    if (dh > radius || dh >= bd || !world.inBounds(x, 0, z)) continue;
+    for (let y = fy - below; y <= fy + above; y++) {
+      // a trunk's lowest log: a log with no log under it
+      if (!logs.has(world.get(x, y, z)) || logs.has(world.get(x, y - 1, z)) || !natural(x, y, z)) continue;
+      let top = y;
+      while (logs.has(world.get(x, top + 1, z)) && top - y < 24) top++;
+      let crowned = false;
+      for (let k = 1; k <= crown && !crowned; k++) {
+        if (leaves.has(world.get(x, top + k, z))) crowned = true;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (leaves.has(world.get(x + dx, top + k - 1, z + dz))) crowned = true;
+      }
+      if (!crowned) continue;
+      const d = Math.hypot(x - fx, (y - fy) * 1.5, z - fz);
+      if (d < bd) { bd = d; best = { x, y, z, id: world.get(x, y, z) }; }
+      break;
+    }
+  }
+  return best;
+}
+
 // The route point nearest the player. `hint` is the last index found: the search looks around it first
 // (cheap), and over the whole route only when the player is far from that stretch.
 export function nearestOnRoute(path, pos, hint = 0) {

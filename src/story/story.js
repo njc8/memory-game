@@ -26,7 +26,7 @@ import {
   naturalSurface, createSunsetWatch, createNightWatch, createDiveWatch, createDawnWatch,
   rememberedLog, holdsPickaxe, foundShine, sheltered, placedLights, lightIds,
 } from './triggers.js';
-import { createRouteSearch, nearestBlock, nearestOnRoute, standable, footCell } from './route.js';
+import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell } from './route.js';
 
 export { ITEM_IDS } from './triggers.js';
 export { CHAPTERS, STORY } from './chapters.js';
@@ -71,7 +71,7 @@ export function createStory(game, places = game.places) {
     const y = P.yard && finite(P.yard.x, P.yard.y, P.yard.z) ? P.yard : world.spawn;
     const s = { x: centred(y.x), y: y.y, z: centred(y.z), yaw: Number.isFinite(y.yaw) ? y.yaw : 0, pitch: 0 };
     try {
-      const tree = nearestBlock(world, s, LOGS, { radius: 32, below: 3, above: 8 });
+      const tree = nearestTree(world, s, { radius: 32 });
       if (tree) s.yaw = yawTo(s, tree.x + 0.5, tree.z + 0.5);
     } catch (e) { /* keep the yard's own view */ }
     return s;
@@ -460,7 +460,7 @@ export function createStory(game, places = game.places) {
     const at = p.body.pos;
     let targets = null;
     try {
-      if (ch === 1) { const t = nearestBlock(world, at, LOGS, { radius: 44, below: 4, above: 9 }); targets = t && [t]; }
+      if (ch === 1) { const t = nearestTree(world, at, { radius: 44 }) || nearestBlock(world, at, LOGS, { radius: 44, below: 4, above: 9 }); targets = t && [t]; }
       else if (ch === 3 && part === 'coal') { const t = nearestBlock(world, at, ['coal_ore'], { radius: 44, below: 10, above: 14, exposed: true }); targets = t && [t]; }
       else if (ch === 5) {
         const m = P.mine;

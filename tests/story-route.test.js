@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/world/world.js';
 import { BLOCK } from '../src/world/blocks.js';
-import { createRouteSearch, nearestBlock, nearestOnRoute, standable, footCell, ROUTE } from '../src/story/route.js';
+import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell, ROUTE } from '../src/story/route.js';
 
 const G = 20, ID = k => BLOCK[k].id;
 function meadow(sx = 64, sz = 64) {
@@ -112,6 +112,22 @@ test('nearestBlock: the closest log; only ore you can see when asked for exposed
   assert.deepEqual([coal.x, coal.y, coal.z], [22, G, 22]);
   assert.deepEqual([nearestBlock(w, at(10, 10), ['coal_ore'], { below: 8 }).x], [10]);
   assert.equal(nearestBlock(w, at(10, 10), ['diamond_ore']), null);
+});
+
+test('nearestTree: a trunk with leaves over it, never a log post under a roof or logs you placed', () => {
+  const w = meadow();
+  // a cabin corner post 3 blocks away: logs under a clay roof
+  for (let y = G + 1; y <= G + 3; y++) w.setRaw(13, y, 10, ID('oak_log'));
+  for (let x = 12; x <= 14; x++) for (let z = 9; z <= 11; z++) w.setRaw(x, G + 4, z, ID('clay'));
+  // logs a player stacked 5 blocks away, with leaves on top
+  for (let y = G + 1; y <= G + 3; y++) w.set(10, y, 15, ID('birch_log'), { by: 'local' });
+  w.set(10, G + 4, 15, ID('birch_leaves'), { by: 'local' });
+  // a real oak 12 blocks away: trunk to G + 4, leaves around and over the top
+  for (let y = G + 1; y <= G + 4; y++) w.setRaw(22, y, 10, ID('oak_log'));
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) w.setRaw(22 + dx, G + 5, 10 + dz, ID('oak_leaves'));
+  const t = nearestTree(w, at(10, 10));
+  assert.deepEqual([t.x, t.y, t.z], [22, G + 1, 10], 'the oak, at its lowest log');
+  assert.equal(nearestTree(w, at(10, 10), { radius: 8 }), null, 'no tree that close');
 });
 
 test('nearestOnRoute looks near the last place first and anywhere when you are far off', () => {
