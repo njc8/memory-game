@@ -492,7 +492,11 @@ export function createCinema(game) {
 // into an ImageData and scaled up softly, so the edges stay wet. Paint: pigments bloom out from the centre
 // with a noisy, darker drying edge, then recede outwards like a wash soaking into the page. Paper: a sheet
 // with a torn edge slides across from the right and on out to the left, its shadow running ahead of it.
-const PIGMENTS = ['#8fbf6a', '#5f9a55', '#8db8dc', '#6aa7c4', '#f8c68e', '#e9a07f', '#cc9d66'].map(h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
+const rgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+// The paint's own paper (the first colour is bright, whatever the hour) and its pigments: the island's sky
+// wash, lake, grass and leaves, and the golden-hour sun (src/render/palette.js, src/world/blocks.js).
+const PAINT_GROUND = rgb('#f8f1e3');
+const SKY = rgb('#7fb0dc'), LAKE = rgb('#4f9cc0'), MEADOW = rgb('#7fbf5a'), DEEP = rgb('#4f8f48'), SUN = rgb('#ffc46e');
 
 function hash(i, j, s) {
   let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(s, 1442695041)) | 0;
@@ -528,7 +532,8 @@ function createWipePainter() {
   canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:8;pointer-events:none;display:none';
   (document.getElementById('ui') || document.body).appendChild(canvas);
   const ctx = canvas.getContext('2d');
-  let W = 0, H = 0, img = null, px = null, n1 = null, n2 = null, n3 = null, grain = null, tear = null, tear2 = null;
+  let W = 0, H = 0, img = null, px = null, n1 = null, n2 = null, n3 = null, grain = null;
+  let tear = null, tear2 = null, soft = null, soft2 = null;   // a torn edge (fibres) and its smooth line (shadows)
   let shown = false, paper = [245, 235, 219], ink = [79, 63, 53], forWipe = null;
 
   function fit() {
@@ -545,8 +550,12 @@ function createWipePainter() {
       n3[i] = fbm(u * 1.4, v * 1.4 + 4, 37, 3);
       grain[i] = hash(x, y, 5);
     }
-    tear = new Float32Array(H); tear2 = new Float32Array(H);
-    for (let y = 0; y < H; y++) { tear[y] = fbm(y * sc * 9, 0.5, 41, 4) + 0.35 * (hash(y, 1, 43) - 0.5); tear2[y] = fbm(y * sc * 9, 3.5, 47, 4) + 0.35 * (hash(y, 2, 53) - 0.5); }
+    tear = new Float32Array(H); tear2 = new Float32Array(H); soft = new Float32Array(H); soft2 = new Float32Array(H);
+    for (let y = 0; y < H; y++) {
+      soft[y] = fbm(y * sc * 5, 0.5, 41, 3); soft2[y] = fbm(y * sc * 5, 3.5, 47, 3);
+      tear[y] = soft[y] + 0.25 * (fbm(y * sc * 40, 1.5, 43, 2) - 0.5) + 0.07 * (hash(y, 1, 43) - 0.5);
+      tear2[y] = soft2[y] + 0.25 * (fbm(y * sc * 40, 2.5, 53, 2) - 0.5) + 0.07 * (hash(y, 2, 53) - 0.5);
+    }
   }
 
   function hide() { if (shown) { canvas.style.display = 'none'; shown = false; } forWipe = null; }
@@ -561,31 +570,38 @@ function createWipePainter() {
     return { c: 1, r: smooth(w.t / w.reveal) };
   }
 
+  // Watercolour on warm paper: each pigment darkens the paper by its density (heavier where the wash dries at
+  // its edge, grainy inside). Sky above, the lake's blue across the middle, meadow greens below, and a golden
+  // bloom where the paint comes from: the island, before it is the island.
   function drawPaint(c, r, origin) {
     const ox = origin ? origin.x : 0.5, oy = origin ? origin.y : 0.5, asp = W / H;
     const far = Math.max(Math.hypot(ox * asp, oy), Math.hypot((1 - ox) * asp, oy), Math.hypot(ox * asp, 1 - oy), Math.hypot((1 - ox) * asp, 1 - oy));
-    const thrC = -0.4 + c * 1.85, thrR = -0.4 + r * 1.85, NP = PIGMENTS.length - 1;
-    const [pr, pg, pb] = paper;
+    const thrC = -0.4 + c * 1.85, thrR = -0.4 + r * 1.85;
+    const [gr, gg, gb] = PAINT_GROUND;
     for (let y = 0, i = 0; y < H; y++) {
-      const dy = y / H - oy;
+      const fy = y / H, dy = fy - oy;
       for (let x = 0; x < W; x++, i++) {
         const dx = (x / W - ox) * asp, rad = Math.sqrt(dx * dx + dy * dy) / far;
         const eC = thrC - (rad + (n1[i] - 0.5) * 0.75);
         if (eC <= 0) { px[i] = 0; continue; }
-        let a = eC < 0.03 ? eC / 0.03 : 1, edge = eC < 0.08 ? 1 - eC / 0.08 : 0;
+        let a = eC < 0.03 ? eC / 0.03 : 1, edge = eC < 0.09 ? 1 - eC / 0.09 : 0;
         if (r > 0) {
           const eR = rad + (n2[i] - 0.5) * 0.75 - thrR;
           if (eR <= 0) { px[i] = 0; continue; }
           if (eR < 0.03) a *= eR / 0.03;
-          if (eR < 0.08) edge = Math.max(edge, 1 - eR / 0.08);
+          if (eR < 0.09) edge = Math.max(edge, 1 - eR / 0.09);
         }
-        // pigment: two neighbours blended by a slow field, washed lighter inside, darker where it dries
-        let q = n3[i] * 1.6 % 2; if (q > 1) q = 2 - q;
-        const t = q * NP * 0.999, k = t | 0, f = t - k, A = PIGMENTS[k], B = PIGMENTS[k + 1];
-        const wash = 0.18 + 0.22 * n1[i], shade = (0.9 + 0.16 * grain[i]) * (1 - 0.32 * edge);
-        const R = ((A[0] + (B[0] - A[0]) * f) * (1 - wash) + pr * wash) * shade;
-        const G = ((A[1] + (B[1] - A[1]) * f) * (1 - wash) + pg * wash) * shade;
-        const Bl = ((A[2] + (B[2] - A[2]) * f) * (1 - wash) + pb * wash) * shade;
+        // which wash: by height in the frame, bent by a slow field
+        const v = fy + (n3[i] - 0.5) * 0.34;
+        const toLake = smooth((v - 0.3) / 0.16), toMeadow = smooth((v - 0.47) / 0.12), toDeep = smooth((v - 0.7) / 0.25 + (n2[i] - 0.5) * 0.6);
+        let pr = SKY[0] + (LAKE[0] - SKY[0]) * toLake, pg = SKY[1] + (LAKE[1] - SKY[1]) * toLake, pb = SKY[2] + (LAKE[2] - SKY[2]) * toLake;
+        pr += (MEADOW[0] - pr) * toMeadow; pg += (MEADOW[1] - pg) * toMeadow; pb += (MEADOW[2] - pb) * toMeadow;
+        pr += (DEEP[0] - pr) * toDeep * 0.7; pg += (DEEP[1] - pg) * toDeep * 0.7; pb += (DEEP[2] - pb) * toDeep * 0.7;
+        const sun = Math.max(0, 1 - rad / 0.42) * (0.75 + 0.25 * n1[i]);
+        pr += (SUN[0] - pr) * sun * sun; pg += (SUN[1] - pg) * sun * sun; pb += (SUN[2] - pb) * sun * sun;
+        // density: granulation inside, a darker dried rim at the edge, a breath of grain
+        const d = Math.min(1, 0.72 + 0.3 * (n1[i] - 0.5) + 0.38 * edge + 0.05 * (grain[i] - 0.5));
+        const R = gr * (1 - d * (1 - pr / 255)), G = gg * (1 - d * (1 - pg / 255)), Bl = gb * (1 - d * (1 - pb / 255));
         px[i] = ((a * 255) << 24) | (clamp(Bl, 0, 255) << 16) | (clamp(G, 0, 255) << 8) | clamp(R, 0, 255);
       }
     }
@@ -596,12 +612,13 @@ function createWipePainter() {
     const [pr, pg, pb] = paper, [ir, ig, ib] = ink;
     for (let y = 0, i = 0; y < H; y++) {
       const e1 = lead + (tear[y] - 0.5) * 0.05, e2 = trail + (tear2[y] - 0.5) * 0.05;
+      const s1 = lead + (soft[y] - 0.5) * 0.05, s2 = trail + (soft2[y] - 0.5) * 0.05;
       for (let x = 0; x < W; x++, i++) {
         const u = x / W;
         const inSheet = u > e1 && u < e2;
         if (!inSheet) {
-          // the sheet's shadow on what it is about to cover (ahead) and what it has just left (behind)
-          const d = u <= e1 ? e1 - u : u - e2;
+          // the sheet's soft shadow on what it is about to cover (ahead) and what it has just left (behind)
+          const d = Math.max(0, u <= e1 ? s1 - u : u - s2);
           if (d < SH) { const a = 0.24 * (1 - d / SH); px[i] = ((a * 255) << 24) | (ib << 16) | (ig << 8) | ir; }
           else px[i] = 0;
           continue;
