@@ -132,6 +132,13 @@ test('the shell splits into six inward-facing paper panels and subdivides cleanl
     let or = 0; for (let j = 0; j < 4; j++) or |= fine.face[(k * 4 + j) * 16 + 3];
     assert.equal(or, parent);
   }
+  // tessellating for bending keeps the drawing: uv runs on across the pieces, ink stays on the border
+  const bent = O.tessellate(front, 4);
+  assert.equal(bent.vertexCount, front.vertexCount * 16);
+  for (let k = 0; k < bent.vertexCount / 4; k++) assert.ok(quadNormalOK(bent, k));
+  const us = new Set(); for (let i = 0; i < 16 * 4; i++) us.add(bent.face[i * 4]);
+  assert.deepEqual([...us].sort((a, b) => a - b), [0, 64, 128, 191, 255]);
+  assert.equal(bent.face[3], front.face[3]);
   const both = O.concatMeshes([front, fine]);
   assert.equal(both.vertexCount, front.vertexCount + fine.vertexCount);
   assert.equal(both.index[front.indexCount], fine.index[0] + front.vertexCount);

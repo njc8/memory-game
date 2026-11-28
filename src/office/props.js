@@ -678,6 +678,39 @@ export function subdivide(m, n = 2) {
   return r;
 }
 
+// Every quad split into k x k for bending only: uv, ink bits and pattern carry across, so the drawing is
+// unchanged (lines still fall on the parent's border) while a peeling sheet curls smoothly.
+export function tessellate(m, k = 4) {
+  if (!m || k <= 1) return m;
+  const q = m.vertexCount / 4, nq = q * k * k, nv = nq * 4;
+  const r = { position: new Float32Array(nv * 3), normal: new Int8Array(nv * 4), color: new Uint8Array(nv * 4), accent: new Uint8Array(nv * 4), face: new Uint8Array(nv * 4), light: new Uint8Array(nv * 4), index: nv > 65535 ? new Uint32Array(nq * 6) : new Uint16Array(nq * 6), vertexCount: nv, indexCount: nq * 6 };
+  const CU = [0, 1, 1, 0], CV = [0, 0, 1, 1];
+  let o = 0;
+  for (let p = 0; p < q; p++) {
+    const v0 = p * 4, flip = m.index[p * 6] === v0 + 1;
+    const lerp4 = (arr, stride, c, a, b) => (1 - a) * (1 - b) * arr[v0 * stride + c] + a * (1 - b) * arr[(v0 + 1) * stride + c] + a * b * arr[(v0 + 2) * stride + c] + (1 - a) * b * arr[(v0 + 3) * stride + c];
+    for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) {
+      for (let c = 0; c < 4; c++) {
+        const a = (i + CU[c]) / k, b = (j + CV[c]) / k, vi = o + c;
+        for (let t = 0; t < 3; t++) r.position[vi * 3 + t] = lerp4(m.position, 3, t, a, b);
+        for (let t = 0; t < 4; t++) {
+          r.normal[vi * 4 + t] = m.normal[v0 * 4 + t];
+          r.color[vi * 4 + t] = Math.round(lerp4(m.color, 4, t, a, b));
+          r.accent[vi * 4 + t] = m.accent[v0 * 4 + t];
+          r.light[vi * 4 + t] = Math.round(lerp4(m.light, 4, t, a, b));
+        }
+        r.face[vi * 4] = Math.round(lerp4(m.face, 4, 0, a, b)); r.face[vi * 4 + 1] = Math.round(lerp4(m.face, 4, 1, a, b));
+        r.face[vi * 4 + 2] = m.face[v0 * 4 + 2]; r.face[vi * 4 + 3] = m.face[v0 * 4 + 3];
+      }
+      const ii = (o / 4) * 6, I = r.index;
+      if (flip) { I[ii] = o + 1; I[ii + 1] = o + 2; I[ii + 2] = o + 3; I[ii + 3] = o + 1; I[ii + 4] = o + 3; I[ii + 5] = o; }
+      else { I[ii] = o; I[ii + 1] = o + 1; I[ii + 2] = o + 2; I[ii + 3] = o; I[ii + 4] = o + 2; I[ii + 5] = o + 3; }
+      o += 4;
+    }
+  }
+  return r;
+}
+
 // Several meshes in the same layout as one.
 export function concatMeshes(list) {
   const ms = list.filter(Boolean);
