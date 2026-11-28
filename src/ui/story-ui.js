@@ -108,9 +108,17 @@ export function createStoryUi(game) {
   let strikeP = 0, strikeFrom = null;
 
   // ---------------------------------------------------------------- the goal's crayon strike
+  function clearStrike() {
+    const g = strikeCanvas.getContext('2d');
+    if (!g) return;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, strikeCanvas.width, strikeCanvas.height);
+  }
   function drawStrike() {
+    // nothing to measure while the line is hidden: at least never leave the last goal's strike on it
+    if (strikeP <= 0) { clearStrike(); return; }
     const w = Math.ceil(goalText.offsetWidth) + 10, hgt = 26;
-    if (!w || w < 12) return;
+    if (!w || w < 12) { clearStrike(); return; }
     if (!strikeFrom || strikeCanvas.width !== Math.round(w * dpr)) {
       strikeCanvas.width = Math.round(w * dpr); strikeCanvas.height = Math.round(hgt * dpr);
       strikeCanvas.style.width = w + 'px'; strikeCanvas.style.height = hgt + 'px';
@@ -127,7 +135,9 @@ export function createStoryUi(game) {
   function setGoal(text, animate) {
     shown.goal = text; shown.done = false;
     strikeP = 0; strikeFrom = null;
-    if (text) { goalText.textContent = text; drawStrike(); }
+    // a new goal starts clean; a crossed-out one fading away keeps its strike while it fades
+    if (text || !animate) clearStrike();
+    if (text) goalText.textContent = text;
     goal.classList.remove('is-done');
     reveal(goal, !!text, animate);
   }
