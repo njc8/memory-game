@@ -162,6 +162,30 @@ await each('blur', async () => {
   await sleep(200);
   check('the window losing focus mid-drag: the drag is let go at once', document.hasFocus() && isClean(seen) && isClean(clean()) && t.task.filed === 0, { away: seen, back: clean(), filed: t.task.filed });
 });
+// ---------------------------------------------------------------- the room's drag-look (cinema.js)
+await each('look', async () => {
+  D.hideGameWindow();
+  const C = game.cinema, canvas = document.getElementById('game');
+  const at = { x: 160, y: 600 };               // the room, below the lamp, clear of the computer and the HUD
+  await input('move', at.x, at.y, 2);
+  await sleep(150);
+  const y0 = C.view.yaw;
+  await input('down');
+  await input('move', at.x + 40, at.y, 6);
+  await sleep(150);
+  const turned = Math.abs(C.view.yaw - y0) > 0.01, held = canvas.style.cursor;
+  document.body.setPointerCapture(1);          // something else takes the pointer, and the release with it
+  await input('move', at.x + 50, at.y, 2);
+  await input('up');
+  await sleep(150);
+  const y1 = C.view.yaw;
+  await input('move', at.x + 160, at.y, 10);   // the mouse moves on with no button held
+  await sleep(250);
+  const drift = Math.abs(C.view.yaw - y1);
+  check('the room drag-look ends when its press loses capture: moving the mouse after does not turn the head',
+    turned && held === 'grabbing' && drift < 0.005 && canvas.style.cursor === 'grab',
+    { turned, held, drift: +drift.toFixed(3), cursor: canvas.style.cursor });
+});
 // last: it moves the story on. Chapter 1's interruption brings the inbox back for its email with no subject.
 await each('story', async () => {
   const t = await filesTask();

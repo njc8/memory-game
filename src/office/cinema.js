@@ -35,6 +35,7 @@
 
 import { hitsWorld } from '../player/physics.js';
 import { BLOCKS } from '../world/blocks.js';
+import { trackPress } from '../ui/press.js';
 
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
@@ -496,30 +497,29 @@ export function createCinema(game) {
   function createDragLook() {
     const canvas = typeof document !== 'undefined' ? document.getElementById('game') : null;
     if (!canvas || !canvas.addEventListener) return { cancel() {}, sync() {} };
-    let id = null, moved = false, lx = 0, ly = 0, cursor = '';
+    let press = null, moved = false, lx = 0, ly = 0, cursor = '';
     // Only while nothing else reads the mouse: the office has input disabled (the real cursor works the desktop).
     const can = () => drives() && game.mode === 'play' && !(game.input && game.input.enabled) && !tween;
-    canvas.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || !can()) return;
-      id = e.pointerId; moved = false; lx = e.clientX; ly = e.clientY;
-      try { canvas.setPointerCapture(id); } catch (err) { /* a synthetic pointer */ }
-    });
-    canvas.addEventListener('pointermove', e => {
-      if (e.pointerId !== id) return;
+    const move = e => {
       const dx = e.clientX - lx, dy = e.clientY - ly;
       if (!moved && Math.hypot(dx, dy) <= DRAG_START_PX) return;
       moved = true;
       if (can()) { dragDX += dx * DRAG_GAIN; dragDY += dy * DRAG_GAIN; }
       lx = e.clientX; ly = e.clientY;
+    };
+    // The look ends however the press ends (let go, the pointer taken, the window losing focus): a release
+    // this page never heard must not leave the room turning with a mouse that is no longer held.
+    const end = () => { press = null; moved = false; };
+    canvas.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !can() || press) return;
+      moved = false; lx = e.clientX; ly = e.clientY;
+      press = trackPress(canvas, e, { move, end });
     });
-    const end = e => { if (e.pointerId === id) { id = null; moved = false; } };
-    canvas.addEventListener('pointerup', end);
-    canvas.addEventListener('pointercancel', end);
     return {
-      cancel() { id = null; moved = false; },
+      cancel() { if (press) press.cancel(); },
       // the open hand while the room can be looked around, the closed one while dragging
       sync() {
-        const want = can() ? (id !== null && moved ? 'grabbing' : 'grab') : '';
+        const want = can() ? (press && moved ? 'grabbing' : 'grab') : '';
         if (want === cursor && canvas.style.cursor === want) return;
         if (want || cursor) canvas.style.cursor = want;
         cursor = want;
