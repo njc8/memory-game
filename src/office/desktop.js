@@ -131,6 +131,7 @@ export function createDesktop(game) {
   }
   screen.style.width = W + 'px';
   screen.style.height = Hh + 'px';
+  screen.style.visibility = 'hidden';            // until the first fit lands
   // The canvas fills the window (base.css), so the window's size is the viewport; it is read on resize only,
   // never per frame (a size read after the page changed would force a layout every frame).
   const vp = { w: window.innerWidth, h: window.innerHeight };
@@ -154,7 +155,7 @@ export function createDesktop(game) {
     const cam = game.renderer.camera;
     if (cam && cam.updateMatrixWorld) cam.updateMatrixWorld();
     const q = [];
-    for (const c of monitorCorners(m)) {
+    for (const c of monitorCorners(m, cam && cam.position)) {
       const s = project(c);
       if (!s || !s.visible) return null;
       q.push({ x: s.x, y: s.y });

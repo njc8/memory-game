@@ -8,11 +8,13 @@
 // A homography is kept as [a, b, c, d, e, f, g, h] for the 3x3 matrix [a b c; d e f; g h 1]:
 //   x' = (a x + b y + c) / (g x + h y + 1),  y' = (d x + e y + f) / (g x + h y + 1).
 
-// The monitor rectangle {x, y, z, w, h, normal} (centre, size, outward normal; lane O) -> its corners in
-// world space, in page order: top left, top right, bottom right, bottom left, as seen from in front.
-export function monitorCorners(m) {
-  if (Array.isArray(m.corners) && m.corners.length === 4) return m.corners;
-  const n = norm(m.normal || { x: 0, y: 0, z: 1 });
+// The monitor rectangle {x, y, z, w, h, normal} (centre, size and plane; lane O) -> its corners in world
+// space, in page order: top left, top right, bottom right, bottom left, as seen by `eye` (the camera). The
+// normal is turned to face the eye whichever way it was given, so the page always reads left to right from
+// where you sit; any `corners` the rectangle carries are ignored (their order is not part of the contract).
+export function monitorCorners(m, eye) {
+  let n = norm(m.normal || { x: 0, y: 0, z: 1 });
+  if (eye && (eye.x - m.x) * n.x + (eye.y - m.y) * n.y + (eye.z - m.z) * n.z < 0) n = { x: -n.x, y: -n.y, z: -n.z };
   // right = up x n (looking at the screen from in front, along -n); a screen facing straight up keeps +x.
   let r = cross({ x: 0, y: 1, z: 0 }, n);
   if (len(r) < 1e-6) r = { x: 1, y: 0, z: 0 };
