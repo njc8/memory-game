@@ -1,12 +1,14 @@
 // The heads-up display: crosshair, hotbar, hearts, the always-visible controls panel and its context line,
-// toasts, first-minute guidance, the damage wash and the time dial. Lane U.
+// toasts, first-minute guidance, the damage wash and the time dial. Lane U, extended by lane D for phase 3:
+// in the story's office (game.layer 'office') it shows only the office controls panel, and it steps out of the
+// way while the desktop covers the game (game.desktop.covering). styles/office.css holds those rules.
 //
 // Cost: update(dt) does no DOM work unless something changed (hotbar keys, health, context text, the dial
 // every quarter second, toast lifetimes), so a normal frame is a handful of property reads.
 import { SUNSET } from '../core/time.js';
 import { h, uiRoot, drawIcon } from './hud-dom.js';
 import { CROSS_SVG, HEART_SVG, DIAL_SVG, DIAL_R, DIAL_CX, DIAL_CY, paintWash } from './hud-art.js';
-import { controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName } from './hud-words.js';
+import { controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName, OFFICE_CONTROLS } from './hud-words.js';
 
 const SHOW = new Set(['play', 'inventory', 'note', 'name', 'resuming']);
 const TOAST_LIFE = 3, TOAST_OUT = 0.45, TOAST_MAX = 3, TOAST_HURRY = 1.5, BURST = 0.15, NAME_LIFE = 1.5;
@@ -39,6 +41,9 @@ export function createHud(game) {
     h('h2.lh-panel-title', null, 'How to play'),
     h('ul.lh-keys', null, controlsFor({ creative }).map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action)))),
     context);
+  const officePanel = h('aside.lh-panel.lh-panel--office', { 'aria-label': 'How to play' },
+    h('h2.lh-panel-title', null, 'How to play'),
+    h('ul.lh-keys', null, OFFICE_CONTROLS.map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action)))));
 
   const dialBody = (() => { const d = document.createElement('div'); d.innerHTML = DIAL_SVG; return d.firstChild; })();
   const dayLabel = h('div.lh-day', null, 'Day 1');
@@ -59,7 +64,7 @@ export function createHud(game) {
   }
   const bottom = h('div.lh-bottom', null, held, hearts, hotbar);
 
-  const root = h('div.lh-hud', { hidden: true }, wash, cross, panel, dial, bottom);
+  const root = h('div.lh-hud', { hidden: true }, wash, cross, panel, dial, bottom, officePanel);
   const stack = h('div.lh-toast-stack', { 'aria-live': 'polite', 'aria-atomic': 'false' });
   const goal = h('div.lh-goal', { hidden: true }, h('span.lh-goal-dot', { 'aria-hidden': 'true' }), h('span.lh-goal-text'));
   const goalTextEl = goal.lastChild;
@@ -72,6 +77,7 @@ export function createHud(game) {
   let health = -1, washLevel = 0, washTarget = 0, washRising = 0, washShown = -1;
   let ctxText = null, dialTimer = 0, dialDay = -1, dialT = -1;
   let goalNow = null, goalHush = null;
+  let layerShown = null, coverShown = null, movingShown = null;
   const toasts = [], waiting = [];
   const burst = { keys: [], left: 0 };
   const lastHint = { text: '', at: -99 };
@@ -141,6 +147,19 @@ export function createHud(game) {
     if (creative) return true;
     const st = game.story && game.story.state;
     return !!((st && (st.phase === 'prologue' || 'chapter' in st)) || (game.storyUi && game.storyUi.ending));
+  }
+
+  // ---------------------------------------------------------------- the office (story v2)
+  // Which world the HUD speaks for: the office desk shows only its own panel; a desktop covering the game
+  // (closing it, the free desktop) hides the HUD; a camera move made for you hides the office panel.
+  function tickLayer() {
+    const layer = game.layer === 'office' ? 'office' : 'game';
+    const d = game.desktop;
+    const cover = !!(d && d.covering);
+    const moving = !!(game.cinema && game.cinema.active);
+    if (layer !== layerShown) { layerShown = layer; root.dataset.layer = top.dataset.layer = layer; }
+    if (cover !== coverShown) { coverShown = cover; root.dataset.cover = top.dataset.cover = String(cover); }
+    if (moving !== movingShown) { movingShown = moving; root.dataset.moving = String(moving); }
   }
   function refreshGoal() {
     const p = me();
@@ -290,6 +309,7 @@ export function createHud(game) {
   return {
     update(dt) {
       if (!visible) return;
+      tickLayer();
       if (hushed() !== goalHush) refreshGoal();
       const p = me();
       if (p && p.health !== health) { health = p.health; paintHearts(health); }

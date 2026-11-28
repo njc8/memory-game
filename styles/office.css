@@ -412,3 +412,15 @@
   .dk-win.is-opening, .dk-mail-row.is-new, .dk-dialog.is-new, .dk-play.is-breathing, .dk-stripes.is-on, .dk-drip { animation: none !important; }
   .dk-word, .dk-gtitle { transition: none; }
 }
+
+/* ================================================================ the HUD in the office
+   At the desk the HUD shows only the office controls panel; the crosshair, hotbar, hearts, dial, toasts and
+   goal line belong to the game. While the desktop covers the game (closing it, the free desktop) the HUD is
+   out of the way entirely, and the panel steps aside while the camera is being moved for you. */
+#ui > .lh-hud[data-layer="office"] { z-index: 3; }
+.lh-hud[data-layer="office"] > :not(.lh-panel--office) { display: none !important; }
+.lh-hud:not([data-layer="office"]) > .lh-panel--office { display: none; }
+#ui > .lh-top[data-layer="office"] { display: none; }
+#ui > .lh-hud[data-cover="true"], #ui > .lh-top[data-cover="true"] { visibility: hidden; }
+.lh-panel--office { transition: opacity 0.45s ease; }
+.lh-hud[data-moving="true"] .lh-panel--office { opacity: 0; }
