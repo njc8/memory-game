@@ -102,6 +102,17 @@ m.stressFullVolume = { peak: r.peak, rms: r.rms, maxFx: r.stats.maxFx, maxMusic:
 out.music = m;
 out.allMusicOk = Object.values(m).every(x => x.ok);
 
+// ---- story mode: the Memory Game's tune (soft in the office, full at the ending) and its hook
+const story = {};
+r = await offline.renderStory('first-colour', { full: false }, 18);
+story.firstSoft = { peak: r.peak, rms: r.rms, audibleSeconds: r.audibleSeconds, maxMusic: r.stats.maxMusic, dropped: r.stats.dropped, ok: r.nonSilent && r.unclipped && !r.nan };
+r = await offline.renderStory('first-colour', { full: true }, 58);
+story.firstFull = { peak: r.peak, rms: r.rms, audibleSeconds: r.audibleSeconds, maxMusic: r.stats.maxMusic, dropped: r.stats.dropped, ok: r.nonSilent && r.unclipped && !r.nan && r.stats.dropped === 0 };
+r = await offline.renderStory('window', {}, 5);
+story.windowHook = { peak: r.peak, rms: r.rms, ok: r.nonSilent && r.unclipped && !r.nan };
+out.story = story;
+out.allStoryOk = Object.values(story).every(x => x.ok);
+
 // ---- live: cross into dusk and later into dawn in the running game
 if (audio.state.dimmed) { audio.play('wake'); await sleep(200); }
 game.time.t = 0.6195;

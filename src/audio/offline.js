@@ -7,6 +7,8 @@
 //                                                                    while rendering (music, ambience, floods)
 //   renderAmbience(scene, seconds)    the ambience in a stand-in world: scene {night, cave, water, height, chorus}
 //   renderMusic(script, seconds)      the music scheduler with a scripted clock: script(now) -> {phase, night}
+//   renderStory(name, opts, seconds)  one of the story's pieces (music.js playStory) through the scheduler,
+//                                    heard from the office (opts.layer, default 'office') or the island
 import { createEngine } from './engine.js';
 import { SOUNDS } from './sfx.js';
 import { createAmbience } from './ambience.js';
@@ -96,4 +98,14 @@ export function renderMusic(script, seconds = 70, opts = {}) {
     S.info = mus.state.counts;
     return now => { cur = script(now); S.night = cur.night; mus.update(); if (opts.each) opts.each(E, S, now); };
   }, { sampleRate: 22050, ...opts });
+}
+
+export function renderStory(name, opts = {}, seconds = 20, render = {}) {
+  return renderScene(seconds, (E, S) => {
+    const game = { layer: opts.layer || 'office', time: { phase: () => 'day', nightAmount: () => 0 } };
+    const mus = createMusic(E, game, S, null);
+    mus.playStory(name, opts, 0.1);
+    S.info = { counts: mus.state.counts, storyEnd: mus.state.storyEnd };
+    return () => { mus.update(); };
+  }, { sampleRate: 22050, step: 0.1, ...render });
 }

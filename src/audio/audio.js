@@ -16,6 +16,9 @@ import { SOUNDS } from './sfx.js';
 import { createAmbience } from './ambience.js';
 import { createMusic } from './music.js';
 
+// Names that start one of the story's pieces of music (music.js playStory) rather than a one-shot.
+const PIECES = { 'story:first-colour': 'first-colour', 'story:window': 'window' };
+
 // Minimum seconds between two plays of the same name (bursts of events merge into one sound).
 const DEDUPE = { unlock: 0.45, group: 0.8, hurt: 0.2, death: 3, wake: 3 };
 
@@ -96,6 +99,7 @@ export function createAudio(game) {
 
     play(name, opts) {
       if (!E || !enabled || hidden || !E.ready()) return;
+      if (PIECES[name]) { if (mus) { try { mus.playStory(PIECES[name], opts || {}); } catch (e) { warn(name + ' failed', e); } } return; }
       const fn = SOUNDS[name];
       if (!fn) return;
       const gap = DEDUPE[name];
@@ -163,6 +167,8 @@ export function createAudio(game) {
     // (sound off, or a de-duplicated repeat).
     bus.on('player:died', e => { if (e && isMe(e.id)) { S.dimWorld(true); api.play('death'); } });
     bus.on('player:respawned', e => { if (e && isMe(e.id)) { S.dimWorld(false); api.play('wake'); } });
+    // the story's music, however it is asked for (music.js plays a piece asked for twice at once only once)
+    bus.on('story:music', e => { if (e && e.name) api.play('story:' + e.name, { full: !!e.full }); });
   }
 
   if (typeof document !== 'undefined') {

@@ -160,3 +160,111 @@ export function duskScore(rng = Math.random) {
   const end = Math.max(...ev.map(e => e.t + (e.kind === 'pad' ? e.attack + e.hold + e.release : e.dur)));
   return { events: ev, length: barStart[19], end };
 }
+
+// ---------------------------------------------------------------- the first colour (story mode)
+// The Memory Game's own tune: the first sound in the grey office that is not a keyboard (docs/STORY.md).
+// A small lullaby in 3/4, D major, at 83 bpm, played like a music box: soft piano with bells an octave up.
+// Its hook is the rising A4 D5 F#5, the window opening. The phrase asks a question (it stops on A4 over G);
+// the answer climbs to A5 and comes home to D5.
+//   soft (the window first appears): one bar of swell, the question, and it rings out unanswered
+//   full (the ending): intro | question + answer | a turn to G and B minor | question + answer at their
+//        fullest, slowing into the last D | the hook alone, high and quiet
+// [midi, beats]; each phrase is four bars of three beats.
+export const FIRST_BEAT = 0.72;
+export const FIRST_HOOK = [69, 74, 78];                                                    // A4 D5 F#5
+export const FIRST_QUESTION = [[69, 1], [74, 1], [78, 1], [76, 2], [74, 1], [71, 1], [74, 1], [69, 1], [69, 3]];
+export const FIRST_ANSWER = [[69, 1], [74, 1], [78, 1], [81, 2], [79, 1], [78, 1], [76, 2], [74, 3]];
+export const FIRST_TURN = [[71, 1], [74, 1], [79, 1], [78, 2], [76, 1], [74, 1], [76, 1], [78, 1], [76, 3]];
+// One chord per bar (pad voicing, bass).
+const FC = {
+  D: { pad: [62, 66, 69], bass: 38 }, A: { pad: [61, 64, 69], bass: 45 }, Bm7: { pad: [62, 66, 69, 57], bass: 35 },
+  Gadd9: { pad: [59, 62, 69], bass: 43 }, Asus: { pad: [62, 64, 69], bass: 45 }, G: { pad: [59, 62, 67], bass: 43 },
+  DF: { pad: [62, 66, 69], bass: 42 }, Bm: { pad: [59, 62, 66], bass: 35 }, Dadd9: { pad: [62, 64, 66, 69], bass: 38 },
+};
+const Q_CHORDS = ['D', 'A', 'Bm7', 'Gadd9'];
+const A_CHORDS2 = ['D', 'A', 'Asus', 'D'];
+const T_CHORDS = ['G', 'DF', 'Bm', 'A'];
+
+export function firstColourScore({ full = false } = {}, rng = Math.random) {
+  const r = between(rng), ev = [], B = FIRST_BEAT;
+  const bars = full ? 22 : 6;
+  // bar tempo: full slows over its last phrase and the coda
+  const stretch = i => (!full ? 1 : i === 18 ? 1.08 : i === 19 ? 1.2 : i >= 20 ? 1.3 : 1);
+  const barStart = [0];
+  for (let i = 0; i < bars; i++) barStart.push(barStart[i] + 3 * B * stretch(i));
+  const T = (bar, beat) => barStart[bar] + beat * B * stretch(bar) + r(-0.01, 0.01);
+  const V = v => v * r(0.92, 1.08);
+  const add = e => { e.t = Math.max(0, e.t); ev.push(e); };
+
+  // a phrase's chords: pad, bass on the downbeat, and (optionally) a broken chord in quavers
+  const harmony = (first, names, { padVel = 0.009, bassVel = 0.065, broken = 0 } = {}) => names.forEach((name, i) => {
+    const c = FC[name], b = first + i, secs = 3 * B * stretch(b);
+    add({ t: T(b, 0), kind: 'pad', chord: c.pad, vel: padVel, attack: 0.5, hold: Math.max(0.2, secs - 0.3), release: 2 });
+    add({ t: T(b, 0), kind: 'note', midi: c.bass, vel: V(bassVel), dur: 3.6, pan: -0.15 });
+    if (broken) {
+      const arp = [c.bass + 12, c.pad[0], c.pad[1], c.pad[2], c.pad[1], c.pad[0]];
+      for (let k = 1; k < 6; k++) add({ t: T(b, k * 0.5), kind: 'note', midi: arp[k], vel: V(broken), dur: 1.5, pan: -0.25 });
+    }
+  });
+  // a melody from bar `first`: the piano carries it, bells an octave up on the notes that last
+  const melody = (first, notes, { vel = 0.07, bells = 0.02, bellAll = false, lastDur = 0 } = {}) => {
+    let beat = 0;
+    notes.forEach(([m, len], k) => {
+      const bar = first + Math.floor(beat / 3), t = T(bar, beat % 3), last = k === notes.length - 1;
+      add({ t, kind: 'note', midi: m, vel: V(vel), dur: last && lastDur ? lastDur : Math.max(1.6, len * B * 2.4), pan: r(-0.05, 0.15) });
+      if (bells && (bellAll || len >= 2 || k < 3)) add({ t, kind: 'bell', midi: m + 12, vel: V(bells), dur: 2.2 + len * 0.4, pan: 0.25 });
+      beat += len;
+    });
+  };
+
+  if (!full) {
+    // one bar of swell with a glint, then the question; it rings out on G, unanswered
+    add({ t: 0, kind: 'pad', chord: FC.Dadd9.pad, vel: 0.008, attack: 1.4, hold: 0.6, release: 2 });
+    add({ t: T(0, 1.5), kind: 'bell', midi: 93, vel: 0.02, dur: 2.6, pan: 0.35 });
+    harmony(1, Q_CHORDS, { padVel: 0.008, bassVel: 0.055 });
+    melody(1, FIRST_QUESTION, { vel: 0.062, bells: 0.022, lastDur: 4.5 });
+    add({ t: T(5, 0), kind: 'pad', chord: FC.Gadd9.pad, vel: 0.007, attack: 0.3, hold: 1.2, release: 3.2 });
+    add({ t: T(5, 1), kind: 'bell', midi: 88, vel: 0.016, dur: 3.2, pan: 0.3 });
+  } else {
+    // intro: an open D swelling, the hook high and slow in bells
+    add({ t: 0, kind: 'pad', chord: FC.Dadd9.pad, vel: 0.01, attack: 1.8, hold: 2, release: 2.4 });
+    add({ t: 0.15, kind: 'note', midi: 38, vel: 0.06, dur: 5, pan: -0.15 });
+    FIRST_HOOK.forEach((m, k) => add({ t: T(0, 0.6 + k * 1.1), kind: 'bell', midi: m + 12, vel: 0.02, dur: 3, pan: 0.3 - k * 0.2 }));
+    // the question and its answer, plainly
+    harmony(2, Q_CHORDS);
+    melody(2, FIRST_QUESTION, { vel: 0.068 });
+    harmony(6, A_CHORDS2);
+    melody(6, FIRST_ANSWER, { vel: 0.07 });
+    // the turn: G, D over F#, B minor, A, with a broken chord underneath
+    harmony(10, T_CHORDS, { padVel: 0.01, broken: 0.028 });
+    melody(10, FIRST_TURN, { vel: 0.07, bells: 0.024 });
+    // the question and the answer at their fullest, slowing into the last D
+    harmony(14, Q_CHORDS, { padVel: 0.011, bassVel: 0.075, broken: 0.03 });
+    melody(14, FIRST_QUESTION, { vel: 0.08, bells: 0.03, bellAll: true });
+    harmony(18, A_CHORDS2, { padVel: 0.011, bassVel: 0.08, broken: 0.032 });
+    melody(18, FIRST_ANSWER, { vel: 0.085, bells: 0.03, bellAll: true, lastDur: 6 });
+    // coda: the hook alone, an octave up and quiet, over an open D that fades
+    add({ t: T(20, 1.5), kind: 'pad', chord: FC.Dadd9.pad, vel: 0.009, attack: 1.2, hold: 3, release: 5 });
+    add({ t: T(20, 1.5), kind: 'note', midi: 38, vel: 0.05, dur: 6, pan: -0.15 });
+    FIRST_HOOK.forEach((m, k) => {
+      add({ t: T(21, k), kind: 'note', midi: m + 12, vel: V(0.04), dur: 3.4, pan: 0.1 });
+      add({ t: T(21, k), kind: 'bell', midi: m + 24, vel: 0.016, dur: 3, pan: 0.3 });
+    });
+  }
+
+  ev.sort(byTime);
+  const end = Math.max(...ev.map(e => e.t + (e.kind === 'pad' ? e.attack + e.hold + e.release : e.dur)));
+  return { events: ev, length: barStart[bars], end };
+}
+
+// The hook alone, on soft bells: the window calling again (each later time it opens).
+export function windowHook(rng = Math.random) {
+  const r = between(rng);
+  const ev = [{ t: 0, kind: 'pad', chord: FC.Dadd9.pad, vel: 0.006, attack: 0.9, hold: 0.8, release: 2.4 }];
+  FIRST_HOOK.forEach((m, k) => {
+    const t = 0.25 + k * FIRST_BEAT * 0.9 + r(-0.01, 0.01);
+    ev.push({ t, kind: 'bell', midi: m + 12, vel: 0.024 - k * 0.002, dur: 2.6, pan: 0.2 - k * 0.15 });
+    ev.push({ t, kind: 'note', midi: m, vel: 0.035, dur: 2.4, pan: 0 });
+  });
+  return ev.sort(byTime);
+}
