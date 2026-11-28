@@ -174,11 +174,14 @@ export function createStory(game, places = game.places) {
     state.step = step;
     bus.emit('story:step', { chapter: state.chapter, step });
   }
+  // main.js (lane C) turns game.layer into an accessor that reacts to the flip, renderer included; the
+  // renderer is told here only if it has not heard (no accessor, as in node tests).
   function flip(layer) {
     if (state.layer === layer && game.layer === layer) return;
     state.layer = layer;
-    game.layer = layer;
-    poke(() => game.renderer, 'setLayer', layer);
+    try { game.layer = layer; } catch (e) { warn('the layer flip threw', e); }
+    const r = game.renderer;
+    if (r && typeof r.setLayer === 'function' && r.layer !== layer) poke(() => r, 'setLayer', layer);
     bus.emit('story:layer', { layer });
   }
   function music(full) {
@@ -238,16 +241,18 @@ export function createStory(game, places = game.places) {
   }
 
   // ---------------------------------------------------------------- the office stretch
-  let officeTime = 0, task = null, taskSince = 0, forceOffice = false, played = false;
+  let officeTime = 0, task = null, taskSince = 0, forceOffice = false, played = false, wantAt = 0;
+  // the office as strange as the interruptions so far have made it: the room (O) and the computer (D)
+  function stage(n) { poke(office, 'setStage', n); poke(desktop, 'setStage', n); }
   function begin(ch, restored) {
     cancel();
     state.chapter = ch;
     state.step = 'office';
     state.done = false;
     state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
-    officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false;
+    officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false; wantAt = 0;
     flip('office');
-    poke(office, 'setStage', ch - 1);
+    stage(ch - 1);
     poke(cinema, 'seat');
     poke(desktop, 'open');
     bus.emit('story:chapter', { chapter: ch, restored: !!restored });
@@ -257,9 +262,15 @@ export function createStory(game, places = game.places) {
     if (!o.task) return true;
     return !!task && o.task.test(task) && clock - taskSince >= (o.into || 0);
   }
+  // A task just finished: line up the one the next interruption happens in (the spreadsheet, the sync bar).
+  function taskDone(name) {
+    const o = state.step === 'office' && CHAPTERS[state.chapter] && CHAPTERS[state.chapter].office;
+    if (o && o.want && o.want !== name && officeTime >= o.min * 0.4) wantAt = clock + STORY.wantAfter;
+  }
   function updateOffice(dt) {
     officeTime += dt;
     const o = CHAPTERS[state.chapter].office;
+    if (wantAt && clock >= wantAt) { wantAt = 0; if (!task || !o.task || !o.task.test(task)) poke(desktop, 'nextTask', o.want); }
     if (forceOffice || officeTime >= o.max || (officeTime >= o.min && taskReady(o))) startWindow(state.chapter);
   }
 
@@ -269,11 +280,11 @@ export function createStory(game, places = game.places) {
     setStep('window');
     run(async () => {
       await interruption(ch);
-      poke(office, 'setStage', ch);
+      stage(ch);
       const wantClick = !!desktop() && typeof desktop().showGameWindow === 'function';
       await wait(wantClick ? STORY.autoPlay : STORY.autoPlayAlone, () => played);
       await enterGame(ch);
-    }, () => { poke(office, 'setStage', ch); enterNow(ch); });
+    }, () => { stage(ch); enterNow(ch); });
   }
   async function interruption(ch) {
     const variant = CHAPTERS[ch].window, O = office();
@@ -502,27 +513,28 @@ export function createStory(game, places = game.places) {
     await cue(desktop, 'refuseClose', [], STORY.refuseWait);
     recordGamePos();
     flip('office');
-    poke(office, 'setStage', 5);
+    stage(5);
     await cue(cinema, 'pullOut', [STORY.pullOut], STORY.pullOut);
     // golden hour on the island behind the walls; the first colour's music, in full
     if (game.time) { game.time.t = STORY.golden; game.time.speed = 1; }
     music(true);
     await tween(v => poke(props, 'peel', v), 0, 1, STORY.peel);
-    flip('game');
-    poke(desktop, 'close');
-    const spot = deskSpot();
-    world.spawn = { x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, pitch: 0 };
-    place(spot);
-    await cue(cinema, 'stand', [], STORY.standUp);
+    // in the chair behind the desk in the meadow, then up on your feet
+    toDesk();
+    poke(cinema, 'seat', null, 0);
+    await cue(cinema, 'stand', [STORY.standUp], STORY.standUp);
     free(false);
   }
-  function freeNow() {
+  function toDesk() {
     flip('game');
     poke(desktop, 'close');
     const spot = deskSpot();
     world.spawn = { x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, pitch: 0 };
     place(spot);
-    poke(cinema, 'stand');
+  }
+  function freeNow() {
+    toDesk();
+    poke(cinema, 'stand', 0);
     free(false);
   }
   function free(restored) {
@@ -580,7 +592,7 @@ export function createStory(game, places = game.places) {
   const offs = [
     bus.on('desktop:task', e => {
       if (!e || typeof e.name !== 'string') return;
-      if (!e.done) { task = e.name; taskSince = clock; } else if (task === e.name) task = null;
+      if (!e.done) { task = e.name; taskSince = clock; } else { if (task === e.name) task = null; taskDone(e.name); }
     }),
     bus.on('desktop:play', () => { if (state.step === 'window') played = true; }),
     bus.on('item:unlocked', e => { if (isMe(e.id)) { const id = itemForKey(e.key); if (id && open(id)) tick(id); } }),
@@ -607,14 +619,10 @@ export function createStory(game, places = game.places) {
   // Story mode starts in the office (docs/PHASE3.md). A fresh story begins on the first frame of play;
   // a saved one (fromJSON) at the start of its chapter, or free after the ending.
   let pendingBegin = null;
+  // (the player keeps the place main.js gave it: a fresh story puts you in the yard on the first way in)
+  state.layer = 'office';
   game.layer = 'office';
-  poke(() => game.renderer, 'setLayer', 'office');
-  {
-    // a fresh story: the island waits for you in the yard, so anything that remembers the player's place
-    // in the game before the first chapter remembers the yard
-    const p = me();
-    if (p && !p.dead) place(gameSpawn);
-  }
+  if (game.renderer && typeof game.renderer.setLayer === 'function' && game.renderer.layer !== 'office') poke(() => game.renderer, 'setLayer', 'office');
 
   const story = {
     state,

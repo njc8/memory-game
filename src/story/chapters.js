@@ -1,7 +1,8 @@
 // The five chapters of story mode v2 (docs/STORY.md), and every number the story director uses.
 // Pure data: story.js reads it, node tests check it (no em dash, one short line per goal).
 //
-// Each chapter: the office stretch before it (`office`), the way the game window comes back (`window`,
+// Each chapter: the office stretch before it (`office`: min / max seconds, and the desktop task the
+// interruption waits for, `into` seconds into it; `want` is lined up next when a task finishes), the way the game window comes back (`window`,
 // lane D's showGameWindow variant), the goal on screen, what ends it (story.js), the one thought at the
 // end, the time of day it is played at, and the quiet nudges for someone who has never played a block
 // game (each shows only after the player has been at that part a while).
@@ -11,8 +12,9 @@ export const CHAPTERS = [
   {
     n: 1, gives: 'curiosity', window: 'first',
     goal: 'Punch a tree.', thought: '...huh.',
-    // "Halfway through the inbox, an email arrives with no subject."
-    office: { min: 16, max: 40, task: /inbox|mail|email|read/i, into: 5 },
+    // "Halfway through the inbox, an email arrives with no subject." The inbox is the desktop's first task
+    // (12 emails, a newcomer reads one every second or so), so this stretch is the shortest.
+    office: { min: 10, max: 40, task: /inbox|mail|email|read/i, into: 6 },
     time: { t: 0.1 },
   },
   {
@@ -25,7 +27,7 @@ export const CHAPTERS = [
     n: 3, gives: 'a place of your own', window: 'spreadsheet',
     goal: 'Build a little shelter before dark, and light it.', thought: 'Mine.',
     // "The cells you are filling with zeros start filling with colours on their own."
-    office: { min: 30, max: 55, task: /sheet|cell|column|zero/i, into: 4 },
+    office: { min: 30, max: 55, task: /sheet|cell|column|zero/i, into: 4, want: 'sheet' },
     // the afternoon runs into golden hour and holds there until the shelter is lit: never dark before it
     time: { t: 0.46, max: 0.5, holdFrom: 0.58, holdAt: 0.605 },
   },
@@ -33,7 +35,7 @@ export const CHAPTERS = [
     n: 4, gives: 'courage', window: 'drips',
     goal: 'Make it through the night.', thought: 'I wasn\'t scared of this before.',
     // "The progress bar runs backwards to zero."
-    office: { min: 30, max: 55, task: /sync|progress|wait/i, into: 3 },
+    office: { min: 30, max: 55, task: /sync|progress|wait/i, into: 3, want: 'sync' },
     // from just before sunset to dawn in about a minute (docs/STORY.md: "shortened to about a minute")
     time: { t: 0.655, dawn: 0.96, seconds: 60 },
   },
@@ -68,6 +70,8 @@ export const STORY = {
   dolly: 1.6, wipe: 1.1, pullOut: 1.6, look: 1.4, standUp: 1.6,
   // anything lane O, D or C promised that has not settled this long after its own length is let go
   slack: 4,
+  // the office: a wanted task (office.want) is started this long after the last one finished
+  wantAfter: 1.0,
   // the game window: how long the story waits for a click on Play before the window pulls you in anyway
   autoPlay: 90, autoPlayAlone: 3,     // ... and with no desktop at all (a stubbed lane D)
   // the end of a chapter

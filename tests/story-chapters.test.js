@@ -189,5 +189,8 @@ test('the chapter table matches docs/STORY.md, in plain words', () => {
     assert.ok(!s.includes('—'), 'no em dash: ' + s);
     assert.ok(s.length <= 60, 'one short line: ' + s);
   }
-  for (const c of CHAPTERS.slice(1)) assert.ok(c.office.min >= 15 && c.office.max <= 60 && c.office.min < c.office.max, 'office stretches of 30 to 60 s (the first one shorter)');
+  // office stretches of 30 to 60 s; the first one is "halfway through the inbox" (its first task), and the
+  // one after the night is the window coming back by itself
+  for (const c of CHAPTERS.slice(1)) assert.ok(c.office.min < c.office.max && c.office.max <= 60, 'office ' + c.n);
+  for (const c of CHAPTERS.slice(2, 5)) assert.ok(c.office.min >= 30, 'office ' + c.n);
 });

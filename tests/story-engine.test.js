@@ -71,6 +71,8 @@ function setup({ lanes = true, never = [], throws = [], t = 0.3 } = {}) {
       open: () => log('desktop.open'), close: () => log('desktop.close'),
       showGameWindow: guard('showGameWindow', v => { log('show', v); return promise('showGameWindow'); }),
       hideGameWindow: () => log('hide'),
+      nextTask: name => log('nextTask', name),
+      setStage: n => log('desktop.setStage', n),
       autoClose: () => { log('autoClose'); return promise('autoClose'); },
       refuseClose: () => { log('refuseClose'); return promise('refuseClose'); },
     };
@@ -147,6 +149,27 @@ test('the first window comes halfway through the inbox, or after 40 s of any wor
   assert.equal(step(b), 'office', 'not while archiving');
   await run(b, 1.2);
   assert.equal(step(b), 'window');
+});
+
+test('before the spreadsheet paints itself, the spreadsheet is the task you are on', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  s.story.debug.goto(3);
+  await run(s, 0.1);
+  s.bus.emit('desktop:task', { name: 'files', done: false });
+  await run(s, 5);
+  s.bus.emit('desktop:task', { name: 'files', done: true });
+  await run(s, 0.5);
+  assert.ok(!s.rec.calls.some(c => c[0] === 'nextTask'), 'too early in the stretch');
+  await run(s, CHAPTERS[3].office.min * 0.4);
+  s.bus.emit('desktop:task', { name: 'approve', done: false });
+  s.bus.emit('desktop:task', { name: 'approve', done: true });
+  await run(s, 1.5);
+  assert.deepEqual(s.rec.calls.find(c => c[0] === 'nextTask'), ['nextTask', 'sheet']);
+  s.bus.emit('desktop:task', { name: 'sheet', done: false });
+  await until(s, () => step(s) === 'window', CHAPTERS[3].office.min);
+  assert.ok(s.story.debug.clock < 0.2 + CHAPTERS[3].office.max, 'in the spreadsheet, before the long wait');
+  assert.deepEqual(s.rec.calls.filter(c => c[0] === 'desktop.setStage').map(c => c[1]).slice(-1), [2], 'the computer is as strange as the room');
 });
 
 test('Play: into the monitor, flip to the island, paint in, and the goal is on screen', async () => {
