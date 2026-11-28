@@ -99,7 +99,7 @@ export function createRenderer(game, canvas) {
   // what shows where nothing is drawn (never, in a closed room): the charcoal paper, as stored in the target
   const officeClear = new THREE.Color().setRGB(L0.darkPaper.x, L0.darkPaper.y, L0.darkPaper.z, THREE.LinearSRGBColorSpace);
   officeScene.background = officeClear;
-  let layer = 'game', reveal = 0;
+  let layer = 'game', reveal = 0, islandWarm = false;
   const revealK = () => smooth(0.02, 0.6, reveal);
 
   // ---------------------------------------------------------------- light at a point
@@ -272,8 +272,8 @@ export function createRenderer(game, canvas) {
       const outdoors = !me || game.light.getSky(Math.floor(me.body.pos.x), Math.floor(me.body.pos.y + 1.6), Math.floor(me.body.pos.z)) >= 10;
       if (memory.update(dt, me && !me.dead ? me.body.pos : null, outdoors, around.strength, around.radius)) memTex.needsUpdate = true;
     }
+    if (island || islandWarm) chunks.update(camera, game.mode === 'play' ? 6 : 10);
     if (island) {
-      chunks.update(camera, game.mode === 'play' && !office ? 6 : 10);
       effects.update(dt);
       glow.update(dt, camera.position, P.lamp);
     }
@@ -367,17 +367,29 @@ export function createRenderer(game, canvas) {
     return true;
   }
   // 0..1: the island drawn around the office as its walls peel away (lane O's props.peel). The first
-  // reveal builds the island's nearest columns at once, so nothing pops in behind the first wall to go.
+  // reveal builds any of the island's nearest columns still missing at once, so nothing pops in behind the
+  // first wall to go; prepareReveal() (the ending is coming) builds them a few per frame beforehand.
   function setReveal(v) {
     const r = Math.min(1, Math.max(0, Number(v) || 0));
-    if (r > 0 && reveal === 0) chunks.warm(camera.position.x, camera.position.z, 2);
+    if (r > 0 && reveal === 0) {
+      const cs = world.chunk, pcx = Math.floor(camera.position.x / cs), pcz = Math.floor(camera.position.z / cs);
+      let missing = false;
+      for (let dz = -2; dz <= 2 && !missing; dz++) for (let dx = -2; dx <= 2; dx++) {
+        const cx = pcx + dx, cz = pcz + dz;
+        if (dx * dx + dz * dz > 6.25 || cx < 0 || cz < 0 || cx >= world.cx || cz >= world.cz) continue;
+        const e = chunks.entries.get(world.chunkKey(cx, cz));
+        if (!e || e.dirty) { missing = true; break; }
+      }
+      if (missing) chunks.warm(camera.position.x, camera.position.z, 2);
+    }
     reveal = r;
   }
+  function prepareReveal(on = true) { islandWarm = !!on; }
 
   return {
     scene, camera, handScene, handCamera, gl, stats, chunks,
     resize, update, render, onBlockChanged, project, lightAt, setPixelRatio, setColorLevel, paintAt,
-    setLayer, setReveal, officeScene, officeMaterials: officeMats, officeUniforms: officeU, materials: mats, officeLook: OFFICE_LOOK,
+    setLayer, setReveal, prepareReveal, officeScene, officeMaterials: officeMats, officeUniforms: officeU, materials: mats, officeLook: OFFICE_LOOK,
     get layer() { return layer; },
     get reveal() { return reveal; },
     get colorLevel() { return colour.value; },

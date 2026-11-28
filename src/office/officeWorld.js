@@ -193,7 +193,9 @@ export function createOffice(game) {
     if (!g.cache.has(id)) {
       const b = O.createBuilder(g.sample);
       if (ATTACHED[k]) ATTACHED[k](b);
-      g.cache.set(id, O.concatMeshes([O.subdivide(O.pickQuads(g.shell, split[k]), 2), b.finish()]));
+      // the shell's faces drawn at half a block (a room seen up close), and finer still to bend smoothly
+      const sheet = O.subdivide(O.pickQuads(g.shell, split[k]), 2);
+      g.cache.set(id, O.concatMeshes([k === 'floor' ? sheet : O.tessellate(sheet, 4), b.finish()]));
     }
     return g.cache.get(id);
   }
@@ -287,6 +289,10 @@ export function createOffice(game) {
     if (stageRun) { const r = stageRun.resolve; stageRun = null; r(); }
     const step = n === S.stage + 1 && !opts.instant && !S.placed;
     S.stage = n;
+    // the ending is next: let the island build behind the walls a little each frame, without the bits of
+    // it that stand inside the room (they come back as the floor sinks)
+    if (R.prepareReveal) R.prepareReveal(n >= 5 && !S.placed);
+    if (n >= 5 && !S.placed && !built.revealed) { built.revealed = true; hideIsland(); }
     if (!step) { snapTo(n); return Promise.resolve(); }
     let dur = 0;
     for (const [prop, to, delay, d] of O.STAGE_MOVES[n]) {
@@ -412,7 +418,7 @@ export function createOffice(game) {
   // ---------------------------------------------------------------- applying the state
   function lightKey() { return (S.lampLit ? LIGHT_KEYS.lamp : 0) | (shownGlow() >= 0.5 && S.peel === 0 ? LIGHT_KEYS.window : 0); }
   function relight(key) {
-    for (const k of O.PANEL_KEYS) panels[k].slot.relight(panelData(key, k));
+    for (const k of O.PANEL_KEYS) { panels[k].slot.relight(panelData(key, k)); panels[k].tau = null; }
     furniture.relight(furnitureData(key));
     built.key = key;
     built.glow = -1; built.drips = -1;       // the props sample the new light
@@ -423,7 +429,7 @@ export function createOffice(game) {
     const b2 = O.createBuilder(g.sample); O.buildBackdrop(b2, q); backdrop.set(b2.finish());
     built.glow = q;
     for (const m of [stripeWall, stripeFloor]) { m.material.uniforms.uGlow.value = q * 0.55; m.material.uniforms.uOpen.value = q; m.visible = q > 0.005 && S.peel === 0; }
-    if (S.peel > 0) bendPanel('back', [blinds]);
+    if (S.peel > 0) bendPanel('back', [blinds], true);
   }
   function rebuildDrips() {
     const q = Math.round(S.drips * 200) / 200;
@@ -432,22 +438,28 @@ export function createOffice(game) {
   }
   function rebuildLeaves() {
     const b = O.createBuilder(); O.buildLeaves(b, leaves); leavesSlot.set(b.finish());
-    if (S.peel > 0) sinkFloor([leavesSlot]);
+    if (S.peel > 0) { const keep = panels.floor.tau; sinkFloor([leavesSlot], true); panels.floor.tau = keep; }
   }
 
-  function bendPanel(k, extra = []) {
+  // Only what moved is bent again: a panel before its turn or already gone costs nothing.
+  function bendPanel(k, extra = [], force = false) {
     const F = O.PANELS[k], tau = O.panelTime(k, S.peel), list = [panels[k].slot, ...extra];
+    if (!force && panels[k].tau === tau) return;
+    panels[k].tau = tau;
     for (const s of list) {
       if (tau <= 0) { s.unbend(); s.mesh.visible = !!s.base; continue; }
-      s.bend((p, n, op, on) => O.peelVertex(F, tau, p, n, op, on, 0.012));
+      if (tau < 1) s.bend((p, n, op, on) => O.peelVertex(F, tau, p, n, op, on, 0.012));
       s.mesh.visible = tau < 1 && !!s.base;
     }
     panels[k].back.visible = tau > 0 && tau < 1;
   }
-  function sinkFloor(list) {
-    const tau = O.panelTime('floor', S.peel), lift = S.peel > 0 ? 0.012 : 0;
+  function sinkFloor(list, force = false) {
+    const tau = O.panelTime('floor', S.peel), lift = S.peel > 0 ? 0.012 : 0, key = tau + ':' + lift;
+    if (!force && panels.floor.tau === key) return tau;
+    panels.floor.tau = key;
     for (const s of list) {
-      s.bend((p, n, op, on) => { op[0] = p[0]; op[2] = p[2]; op[1] = p[1] + lift - 0.09 * O.floorSink(p[0], p[2], tau); on[0] = n[0]; on[1] = n[1]; on[2] = n[2]; });
+      if (lift === 0) s.unbend();
+      else if (tau < 1) s.bend((p, n, op, on) => { op[0] = p[0]; op[2] = p[2]; op[1] = p[1] + lift - 0.09 * O.floorSink(p[0], p[2], tau); on[0] = n[0]; on[1] = n[1]; on[2] = n[2]; });
       s.mesh.visible = tau < 1 && !!s.base;
     }
     return tau;
@@ -512,8 +524,8 @@ export function createOffice(game) {
     lampHalo.material.color.setRGB(0.85, 0.82, 0.76).multiplyScalar(S.lampLit ? 0.5 : 0);
     screenHalo.material.color.setRGB(0.55, 0.57, 0.6).multiplyScalar(S.lampLit ? 0.16 : 0.3);
     windowHalo.material.color.setRGB(1.0, 0.72, 0.36).multiplyScalar(S.peel > 0 ? 0 : 0.32 * shownGlow());
-    if (S.peel !== built.peel) applyPeel();
     if (R.setReveal) R.setReveal(S.peel);
+    if (S.peel !== built.peel) applyPeel();
     backMat.color.setRGB(palette.paper.x, palette.paper.y, palette.paper.z, THREE.SRGBColorSpace);
   }
 

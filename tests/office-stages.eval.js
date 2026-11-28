@@ -103,7 +103,20 @@ office.setStage(4);
 office.setStage(5);
 game.time.t = 0.55; game.time.speed = 0;
 if (R.setColorLevel) R.setColorLevel(1, { instant: true });
+rest();
+await sleep(2500);   // the story's pull-out back to the chair: the island builds behind the walls meanwhile
 const wide = { x: seat.x, y: seat.y + 0.05, z: seat.z, yaw: seat.yaw, pitch: 0.18 };
+// the peel as the story plays it (a tween over 6 s): what one animating frame costs
+{
+  Object.assign(pose, wide, { fov: 80 }); place();
+  upd = [];
+  const t0 = performance.now(), frames0 = R.stats.calls;
+  let n = 0;
+  await new Promise(res => { (function f() { const k = (performance.now() - t0) / 4000; office.props.peel(Math.min(0.9, k * 0.9)); n++; if (k < 1) requestAnimationFrame(f); else res(); })(); });
+  out.peelAnimating = { frames: n, fps: Math.round(n / 4), update: stats(upd) };
+  office.props.peel(0);
+  await sleep(300);
+}
 for (const t of [0.08, 0.16, 0.24, 0.32, 0.42, 0.55, 0.7, 0.85]) {
   office.props.peel(t);
   Object.assign(pose, wide, { fov: 80 }); place();
