@@ -18,7 +18,8 @@
 // Extras: setStage(n) (0..5, how strange the office has become), setMonitor(rect | null), setQuad(points | null)
 // (pin the page to four screen points, for tests), covering (the desktop hides the 3D view), task
 // ({name, round}), debug helpers (finishTask, pressPlay).
-// Events: desktop:task {name, done}, desktop:play {variant}, desktop:window {variant, open}, desktop:closed {free}.
+// Events: desktop:task {name, done}, desktop:play {variant}, desktop:window {variant, open}, desktop:closed {free},
+//         desktop:opening {variant} (the moment a game window starts to appear: the story starts its music on it).
 //
 // The page is W x H logical pixels (H follows the monitor's aspect) mapped onto the four projected corners of
 // game.office.monitor with one CSS matrix3d (desktop-fit.js); in the 'game' layer, while it covers the live
@@ -353,7 +354,7 @@ export function createDesktop(game) {
       await wait(1.2); if (!still()) return;
       setDim(0.62, 1.4);
       await wait(1.3); if (!still()) return;
-      place(r); setGame('windowed', variant);
+      place(r); setGame('windowed', variant); emit('desktop:opening', { variant });
       gwin.classList.add('is-opening');
       await done(animate(gwin, [{ opacity: 0, transform: 'translateY(14px) scale(0.94)' }, { opacity: 1, transform: 'none' }], { duration: 900, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' }));
     } else if (variant === 'blinds') {
@@ -361,7 +362,7 @@ export function createDesktop(game) {
       stripes.classList.add('is-on');
       setDim(0.4, 1.6);
       await wait(0.6); if (!still()) return;
-      place(r); setGame('windowed', variant);
+      place(r); setGame('windowed', variant); emit('desktop:opening', { variant });
       await done(animate(gwin, [{ opacity: 0, filter: 'brightness(1.4) saturate(0.6)' }, { opacity: 1, filter: 'none' }], { duration: 1600, easing: 'ease-out' }));
     } else if (variant === 'spreadsheet') {
       // The zeros fill with colour on their own until the grid is a little picture of a tree and a sheep,
@@ -373,7 +374,7 @@ export function createDesktop(game) {
       await wait(0.8); if (!still()) return;
       const from = sheet && sheet.gridRect ? sheet.gridRect() : r;
       setDim(0.42, 1);
-      place(r); setGame('windowed', variant);
+      place(r); setGame('windowed', variant); emit('desktop:opening', { variant });
       const sx = from.w / r.w, sy = from.h / r.h;
       const tx = from.x - r.x, ty = from.y - r.y;
       gwin.style.transformOrigin = '0 0';
@@ -393,7 +394,7 @@ export function createDesktop(game) {
       if (!still()) return;
       await wait(0.5); if (!still()) return;
       setDim(0.5, 1);
-      place(r); setGame('windowed', variant);
+      place(r); setGame('windowed', variant); emit('desktop:opening', { variant });
       await done(animate(gwin, [{ clipPath: 'inset(0 0 100% 0 round 8px)' }, { clipPath: 'inset(0 0 0% 0 round 8px)' }], { duration: 1500, easing: 'cubic-bezier(0.4, 0.1, 0.3, 1)' }));
     } else if (layerNow() === 'game') {
       // 'final' over the live game: the window is simply there, ready to refuse to close.
@@ -405,7 +406,7 @@ export function createDesktop(game) {
       await wait(0.4); if (!still()) return;
       setDim(0.45, 1.6);
       await wait(0.9); if (!still()) return;
-      place(r); setGame('windowed', variant);
+      place(r); setGame('windowed', variant); emit('desktop:opening', { variant });
       await done(animate(gwin, [{ opacity: 0, transform: 'scale(0.86)' }, { opacity: 1, transform: 'scale(1.015)', offset: 0.75 }, { opacity: 1, transform: 'none' }], { duration: 1400, easing: 'cubic-bezier(0.25, 0.8, 0.3, 1)' }));
     }
     if (!still()) return;
