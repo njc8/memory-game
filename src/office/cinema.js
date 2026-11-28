@@ -589,7 +589,7 @@ function createWipePainter() {
     }
   }
 
-  function hide() { if (shown) { canvas.style.display = 'none'; shown = false; } forWipe = null; }
+  function hide() { if (shown) { canvas.style.display = 'none'; shown = false; } }
   // The noise fields take a few tens of ms: build them while the title card is up, not on a wipe's first frame.
   const soon = typeof requestIdleCallback === 'function' ? f => requestIdleCallback(f, { timeout: 3000 }) : f => setTimeout(f, 1200);
   soon(fit);
@@ -604,37 +604,52 @@ function createWipePainter() {
   // Watercolour on warm paper: each pigment darkens the paper by its density (heavier where the wash dries at
   // its edge, grainy inside). Sky above, the lake's blue across the middle, meadow greens below, and a golden
   // bloom where the paint comes from: the island, before it is the island.
-  function drawPaint(c, r, origin) {
-    const ox = origin ? origin.x : 0.5, oy = origin ? origin.y : 0.5, asp = W / H;
+  // Everything but the moving edges is fixed for a wipe, so it is worked out once when the wipe starts: the
+  // two fronts (fC where the bloom reaches, fR where it soaks away) and the colour as A - edge * B (the
+  // density is linear in the edge term). A frame then only compares and blends.
+  let fC = null, fR = null, cA = null, cB = null, prepared = null;
+  function preparePaint(w) {
+    const n = W * H;
+    if (!fC || fC.length !== n) { fC = new Float32Array(n); fR = new Float32Array(n); cA = new Float32Array(n * 3); cB = new Float32Array(n * 3); }
+    const origin = w.origin, ox = origin ? origin.x : 0.5, oy = origin ? origin.y : 0.5, asp = W / H;
     const far = Math.max(Math.hypot(ox * asp, oy), Math.hypot((1 - ox) * asp, oy), Math.hypot(ox * asp, 1 - oy), Math.hypot((1 - ox) * asp, 1 - oy));
-    const thrC = -0.4 + c * 1.85, thrR = -0.4 + r * 1.85;
-    const [gr, gg, gb] = PAINT_GROUND;
+    const [gr, gg, gb] = PAINT_GROUND, EDGE = 0.38;
     for (let y = 0, i = 0; y < H; y++) {
       const fy = y / H, dy = fy - oy;
       for (let x = 0; x < W; x++, i++) {
         const dx = (x / W - ox) * asp, rad = Math.sqrt(dx * dx + dy * dy) / far;
-        const eC = thrC - (rad + (n1[i] - 0.5) * 0.75);
-        if (eC <= 0) { px[i] = 0; continue; }
-        let a = eC < 0.03 ? eC / 0.03 : 1, edge = eC < 0.09 ? 1 - eC / 0.09 : 0;
-        if (r > 0) {
-          const eR = rad + (n2[i] - 0.5) * 0.75 - thrR;
-          if (eR <= 0) { px[i] = 0; continue; }
-          if (eR < 0.03) a *= eR / 0.03;
-          if (eR < 0.09) edge = Math.max(edge, 1 - eR / 0.09);
-        }
+        fC[i] = rad + (n1[i] - 0.5) * 0.75;
+        fR[i] = rad + (n2[i] - 0.5) * 0.75;
         // which wash: by height in the frame, bent by a slow field
         const v = fy + (n3[i] - 0.5) * 0.34;
-        const toLake = smooth((v - 0.3) / 0.16), toMeadow = smooth((v - 0.47) / 0.12), toDeep = smooth((v - 0.7) / 0.25 + (n2[i] - 0.5) * 0.6);
+        const toLake = smooth((v - 0.3) / 0.16), toMeadow = smooth((v - 0.47) / 0.12), toDeep = smooth((v - 0.7) / 0.25 + (n2[i] - 0.5) * 0.6) * 0.7;
         let pr = SKY[0] + (LAKE[0] - SKY[0]) * toLake, pg = SKY[1] + (LAKE[1] - SKY[1]) * toLake, pb = SKY[2] + (LAKE[2] - SKY[2]) * toLake;
         pr += (MEADOW[0] - pr) * toMeadow; pg += (MEADOW[1] - pg) * toMeadow; pb += (MEADOW[2] - pb) * toMeadow;
-        pr += (DEEP[0] - pr) * toDeep * 0.7; pg += (DEEP[1] - pg) * toDeep * 0.7; pb += (DEEP[2] - pb) * toDeep * 0.7;
-        const sun = Math.max(0, 1 - rad / 0.42) * (0.75 + 0.25 * n1[i]);
-        pr += (SUN[0] - pr) * sun * sun; pg += (SUN[1] - pg) * sun * sun; pb += (SUN[2] - pb) * sun * sun;
-        // density: granulation inside, a darker dried rim at the edge, a breath of grain
-        const d = Math.min(1, 0.72 + 0.3 * (n1[i] - 0.5) + 0.38 * edge + 0.05 * (grain[i] - 0.5));
-        const R = gr * (1 - d * (1 - pr / 255)), G = gg * (1 - d * (1 - pg / 255)), Bl = gb * (1 - d * (1 - pb / 255));
-        px[i] = ((a * 255) << 24) | (clamp(Bl, 0, 255) << 16) | (clamp(G, 0, 255) << 8) | clamp(R, 0, 255);
+        pr += (DEEP[0] - pr) * toDeep; pg += (DEEP[1] - pg) * toDeep; pb += (DEEP[2] - pb) * toDeep;
+        const sun = Math.max(0, 1 - rad / 0.42) * (0.75 + 0.25 * n1[i]), s2 = sun * sun;
+        pr += (SUN[0] - pr) * s2; pg += (SUN[1] - pg) * s2; pb += (SUN[2] - pb) * s2;
+        // density: granulation inside and a breath of grain, plus EDGE more at a drying rim
+        const d = Math.min(1 - EDGE, 0.72 + 0.3 * (n1[i] - 0.5) + 0.05 * (grain[i] - 0.5)), j = i * 3;
+        cA[j] = gr * (1 - d * (1 - pr / 255)); cB[j] = gr * EDGE * (1 - pr / 255);
+        cA[j + 1] = gg * (1 - d * (1 - pg / 255)); cB[j + 1] = gg * EDGE * (1 - pg / 255);
+        cA[j + 2] = gb * (1 - d * (1 - pb / 255)); cB[j + 2] = gb * EDGE * (1 - pb / 255);
       }
+    }
+  }
+  function drawPaint(c, r) {
+    const thrC = -0.4 + c * 1.85, thrR = -0.4 + r * 1.85, reveal = r > 0;
+    for (let i = 0, n = W * H; i < n; i++) {
+      const eC = thrC - fC[i];
+      if (eC <= 0) { px[i] = 0; continue; }
+      let a = eC < 0.03 ? eC / 0.03 : 1, edge = eC < 0.09 ? 1 - eC / 0.09 : 0;
+      if (reveal) {
+        const eR = fR[i] - thrR;
+        if (eR <= 0) { px[i] = 0; continue; }
+        if (eR < 0.03) a *= eR / 0.03;
+        if (eR < 0.09 && 1 - eR / 0.09 > edge) edge = 1 - eR / 0.09;
+      }
+      const j = i * 3;
+      px[i] = ((a * 255) << 24) | ((cA[j + 2] - edge * cB[j + 2]) << 16) | ((cA[j + 1] - edge * cB[j + 1]) << 8) | (cA[j] - edge * cB[j]);
     }
   }
 
@@ -662,16 +677,23 @@ function createWipePainter() {
     }
   }
 
+  let drawnC = -1, drawnR = -1;
   function draw(w) {
-    if (!w || w.phase === 'wait') { hide(); return; }
+    if (!w) { hide(); return; }
     const t0 = performance.now();
     if (forWipe !== w) {
-      forWipe = w;
+      forWipe = w; drawnC = drawnR = -1;
       paper = readRgb('--paper-rgb', paper); ink = readRgb('--ink-rgb', ink);
     }
+    const size = W * H;
     fit();
+    // the dolly's cover waits for its moment: get the paint ready meanwhile
+    if (w.kind === 'paint' && (prepared !== w || size !== W * H)) { preparePaint(w); prepared = w; drawnC = -1; }
+    if (w.phase === 'wait') { hide(); return; }
     const { c, r } = progress(w);
-    if (w.kind === 'paper') drawPaper(c, r); else drawPaint(c, r, w.origin);
+    if (c === drawnC && r === drawnR && shown) return;        // a held cover does not change
+    drawnC = c; drawnR = r;
+    if (w.kind === 'paper') drawPaper(c, r); else drawPaint(c, r);
     ctx.putImageData(img, 0, 0);
     if (!shown) { canvas.style.display = 'block'; shown = true; }
     const ms = performance.now() - t0;
