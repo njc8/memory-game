@@ -30,6 +30,7 @@
 //                            from after the ending)
 //   meadowDesk {x, y, z, yaw, box}   the desk in island space (box: interaction's rayDesk shape)
 //   hitMeadowDesk(o, d, max) where a ray meets the meadow desk: {distance, part} or null (after placing it)
+//                            Once placed, the desk with its computer is a solid box in game.world.boxes.
 //   update(dt)               every frame (main.js), cheap: animations and, when something changed, a rebuild
 //
 // The whole office stands in the island's own coordinates: its chair is the meadow desk's cell
@@ -352,10 +353,23 @@ export function createOffice(game) {
   const deskCentre = W({ x: O.DESK_CELL.x, y: O.FLOOR_Y, z: 2.585 });
   const meadowDesk = { x: deskCentre.x, y: deskCentre.y, z: deskCentre.z, yaw: place.yaw, box: { width: 2.25, depth: 1.15, height: 1.56, ahead: 0 } };
   let meadow = null;
+  // The desk (and the computer on it) is solid in the meadow: one box round both, too tall to step or jump
+  // onto (physics.js world.boxes). The chair is left free, so you can never be stuck standing up from it.
+  function deskBox() {
+    const parts = O.FURNITURE_BOXES.filter(q => q.part === 'desk' || q.part === 'computer');
+    const lo = { x: Infinity, y: Infinity, z: Infinity }, hi = { x: -Infinity, y: -Infinity, z: -Infinity };
+    for (const q of parts) for (const c of [q.min, q.max]) {
+      const w = place.toWorld({ x: c[0], y: c[1], z: c[2] });
+      for (const k of ['x', 'y', 'z']) { lo[k] = Math.min(lo[k], w[k]); hi[k] = Math.max(hi[k], w[k]); }
+    }
+    return { x0: lo.x, y0: lo.y, z0: lo.z, x1: hi.x, y1: hi.y, z1: hi.z, what: 'meadow desk' };
+  }
   function placeMeadowDesk() {
     if (S.placed) return true;
     S.placed = true;
     S.peel = 1; tweens.delete('peel');
+    const w = game.world;
+    if (w) { if (!Array.isArray(w.boxes)) w.boxes = []; if (!w.boxes.some(q => q.what === 'meadow desk')) w.boxes.push(deskBox()); }
     const isle = R.scene;
     root.visible = false;
     for (const c of hidden) if (R.chunks) R.chunks.unhide(c.x, c.y, c.z);
