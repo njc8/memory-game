@@ -92,6 +92,9 @@ export const STORY = {
   flicker: [0.12, 0.22, 0.1, 0.45], dripRise: 4,
   // interruption 5: the morning comes through the blinds, then the window opens
   dawnRise: 3, dawnHold: 1.2,
+  // coming back into the island for chapters 1 (resumed), 3 and 5: turned toward the way, looking a little down
+  // at the ground it is painted on (chapter 5: this many steps along the old walk from its nearest step)
+  aimPitch: -0.12, aimAhead: 8,
   // chapter 5: you are in the old mine within this many blocks of its doorway, at the chest within this
   mineNear: 9, chestNear: 4.5,
   // the painted path

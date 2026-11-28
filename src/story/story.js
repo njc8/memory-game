@@ -224,9 +224,27 @@ export function createStory(game, places = game.places) {
   }
   const fits = at => !!at && finite(at.x, at.y, at.z) && world.inBounds(Math.floor(at.x), Math.floor(at.y), Math.floor(at.z))
     && standable(world, Math.floor(at.x), Math.floor(at.y + 0.01), Math.floor(at.z));
-  // Into the island: where you left it, or the first spot.
-  function placeInGame() {
-    place(fits(gamePos) ? gamePos : gameSpawn);
+  // Into the island: where you left it, or the first spot; turned (under the paint, so never a visible snap)
+  // toward where the chapter's painted way leads, when it leads somewhere.
+  function placeInGame(ch) {
+    const at = { ...(fits(gamePos) ? gamePos : gameSpawn) };
+    const aim = chapterAim(ch, at);
+    if (aim) { at.yaw = yawTo(at, aim.x + 0.5, aim.z + 0.5); at.pitch = STORY.aimPitch; }
+    place(at);
+  }
+  function chapterAim(ch, at) {
+    const p = me(), has = k => !!(p && p.unlocked && p.unlocked.has(k));
+    try {
+      if (ch === 1 && gamePos) return nearestTree(world, at, { radius: 32 });
+      if (ch === 3 && !has('coal') && !has('torch')) return nearestBlock(world, at, ['coal_ore'], { radius: 44, below: 10, above: 14, exposed: true });
+      if (ch === 5) {
+        const walk = mineWalk();
+        if (walk) { const n = nearestOnRoute(walk, at, 0); return walk[Math.min(walk.length - 1, Math.max(0, n.i) + STORY.aimAhead)]; }
+        const m = P.mine && (P.mine.mouth || P.mine.entrance);
+        return m && finite(m.x, m.z) ? m : null;
+      }
+    } catch (e) { warn('could not turn toward the way', e); }
+    return null;
   }
 
   // ---------------------------------------------------------------- time of day
@@ -351,14 +369,14 @@ export function createStory(game, places = game.places) {
     setStep('enter');
     await cue(cinema, 'dollyIntoMonitor', [STORY.dolly], STORY.dolly);
     flip('game');
-    placeInGame();
+    placeInGame(ch);
     chapterTime(ch);
     await cue(cinema, 'wipe', ['paint', STORY.wipe], STORY.wipe);
     startPlay(ch);
   }
   function enterNow(ch) {
     flip('game');
-    placeInGame();
+    placeInGame(ch);
     chapterTime(ch);
     startPlay(ch);
   }

@@ -390,6 +390,22 @@ test('chapter 5\'s nudges lead to the kid\'s chest: the colour, the old torches,
   assert.equal(s.story.state.nudge, 'Hold left click on the old chest.');
 });
 
+test('coming back into the island for chapter 5 you face the way into the old mine', async () => {
+  const s = setup();
+  const walk = [];
+  for (let x = 70; x >= 40; x--) walk.push({ x, y: G + 1, z: 64 });
+  for (let z = 65; z <= 89; z++) walk.push({ x: 40, y: G + 1, z });
+  s.places.mine.route = walk;
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  s.me.yaw = 0;                                                  // looking north
+  await intoChapter(s);
+  // back in the yard (70.5, 64.5): the walk's nearest step is x 70; eight on is x 62, west (a touch north)
+  const fx = -Math.sin(s.me.yaw), fz = -Math.cos(s.me.yaw);
+  assert.ok(fx < -0.9 && fz < 0, 'facing west along the walk: ' + fx.toFixed(2) + ', ' + fz.toFixed(2));
+  assert.equal(s.me.pitch, STORY.aimPitch);
+});
+
 test('chapter 5 follows the walk lane W found into the mine, joining it from wherever you are', async () => {
   const s = setup();
   // W's walk: from the yard (70, 64) west along z 64 to x 40, then south down x 40 to the chest's door (z 89)
