@@ -18,6 +18,13 @@ export const CONTROLS = [
   { keys: ['Esc'], action: 'pause' },
 ];
 
+// The panel at the office desk (story mode, layer 'office'): you cannot walk, only use the computer and turn
+// your head. The pointer is free there, so the mouse is the cursor on the screen.
+export const OFFICE_CONTROLS = [
+  { keys: ['Mouse'], action: 'use the computer' },
+  { keys: ['Drag'], action: 'look around' },
+];
+
 // The panel for this world's rules. Multiplayer (creative) flies: a double tap on Space, Shift to come down.
 export function controlsFor({ creative = false } = {}) {
   if (!creative) return CONTROLS;

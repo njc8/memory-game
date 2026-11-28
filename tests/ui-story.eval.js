@@ -1,8 +1,7 @@
-// Smoke eval for lane J (body of an async function: game, sleep, shot). The title's mode picker and join
-// form, the host and join first cards, the room code on pause, the story's two pages driven by a fake
-// game.story and story:* events (refill, strike-through, ticks, night, balance, the ending card), the
-// creature name card and a name floating above a sheep. Prints the URLs the buttons asked for and the
-// per-frame cost of the story pages and the floating words.
+// Smoke eval for the title and the creature names (body of an async function: game, sleep, shot). The
+// title's mode picker and join form, the host and join first cards, the room code on pause, the creature
+// name card and a name floating above a sheep. Prints the URLs the buttons asked for and the per-frame
+// cost of the story pages and the floating words.
 //   node tests/smoke.mjs --lane J --port 8202 --out /private/tmp/claude-501/gallery-J/shots --eval tests/ui-story.eval.js
 const out = { nav: [], checks: {}, cost: {} };
 const $ = sel => document.querySelector(sel);
@@ -72,73 +71,13 @@ game.net = realNet;
 game.menus.hideAll();
 game.debugPlay();
 
-// ---------------------------------------------------------------- the story pages, from a fake engine
-const ui = game.storyUi;
-out.checks.storyUi = !!(ui && !ui.isStub);
+// (the story's own pages, the goal line, the thought and Things to do, are proved by tests/story-ui.eval.js)
 const realStory = game.story;
-const st = { phase: 'prologue', items: {}, ticks: 0, inbox: 12, colour: 0 };
-game.story = { state: st, update() {}, toJSON: () => st, fromJSON() {} };
 const me = game.localPlayer, keepT = game.time.t, keepSpeed = game.time.speed;
-game.time.speed = 0; game.time.t = 0.33;
 const keepCtl = game.controller.update;
 const W = game.world, sp = W.spawn;
-await sleep(400);
-await shot('j-10-prologue');
-const bump = async n => { st.inbox += n; game.bus.emit('story:inbox', { count: st.inbox }); };
-await bump(2); await sleep(180);
-await shot('j-11-inbox-arriving');
-await sleep(800); await bump(2); await sleep(900);
-await shot('j-12-inbox-16');
-out.checks.inboxText = $('.st-count').textContent;
 
-st.phase = 'outside'; game.time.speed = 0;
-game.bus.emit('story:phase', { phase: 'outside' });
-await sleep(420);
-await shot('j-13-strike-drawing');
-await sleep(1800);
-await shot('j-14-outside');
-const tick = id => { st.items[id] = { done: true, at: game.clock() }; st.ticks++; st.colour = st.ticks / 12; game.bus.emit('story:tick', { id, ticks: st.ticks }); };
-tick('punch_tree');
-await sleep(200);
-await shot('j-15-tick-drawing');
-await sleep(600);
-tick('name_sheep'); await sleep(500); tick('sunset'); await sleep(500); tick('diamonds'); await sleep(900);
-await shot('j-16-four-ticks');
-await bump(1); await sleep(800);
-out.checks.outsideRows = $$('.st-row').length;
-
-game.time.t = 0.82;
-await sleep(1500);
-await shot('j-17-night');
-game.time.t = 0.33;
-await sleep(1200);
-
-for (const id of ['bad_house', 'first_night', 'dig_down', 'tower']) tick(id);
-st.phase = 'balanced'; game.bus.emit('story:phase', { phase: 'balanced' });
-await sleep(900);
-await shot('j-18-balanced');
-while (st.inbox > 0) { st.inbox = Math.max(0, st.inbox - 4); game.bus.emit('story:inbox', { count: st.inbox }); await sleep(250); }
-st.phase = 'done'; game.bus.emit('story:phase', { phase: 'done' });
-await sleep(600);
-await shot('j-19-inbox-zero');
-await sleep(2400);
-await shot('j-20-ending-card');
-out.checks.ending = $('.st-end') && !$('.st-end').hidden ? $('.st-end').innerText.replace(/\s+/g, ' ') : null;
-await sleep(9000);
-out.checks.endingGone = $('.st-end').hidden;
-await shot('j-21-done');
-
-// a fresh page loaded mid-story draws its state without animating (no strike being drawn, no card)
-const { createStoryUi } = await import('/src/ui/story-ui.js');
-out.checks.loadSnap = await (async () => {
-  const ui2 = createStoryUi(game);
-  ui2.update(0.016);
-  const el = ui2.el, ok = el.classList.contains('is-out') && el.dataset.phase === 'done' && el.querySelectorAll('.st-item[data-done=true]').length === 8;
-  el.remove();
-  return ok;
-})();
-
-// per-frame cost while idle in play
+// per-frame cost of the story pages while idle in play
 const timeIt = async (obj, key, ms) => {
   const f = obj[key], samples = [];
   obj[key] = function (...a) { const t0 = performance.now(); const r = f.apply(this, a); samples.push(performance.now() - t0); return r; };
@@ -147,9 +86,16 @@ const timeIt = async (obj, key, ms) => {
   samples.sort((a, b) => a - b);
   return { median: +samples[samples.length >> 1].toFixed(3), p95: +samples[Math.floor(samples.length * 0.95)].toFixed(3), max: +samples[samples.length - 1].toFixed(3), n: samples.length };
 };
+out.checks.storyUi = !!(game.storyUi && !game.storyUi.isStub);
 out.cost.storyUi = await timeIt(game.storyUi, 'update', 2000);
 
 // ---------------------------------------------------------------- naming a sheep, and its name in the air
+// Names float over the island: the story (v2 starts in the office) holds still while the island shows.
+const storyUpdate = realStory && realStory.update;
+if (realStory && !realStory.isStub) realStory.update = () => {};
+const keepLayer = game.layer;
+game.layer = 'game';
+game.debugPlay();
 // Out under the open sky (the story starts inside the cabin): a flat patch where a sheep 5 blocks ahead
 // stands level with us, looking west.
 let spot = null;
@@ -193,4 +139,6 @@ game.debugPlay();
 game.controller.update = keepCtl;
 game.time.t = keepT; game.time.speed = keepSpeed;
 game.story = realStory;
+if (realStory && storyUpdate) realStory.update = storyUpdate;
+game.layer = keepLayer;
 return out;

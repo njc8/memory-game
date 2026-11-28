@@ -6,10 +6,16 @@
 //   night  quieter, lower, slower phrases with long silences; the motif sometimes returns an octave down
 //   dawn   a bright arpeggio and a burst of birds (ambience.dawnChorus)
 //
+// Story mode adds the Memory Game's own tune (theory.js firstColourScore): playStory('first-colour', {full})
+// when the game window first appears in the office (soft) and at the ending (in full), and 'window', its
+// hook alone, each later time the window comes back. A story piece is never cut short: the day's phrases
+// wait for it, and a dusk or dawn piece that falls due while it plays is let go.
+// In the office (game.layer 'office') the island's music is silent: only the story's pieces play there.
+//
 // Notes are queued with their exact AudioContext times and turned into voices a quarter second ahead
 // (update() runs every frame), so long pieces never create hundreds of nodes up front.
 import { piano, bell, pad, rand } from './engine.js';
-import { mtof, dayPhrase, nightPhrase, dawnArpeggio, duskScore } from './theory.js';
+import { mtof, dayPhrase, nightPhrase, dawnArpeggio, duskScore, firstColourScore, windowHook } from './theory.js';
 
 const LOOKAHEAD = 0.3;
 const BASE_LEVEL = 0.85;
@@ -17,7 +23,8 @@ const BASE_LEVEL = 0.85;
 export function createMusic(E, game, S, amb) {
   const ctx = E.ctx, bus = E.buses.music;
   const q = [];                                  // {t, ev}, sorted by t
-  const st = { phase: null, nextAt: 0, left: 0, chord: 0, piece: null, pieceEnd: 0, level: -1, cutoff: -1, wasDimmed: false, counts: { day: 0, night: 0, dusk: 0, dawn: 0 } };
+  const st = { phase: null, nextAt: 0, left: 0, chord: 0, piece: null, pieceEnd: 0, story: null, storyEnd: 0, storyAt: -9, level: -1, cutoff: -1, wasDimmed: false, counts: { day: 0, night: 0, dusk: 0, dawn: 0, 'first-colour': 0, window: 0 } };
+  const island = () => !game.layer || game.layer === 'game';
 
   function schedule(events, t0) {
     for (const ev of events) q.push({ t: t0 + ev.t, ev });
@@ -51,8 +58,27 @@ export function createMusic(E, game, S, amb) {
     st.counts[name]++;
   }
 
+  // The story's pieces. The same piece asked for twice at once (a direct call and its bus event) plays once.
+  function playStory(name, { full = false } = {}, t0 = ctx.currentTime + 0.1) {
+    const key = name + (full ? ':full' : '');
+    if (st.story === key && t0 - st.storyAt < 2) return false;
+    let events, length;
+    if (name === 'first-colour') { const s = firstColourScore({ full }); events = s.events; length = s.length; }
+    else if (name === 'window') { events = windowHook(); length = 3.2; }
+    else return false;
+    q.length = 0;                                 // whatever was still pending gives way to the story
+    schedule(events, t0);
+    st.story = key; st.storyAt = t0; st.storyEnd = t0 + length;
+    st.piece = name; st.pieceEnd = t0 + length;
+    st.left = 0; st.nextAt = Math.max(st.nextAt, st.pieceEnd + (full ? rand(30, 50) : rand(10, 20)));
+    st.counts[name]++;
+    return true;
+  }
+  const storyPlaying = now => now < st.storyEnd;
+
   function onPhase(phase, prev, now) {
-    if (prev === null) { st.nextAt = now + rand(3, 7); st.left = 0; return; }   // first look: a phrase soon
+    if (prev === null) { st.nextAt = Math.max(st.nextAt, now + rand(3, 7)); st.left = 0; return; }   // first look: a phrase soon
+    if (storyPlaying(now)) { st.left = 0; return; }                // the story's tune is never cut short
     if (phase === 'dusk') { startPiece('dusk', now + 1.2); st.left = 0; st.nextAt = st.pieceEnd + rand(25, 45); }
     else if (phase === 'night') { st.left = 0; st.nextAt = Math.max(st.nextAt, now + rand(20, 40)); }
     else if (phase === 'dawn') { startPiece('dawn', now + 0.6); st.left = 0; st.nextAt = st.pieceEnd + rand(25, 45); }
@@ -70,11 +96,13 @@ export function createMusic(E, game, S, amb) {
     state: st,
     get queued() { return q.length; },
     startPiece(name, t0 = ctx.currentTime + 0.1) { startPiece(name, t0); },
+    playStory,
 
     update() {
       const now = ctx.currentTime;
       const phase = game.time && game.time.phase ? game.time.phase() : 'day';
-      if (phase !== st.phase) { const prev = st.phase; st.phase = phase; onPhase(phase, prev, now); }
+      // the island's day turns only while you are in it; in the office its phases are not news
+      if (phase !== st.phase) { const prev = st.phase; st.phase = phase; if (island()) onPhase(phase, prev, now); }
       setLevels(now);
 
       // Losing the thread stops the music; waking brings it back after a while.
@@ -92,6 +120,7 @@ export function createMusic(E, game, S, amb) {
 
       if (now < st.pieceEnd || now < st.nextAt) return;
       st.piece = null;
+      if (!island()) { st.nextAt = now + rand(3, 7); return; }     // the office has no music of its own
       const night = phase === 'night' || phase === 'dusk';
       if (st.left <= 0) st.left = night ? 1 + ((Math.random() * 3) | 0) : 2 + ((Math.random() * 3) | 0);
       schedule(night ? nightPhrase(st.chord++) : dayPhrase(st.chord++), now + 0.1);

@@ -2,7 +2,6 @@
 // on the highlands), pumpkin patches at the forest edge, flower clusters and tall grass.
 // Trunks stand only on grass or dirt and leaves only fill air, so nothing overwrites the world.
 import { smooth, hash2 } from './noise.js';
-import { NO_FLOWERS } from './gen-story.js';
 
 // Sixteen compass directions (unit vectors written out, so no trig is needed).
 const DIRS16 = [[1, 0], [0.924, 0.383], [0.707, 0.707], [0.383, 0.924], [0, 1], [-0.383, 0.924], [-0.707, 0.707], [-0.924, 0.383],
@@ -49,8 +48,9 @@ function plantTrees(ctx) {
     if (roll >= wOak + wBirch + wPine) continue;
     const g = ground[i], id = ctx.world.get(x, g, z);
     if ((id !== B.grass && id !== B.dirt) || g <= sea + 1 || g !== ctx.H[i] || ctx.reserved[i]) continue;
-    // no tree (leaves included) within 8 blocks of the cabin's walls, no trunk within 4 of spawn
-    if ((x - c.x) ** 2 + (z - c.z) ** 2 < 12.5 * 12.5 || (x - spx) ** 2 + (z - spz) ** 2 < 5 * 5) continue;
+    // no tree (leaves included) within 8 blocks of the cabin's walls, measured square like the walls
+    // (the walls are 2 from the middle and a canopy reaches 3 from its trunk), no trunk within 4 of spawn
+    if (Math.max(Math.abs(x - c.x), Math.abs(z - c.z)) < 13 || (x - spx) ** 2 + (z - spz) ** 2 < 5 * 5) continue;
     let crowded = false;
     for (let dz = -2; dz <= 2 && !crowded; dz++) for (let dx = -2; dx <= 2; dx++) if (taken[(z + dz) * sx + x + dx]) { crowded = true; break; }
     if (crowded) continue;
@@ -184,7 +184,7 @@ export function flowersAndGrass(ctx) {
     let got = 0;
     for (let t = 0; t < n * 3 && got < n; t++) {
       const fx = x + rand.int(5) - 2, fz = z + rand.int(5) - 2, g = open(fx, fz);
-      if (g < 0 || ctx.reserved[fz * sx + fx] & NO_FLOWERS) continue;   // the story flower stays the only one near the door
+      if (g < 0) continue;
       ctx.world.setRaw(fx, g + 1, fz, id);
       got++;
     }

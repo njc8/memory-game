@@ -1,101 +1,68 @@
-/* Lane J (phase 2): the story's two pages, the ending card, the mode picker and join form, the room code,
-   the creature name editor and the names that float above creatures.
-   Paper and ink come only from the base.css tokens, so the notebook and the cards follow the time of day.
-   The one exception on purpose is the work list: it is the only digital thing in the game, a cool grey
-   notification panel in clean system type, so it keeps its own --work-* greys (they dim a little at night).
+/* Story mode v2 (lane S): the chapter's goal line, its nudge, the character's one thought, and after the
+   ending the crayon notebook as "Things to do". The mode picker, join form, room code, name card and the
+   names floating above creatures (lane J, phase 2) follow below.
+   Paper and ink come only from the base.css tokens, so everything follows the time of day.
    Crayon colours live in the doodle canvases (src/ui/story-crayon.js), like --hurt and --glow.
-   Stacking inside #ui: story pages 0 (with the HUD), floating names 1, ending card 3, menus 10.
+   Stacking inside #ui: goal, nudge and notebook 0 (with the HUD), floating names 1, thought 3, menus 10.
    No coloured strip on one edge of anything: colour is carried by fills, dots and glyphs. */
 
-/* ================================================================ the story column (top right, under the time dial) */
-#ui > .st-story {
+/* ================================================================ the goal line (where the HUD's goal sits) */
+#ui > .st-goalbox {
   position: fixed; z-index: 0; pointer-events: none;
-  right: max(16px, env(safe-area-inset-right, 0px)); top: 104px;
-  display: grid; justify-items: end; gap: 14px; transform-origin: top right;
+  left: 50%; top: clamp(150px, 21vh, 230px); transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 6px; width: max-content; max-width: calc(100vw - 32px);
 }
-#ui > .st-story * { pointer-events: none; }
-
-/* ---------------------------------------------------------------- the work list: grey, typed, tidy */
-.st-work {
-  --work-bg: rgba(237, 239, 242, 0.94);
-  --work-head: rgba(226, 229, 234, 0.96);
-  --work-text: #464a51;
-  --work-quiet: #8a9099;
-  --work-line: rgba(52, 58, 66, 0.11);
-  --work-dot: #7d8ea6;
-  --font-work: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  position: relative; box-sizing: border-box; width: 258px; overflow: hidden;
-  background: var(--work-bg); color: var(--work-text);
-  border: 1px solid rgba(40, 44, 50, 0.12); border-radius: 7px;
-  box-shadow: 0 8px 22px rgba(18, 22, 28, 0.16), 0 1px 2px rgba(18, 22, 28, 0.08);
-  font: 400 12.5px/1.3 var(--font-work); letter-spacing: 0; -webkit-font-smoothing: antialiased;
-  transform-origin: top right;
-  transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.3, 0.8, 0.3, 1);
+#ui > .st-goalbox * { pointer-events: none; }
+.st-goal {
+  display: flex; align-items: center; gap: 8px; max-width: 100%;
+  font: 700 23px/1.1 var(--font-hand); color: var(--ink);
+  text-shadow: 0 0 10px var(--paper), 0 0 3px var(--paper), 0 0 1px var(--paper);
 }
-.st-story[data-night="true"] .st-work { --work-bg: rgba(214, 218, 226, 0.84); --work-head: rgba(204, 209, 218, 0.9); }
-.st-work-head {
-  display: flex; align-items: center; gap: 8px; padding: 8px 12px 7px;
-  background: var(--work-head); border-bottom: 1px solid var(--work-line);
-  font-weight: 600; font-size: 13px;
+.st-goal-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--glow); border: 1.5px solid var(--ink); flex: none; transition: background-color 0.4s ease; }
+.st-goal.is-done .st-goal-dot { background: transparent; }
+.st-goal-wrap { position: relative; display: block; min-width: 0; }
+.st-goal-text { display: inline-block; white-space: nowrap; }
+.st-goal-strike { position: absolute; left: -5px; top: 50%; transform: translateY(-50%); }
+.st-goal.is-in { animation: st-goal-in 0.8s ease-out both; }
+@keyframes st-goal-in { from { opacity: 0; transform: translateY(6px); } }
+.st-goal.is-out, .st-nudge.is-out { opacity: 0; transition: opacity 1.1s ease; }
+
+.st-nudge {
+  margin: 0; font: 600 14px/1.3 var(--font-body); color: var(--ink); opacity: 0.78; text-align: center;
+  text-shadow: 0 0 8px var(--paper), 0 0 3px var(--paper), 0 0 1px var(--paper);
 }
-.st-env { display: block; width: 15px; height: 11px; color: var(--work-quiet); flex: none; }
-.st-env svg { display: block; width: 100%; height: 100%; }
-.st-count { display: inline-block; font-variant-numeric: tabular-nums; transform-origin: left center; }
-.st-count.is-bump { animation: st-bump 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
-@keyframes st-bump { 30% { transform: scale(1.12); } }
+.st-nudge.is-in { animation: st-nudge-in 1.2s ease-out both; }
+@keyframes st-nudge-in { from { opacity: 0; } }
 
-.st-pin {
-  display: flex; align-items: center; gap: 8px; padding: 7px 12px;
-  border-bottom: 1px solid var(--work-line); font-weight: 600; white-space: nowrap;
+/* ================================================================ the thought: once, in the middle, quiet */
+#ui > .st-thought {
+  position: fixed; z-index: 3; pointer-events: none; margin: 0;
+  left: 50%; top: 58vh; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px);
+  font: 700 40px/1.1 var(--font-hand); color: var(--ink); text-align: center;
+  text-shadow: 0 0 14px var(--paper), 0 0 5px var(--paper), 0 0 1px var(--paper);
 }
-.st-pin-glyph { display: block; width: 9px; height: 9px; flex: none; color: var(--work-dot); }
-.st-pin[data-kind="clear"] .st-pin-glyph { width: 12px; height: 12px; color: var(--work-quiet); }
-.st-pin-glyph svg { display: block; width: 100%; height: 100%; }
-.st-pin-text { overflow: hidden; text-overflow: ellipsis; }
+#ui > .st-thought.is-in { animation: st-thought-in 1.4s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+@keyframes st-thought-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+#ui > .st-thought.is-out { opacity: 0; transform: translate(-50%, -6px); transition: opacity 1.1s ease, transform 1.1s ease; }
 
-.st-rows { list-style: none; margin: 0; padding: 0; }
-.st-row {
-  display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; align-items: center; gap: 9px;
-  padding: 6px 12px; max-height: 40px; box-sizing: border-box; overflow: hidden; white-space: nowrap;
-  border-bottom: 1px solid var(--work-line);
-}
-.st-row:last-child { border-bottom-color: transparent; }
-.st-dot { display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--work-dot); }
-.st-subj { overflow: hidden; text-overflow: ellipsis; }
-.st-time { color: var(--work-quiet); font-size: 11px; font-variant-numeric: tabular-nums; }
-.st-row.is-new { animation: st-row-in 0.45s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
-@keyframes st-row-in { from { max-height: 0; padding-top: 0; padding-bottom: 0; opacity: 0; transform: translateY(-8px); } }
-.st-row.is-done { animation: st-row-done 0.55s ease-in forwards; }
-@keyframes st-row-done {
-  45% { opacity: 0.5; transform: translateX(16px); max-height: 40px; padding-top: 6px; padding-bottom: 6px; }
-  to { opacity: 0; transform: translateX(26px); max-height: 0; padding-top: 0; padding-bottom: 0; }
-}
-.st-row.is-gone { animation: st-row-gone 0.45s ease forwards; }
-@keyframes st-row-gone { to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; } }
-
-/* the pencil line drawn through it all when you step outside; when the day is done the work is not crossed
-   out any more (it would cross out "All caught up"): both lists live in one day */
-.st-strike { position: absolute; left: 0; top: 0; transition: opacity 1.4s ease; }
-.st-story[data-phase="done"] .st-strike { opacity: 0; }
-
-/* once you are outside, the work list steps back */
-.st-story.is-out .st-work { opacity: 0.7; transform: scale(0.94); }
-.st-story[data-phase="done"].is-out .st-work { opacity: 0.86; }
-
-/* ---------------------------------------------------------------- the notebook page: crayon, no words */
-.st-book {
+/* ================================================================ Things to do: the notebook page, crayon */
+#ui > .st-book {
+  position: fixed; z-index: 0; pointer-events: none;
+  right: max(16px, env(safe-area-inset-right, 0px)); top: 104px; transform-origin: top right;
   filter: drop-shadow(0 7px 14px rgba(20, 14, 8, 0.18)) drop-shadow(0 1px 1px rgba(20, 14, 8, 0.12));
-  opacity: 0; transform: translateX(calc(100% + 48px)) rotate(7deg); transform-origin: 70% 0;
-  transition: transform 0.9s cubic-bezier(0.2, 0.9, 0.25, 1.06), opacity 0.4s ease;
+  transform: rotate(1.3deg);
 }
-.st-story.is-out .st-book { opacity: 1; transform: rotate(1.3deg); }
+#ui > .st-book * { pointer-events: none; }
+#ui > .st-book.is-in { animation: st-book-in 1.1s cubic-bezier(0.2, 0.9, 0.25, 1.06) both; }
+@keyframes st-book-in { from { opacity: 0; transform: translateX(calc(100% + 48px)) rotate(7deg); } }
 .st-page {
   box-sizing: border-box; padding: 19px 12px 11px;
   background-color: rgba(var(--paper-rgb), 0.97);
   /* wide-ruled, like the notebook it was torn from */
   background-image: repeating-linear-gradient(transparent 0 29px, rgba(var(--ink-rgb), 0.1) 29px 30px);
-  background-position: 0 18px;
+  background-position: 0 48px;
 }
+.st-book-title { margin: 2px 4px 6px; font: 700 26px/1 var(--font-hand); color: var(--ink); transform: rotate(-1.5deg); transform-origin: left center; }
 .st-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 112px); gap: 2px 8px; }
 .st-item { position: relative; width: 112px; height: 58px; }
 .st-art { position: absolute; left: 0; top: 0; }
@@ -107,32 +74,13 @@
 .st-item.is-ticked { animation: st-wiggle 0.7s ease-out; }
 @keyframes st-wiggle { 20% { transform: rotate(-3deg) scale(1.05); } 45% { transform: rotate(2deg) scale(1.03); } 70% { transform: rotate(-1deg); } }
 
-/* ---------------------------------------------------------------- the quiet ending card */
-#ui > .st-end {
-  position: fixed; z-index: 3; left: 50%; top: 29vh; pointer-events: none;
-  transform: translateX(-50%) rotate(-1.2deg);
-  filter: drop-shadow(0 10px 22px rgba(20, 14, 8, 0.18)) drop-shadow(0 1px 1px rgba(20, 14, 8, 0.12));
-  animation: st-end-in 1.4s cubic-bezier(0.2, 0.8, 0.3, 1) both;
-  transition: opacity 1.6s ease, transform 1.6s ease;
-}
-#ui > .st-end.is-out { opacity: 0; transform: translate(-50%, -10px) rotate(-1.2deg); }
-@keyframes st-end-in { from { opacity: 0; transform: translate(-50%, 12px) rotate(-2.4deg); } }
-.st-end-card {
-  padding: 26px 34px 20px; background-color: rgba(var(--paper-rgb), 0.97);
-  background-image: repeating-linear-gradient(transparent 0 29px, rgba(var(--ink-rgb), 0.1) 29px 30px);
-  background-position: 0 22px;
-}
-.st-end-words { margin: 0; display: grid; justify-items: center; color: var(--ink); text-align: center; font-family: var(--font-hand); }
-.st-end-day { font: 700 32px/1 var(--font-hand); opacity: 0.82; }
-.st-end-wrap { position: relative; display: block; font: 700 48px/1.05 var(--font-hand); padding-bottom: 6px; }
-.st-end-line { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); }
-
-@media (min-height: 1000px) { #ui > .st-story { transform: scale(1.15); top: 106px; } }
-@media (max-height: 720px) { #ui > .st-story { transform: scale(0.88); top: 98px; } }
-@media (max-height: 600px) { #ui > .st-story { transform: scale(0.74); top: 92px; } }
+@media (min-height: 1000px) { #ui > .st-book { transform: rotate(1.3deg) scale(1.15); top: 106px; } #ui > .st-thought { font-size: 46px; } }
+@media (max-height: 720px) { #ui > .st-book { transform: rotate(1.3deg) scale(0.88); top: 98px; } }
+@media (max-height: 600px) { #ui > .st-book { transform: rotate(1.3deg) scale(0.74); top: 92px; } #ui > .st-thought { font-size: 32px; } }
+@media (max-width: 560px) { .st-goal { font-size: 20px; } .st-goal-text { white-space: normal; text-align: center; } }
 @media (prefers-reduced-motion: reduce) {
-  .st-work, .st-book, #ui > .st-end { transition: none; }
-  .st-row.is-new, .st-row.is-done, .st-row.is-gone, .st-count.is-bump, .st-item.is-ticked, #ui > .st-end { animation: none !important; }
+  .st-goal.is-in, .st-nudge.is-in, #ui > .st-thought.is-in, #ui > .st-book.is-in, .st-item.is-ticked { animation: none !important; }
+  .st-goal.is-out, .st-nudge.is-out, #ui > .st-thought.is-out { transition: none; }
 }
 
 /* ================================================================ title: mode picker, join form, launch cards */

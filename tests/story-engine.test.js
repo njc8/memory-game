@@ -1,397 +1,523 @@
-// The story engine end to end in node: a small world with a cabin, a desk and a flower, the real event
-// bus and clock, and fake renderer / entities / audio / light that record what the story asked of them.
+// The story director end to end in node (src/story/story.js): a small island with a tree, a rock with
+// coal, the kid's chest and a meadow desk; fake lanes O, D and C that record what the story asked of
+// them; the real bus, time, inventory and chapter checks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/world/world.js';
-import { BLOCKS, BLOCK, AIR } from '../src/world/blocks.js';
+import { BLOCK } from '../src/world/blocks.js';
 import { Events } from '../src/core/events.js';
 import { createTime } from '../src/core/time.js';
 import { makeBody } from '../src/player/physics.js';
-import { createStory, ITEM_IDS, STORY } from '../src/story/story.js';
+import { createInventory } from '../src/items/inventory.js';
+import { createStory, CHAPTERS, STORY } from '../src/story/story.js';
 
-// Lane V1 appends block 55 paper; stand one in if this checkout does not have it yet.
-if (!BLOCK.paper) {
-  BLOCKS[55] = { ...BLOCKS[44], id: 55, key: 'paper', name: 'Paper Stack', hardness: 0.2, drops: [] };
-  BLOCK.paper = BLOCKS[55];
-}
-const PAPER = BLOCK.paper.id;
+const G = 20, ID = k => BLOCK[k].id;
+const flush = () => new Promise(r => setImmediate(r));
 
-// A 160 x 80 x 160 meadow at y 20 with a 5 x 5 cabin (walls x 40..44, z 40..44), a desk at 41,21,42
-// with three papers on it, a red flower by the door at 46,21,42 and the yard 9 blocks south.
-function setup({ mode, t = 0.45 } = {}) {
-  const world = new World({ sx: 160, sy: 80, sz: 160, chunk: 16, sea: 4 });
-  for (let z = 0; z < 160; z++) for (let x = 0; x < 160; x++) for (let y = 0; y <= 20; y++) world.setRaw(x, y, z, y === 20 ? BLOCK.grass.id : BLOCK.stone.id);
-  world.setRaw(41, 21, 42, BLOCK.crafting_table.id);
-  for (let y = 22; y <= 24; y++) world.setRaw(41, y, 42, PAPER);
-  world.setRaw(46, 21, 42, BLOCK.flower_red.id);
+function island() {
+  const world = new World({ sx: 128, sy: 48, sz: 128, chunk: 16, sea: 2 });
+  for (let z = 0; z < 128; z++) for (let x = 0; x < 128; x++) for (let y = 0; y <= G; y++) world.setRaw(x, y, z, y === G ? ID('grass') : ID('stone'));
+  for (let y = G + 1; y <= G + 4; y++) world.setRaw(70, y, 52, ID('oak_log'));                 // the tree, north of the yard
+  for (let z = 50; z <= 54; z++) for (let x = 68; x <= 72; x++) if (x !== 70 || z !== 52) world.setRaw(x, G + 4, z, ID('oak_leaves'));
+  world.setRaw(50, G + 1, 66, ID('stone')); world.setRaw(51, G + 1, 66, ID('coal_ore'));        // a rock with coal
+  world.setRaw(40, G + 1, 90, ID('chest'));                                                      // the kid's chest
   world.recomputeTops();
-  world.spawn = { x: 42.5, y: 21, z: 42.5, yaw: 0 };
-  const places = {
-    desk: { x: 41, y: 21, z: 42 }, cabin: { x0: 40, z0: 40, x1: 44, z1: 44 }, flower: { x: 46, y: 21, z: 42 },
-    yard: { x: 46.5, y: 21, z: 51.5, yaw: 0.4 }, papers: [22, 23, 24].map(y => ({ x: 41, y, z: 42 })),
-  };
+  world.spawn = { x: 30.5, y: G + 1, z: 30.5, yaw: 0 };         // the generated spawn (the cabin desk)
+  return world;
+}
 
-  const bus = new Events(), events = [];
-  for (const name of ['story:tick', 'story:phase', 'story:inbox', 'story:lure']) bus.on(name, e => events.push([name, e]));
-  const body = makeBody({ halfWidth: 0.3, height: 1.8 });
-  body.pos.x = 42.5; body.pos.y = 21; body.pos.z = 42.5; body.onGround = true;
-  const me = { id: 'local', name: 'You', body, dead: false, unlocked: new Set() };
-  const rec = { colour: [], stamps: [], sounds: [], spawned: [], pops: [] };
-  const entities = {
-    list: [],
-    spawn(type, x, y, z) { const e = { id: 'e' + entities.list.length, type, body: { pos: { x, y, z } } }; entities.list.push(e); rec.spawned.push(e); return e; },
+function setup({ lanes = true, never = [], throws = [], t = 0.3 } = {}) {
+  const world = island();
+  const places = {
+    yard: { x: 70, y: G + 1, z: 64, yaw: 1.2 },
+    cabin: { x0: 28, z0: 28, x1: 32, z1: 32 },
+    mine: { entrance: { x: 40, y: G + 1, z: 84 }, chest: { x: 40, y: G + 1, z: 90 } },
+    meadowDesk: { x: 64, y: G + 1, z: 40, yaw: Math.PI / 2 },
   };
+  const bus = new Events(), events = [];
+  for (const name of ['story:chapter', 'story:step', 'story:goal', 'story:thought', 'story:layer', 'story:music', 'story:done', 'story:tick']) bus.on(name, e => events.push([name, e]));
+  const body = makeBody({ halfWidth: 0.3, height: 1.8 });
+  body.pos.x = 30.5; body.pos.y = G + 1; body.pos.z = 30.5; body.onGround = true;
+  const me = { id: 'local', name: 'You', body, yaw: 0, pitch: 0, dead: false, unlocked: new Set(), inventory: createInventory() };
+  const rec = { calls: [], stamps: [], sounds: [], peel: [] };
+  const log = (...a) => rec.calls.push(a);
+  const promise = name => (never.includes(name) ? new Promise(() => {}) : Promise.resolve());
+  const guard = (name, fn) => (...a) => { if (throws.includes(name)) throw new Error('boom: ' + name); return fn(...a); };
   const game = {
-    bus, world, mode, places,
-    time: createTime({ length: 450, start: 0.3 }),
+    bus, world, mode: 'play', places,
+    time: createTime({ length: 450, start: t }),
     players: new Map([['local', me]]), localPlayer: me,
-    renderer: { setColorLevel: v => rec.colour.push(v), memory: { stamp: (...a) => rec.stamps.push(a) }, effects: { popBlock: (...a) => rec.pops.push(a) } },
-    entities,
+    renderer: { setLayer: l => log('setLayer', l), memory: { stamp: (...a) => rec.stamps.push(a) } },
     audio: { play: (name, o) => rec.sounds.push([name, o]) },
     light: { getSky: () => 15 },
+    memories: {
+      collect(p, keys, info) {
+        log('collect', keys, info && info.source);
+        for (const k of keys) if (!p.unlocked.has(k)) { p.unlocked.add(k); bus.emit('item:unlocked', { id: p.id, key: k, source: 'block' }); }
+        return keys;
+      },
+    },
   };
-  game.time.t = t;        // whatever main.js restored from the save
+  if (lanes) {
+    game.office = {
+      seat: { x: 6, y: 2, z: 6, yaw: 0, pitch: -0.1 }, blinds: { x: 6, y: 3, z: 10 },
+      setStage: guard('setStage', n => log('setStage', n)),
+      props: {
+        blindsGlow: v => { rec.glow = v; }, cupFlower: on => log('cupFlower', on), drips: v => { rec.drips = v; },
+        lamp: on => log('lamp', on), peel: v => rec.peel.push(v), dawn: v => { rec.dawn = v; },
+      },
+    };
+    game.desktop = {
+      open: () => log('desktop.open'), close: () => log('desktop.close'),
+      showGameWindow: guard('showGameWindow', v => { log('show', v); return promise('showGameWindow'); }),
+      hideGameWindow: () => log('hide'),
+      nextTask: name => log('nextTask', name),
+      setStage: n => log('desktop.setStage', n),
+      autoClose: () => { log('autoClose'); return promise('autoClose'); },
+      refuseClose: () => { log('refuseClose'); return promise('refuseClose'); },
+    };
+    game.cinema = {
+      seat: () => { log('seat'); return promise('seat'); }, stand: (sec, to) => { log('stand', sec, to); return promise('stand'); },
+      look: (y, p, s) => { log('look', y, p); return promise('look'); }, lookAt: (at, s) => { log('lookAt', at); return promise('lookAt'); },
+      dollyIntoMonitor: s => { log('dolly'); return promise('dollyIntoMonitor'); },
+      pullOut: s => { log('pullOut'); return promise('pullOut'); },
+      wipe: (kind, s) => { log('wipe', kind); return promise('wipe'); },
+    };
+  }
   const story = createStory(game);
-  return { game, story, world, me, body, bus, events, rec, places };
+  return { game, story, world, me, body, bus, events, rec, places, names: () => rec.calls.map(c => c[0]) };
 }
-const run = (s, seconds, dt = 1 / 30) => { for (let t = 0; t < seconds; t += dt) { s.game.time.update(dt); s.story.update(dt); } };
-const stepOut = s => { s.body.pos.x = 47.5; s.story.update(1 / 30); };
-const breakAt = (s, x, y, z, by = 'local') => {
-  const id = s.world.get(x, y, z);
-  s.world.set(x, y, z, AIR, { by });
-  s.bus.emit('block:broken', { x, y, z, id, by, harvest: true });
-};
-const named = (s, name) => s.events.filter(([n]) => n === name).map(([, e]) => e);
 
-test('a fresh story: the prologue, frozen at noon, no colour, the flower by the door and the desk painted for good', () => {
+// main.js in miniature: game time runs only in the game layer
+async function run(s, seconds, dt = 1 / 20) {
+  for (let t = 0; t < seconds; t += dt) {
+    if (s.game.layer === 'game' && ['play', 'resuming', 'inventory'].includes(s.game.mode)) s.game.time.update(dt);
+    s.story.update(dt);
+    await flush();
+  }
+}
+async function until(s, pred, max = 120, dt = 1 / 20) {
+  for (let t = 0; t < max; t += dt) {
+    if (pred()) return t;
+    await run(s, dt, dt);
+  }
+  assert.fail('timed out waiting (' + max + ' s): chapter ' + s.story.state.chapter + ' step ' + s.story.state.step);
+}
+const step = s => s.story.state.step;
+// From the office into the chapter: the window opens and the player clicks Play.
+async function intoChapter(s) {
+  s.story.debug.office();
+  await until(s, () => step(s) === 'window');
+  s.bus.emit('desktop:play', {});
+  await until(s, () => step(s) === 'play', 30);
+}
+async function outOfChapter(s, next) {
+  await until(s, () => s.story.state.chapter === next && step(s) === 'office', 40);
+}
+
+test('the story starts in the office, seated, with the desktop open', async () => {
   const s = setup();
-  assert.equal(s.story.state.phase, 'prologue');
-  assert.deepEqual(s.world.spawn, { x: 42.5, y: 21, z: 42.5, yaw: 0 }, 'you wake at the desk');
-  assert.equal(s.game.time.speed, 0);
-  assert.equal(s.game.time.t, STORY.prologueT);
-  assert.equal(s.story.state.colour, 0);
-  assert.equal(s.story.state.inbox, 12);
-  assert.deepEqual(Object.keys(s.story.state.items), ITEM_IDS);
-  assert.ok(ITEM_IDS.every(id => s.story.state.items[id].done === false));
-  assert.deepEqual(s.rec.colour, [0]);
-  assert.deepEqual(s.rec.stamps, [
-    [46.5, 42.5, STORY.flowerStamp.r, STORY.flowerStamp.v, true],
-    [41.5, 42.5, STORY.deskStamp.r, STORY.deskStamp.v, true],
-  ], 'the flower in colour, the desk faintly painted so the paper reads in the sketch');
-  run(s, 5);
-  assert.equal(s.game.time.t, STORY.prologueT, 'the sun does not move');
+  assert.equal(s.game.layer, 'office');
+  assert.equal(s.story.state.chapter, 0);
+  assert.ok('chapter' in s.story.state, 'the HUD hushes its own goal line when it sees a chapter');
+  await run(s, 0.1);
+  assert.equal(s.story.state.chapter, 1);
+  assert.equal(step(s), 'office');
+  assert.deepEqual(s.rec.calls.find(c => c[0] === 'setStage'), ['setStage', 0]);
+  assert.ok(s.names().includes('seat') && s.names().includes('desktop.open'));
+  // the island waits in the yard, facing the tree
+  assert.deepEqual([s.game.world.spawn.x, s.game.world.spawn.z], [70.5, 64.5]);
+  const f = { x: -Math.sin(s.game.world.spawn.yaw), z: -Math.cos(s.game.world.spawn.yaw) };
+  assert.ok(f.z < -0.9, 'looks north at the tree');
 });
 
-test('prologue: nothing on the play list ticks, even remembering a log from the cabin wall', () => {
-  const s = setup();
-  s.bus.emit('item:unlocked', { id: 'local', key: 'oak_log' });
-  s.bus.emit('block:broken', { x: 40, y: 21, z: 40, id: BLOCK.oak_log.id, by: 'local', harvest: true });
-  s.bus.emit('entity:named', { id: 'e1', type: 'sheep', name: 'Wool', by: 'local' });
-  assert.equal(s.story.state.ticks, 0);
-  assert.equal(named(s, 'story:tick').length, 0);
+test('the first window comes halfway through the inbox, or after 40 s of any work', async () => {
+  const a = setup();
+  await run(a, 0.1);
+  a.bus.emit('desktop:task', { name: 'Inbox (12)', done: false });
+  await until(a, () => step(a) === 'window', 30);
+  assert.ok(a.story.debug.clock >= CHAPTERS[1].office.min && a.story.debug.clock < CHAPTERS[1].office.max, 'early, in the inbox');
+  await run(a, 0.2);
+  assert.ok(a.rec.calls.some(c => c[0] === 'show' && c[1] === 'first'));
+  assert.ok(a.events.some(([n, e]) => n === 'story:music' && e.name === 'first-colour' && e.full === false));
+  assert.ok(a.rec.sounds.some(([n]) => n === 'story:first-colour'));
+
+  const b = setup();
+  await run(b, 0.1);
+  b.bus.emit('desktop:task', { name: 'Archive the FINAL files', done: false });
+  await run(b, CHAPTERS[1].office.max - 1);
+  assert.equal(step(b), 'office', 'not while archiving');
+  await run(b, 1.2);
+  assert.equal(step(b), 'window');
 });
 
-test('prologue: each paper adds two to the inbox and comes back a moment later', () => {
+test('before the spreadsheet paints itself, the spreadsheet is the task you are on', async () => {
   const s = setup();
-  breakAt(s, 41, 24, 42);
-  assert.equal(s.story.state.inbox, 14);
-  assert.deepEqual(named(s, 'story:inbox').at(-1), { count: 14 });
-  assert.equal(s.world.get(41, 24, 42), AIR);
-  run(s, 0.5);
-  assert.equal(s.world.get(41, 24, 42), AIR, 'not yet');
-  run(s, 0.5);
-  assert.equal(s.world.get(41, 24, 42), PAPER, 'back on the stack');
-  assert.equal(s.rec.pops.length, 1);
-  assert.ok(!s.world.edits.has(s.world.index(41, 23, 42)), 'only the broken one was touched');
+  await run(s, 0.1);
+  s.story.debug.goto(3);
+  await run(s, 0.1);
+  s.bus.emit('desktop:task', { name: 'files', done: false });
+  await run(s, 5);
+  s.bus.emit('desktop:task', { name: 'files', done: true });
+  await run(s, 0.5);
+  assert.ok(!s.rec.calls.some(c => c[0] === 'nextTask'), 'too early in the stretch');
+  await run(s, CHAPTERS[3].office.min * 0.4);
+  s.bus.emit('desktop:task', { name: 'approve', done: false });
+  s.bus.emit('desktop:task', { name: 'approve', done: true });
+  await run(s, 1.5);
+  assert.deepEqual(s.rec.calls.find(c => c[0] === 'nextTask'), ['nextTask', 'sheet']);
+  s.bus.emit('desktop:task', { name: 'sheet', done: false });
+  await until(s, () => step(s) === 'window', CHAPTERS[3].office.min);
+  assert.ok(s.story.debug.clock < 0.2 + CHAPTERS[3].office.max, 'in the spreadsheet, before the long wait');
+  assert.deepEqual(s.rec.calls.filter(c => c[0] === 'desktop.setStage').map(c => c[1]).slice(-1), [2], 'the computer is as strange as the room');
 });
 
-test('prologue: papers broken by someone else, or other blocks, leave the inbox alone', () => {
+test('Play: into the monitor, flip to the island, paint in, and the goal is on screen', async () => {
   const s = setup();
-  breakAt(s, 41, 24, 42, 'someone');
-  breakAt(s, 10, 20, 10);
-  assert.equal(s.story.state.inbox, 12);
+  await run(s, 0.1);
+  await intoChapter(s);
+  const n = s.names(), i = n.indexOf('dolly');
+  assert.ok(i >= 0 && n.indexOf('setLayer', i) > i && n.indexOf('wipe', i) > n.indexOf('setLayer', i), n.join(' '));
+  assert.equal(s.game.layer, 'game');
+  assert.equal(s.story.state.layer, 'game');
+  assert.equal(s.story.state.goal, 'Punch a tree.');
+  assert.ok(Math.abs(s.body.pos.x - 70.5) < 1e-9 && Math.abs(s.body.pos.z - 64.5) < 1e-9, 'in the yard');
+  assert.ok(Math.abs(s.game.time.t - 0.1) < 0.01, 'a morning');
 });
 
-test('prologue: after three papers a sheep turns up by the door and bleats, again every few seconds', () => {
+test('the painted path runs from the player toward the tree, a few blocks ahead', async () => {
   const s = setup();
-  for (let i = 0; i < 2; i++) { breakAt(s, 41, 24, 42); run(s, 1); }
-  assert.equal(s.rec.sounds.length, 0);
-  breakAt(s, 41, 24, 42);
-  run(s, 0.1);
-  assert.equal(s.rec.spawned.length, 1, 'one sheep');
-  const sheep = s.rec.spawned[0];
-  assert.equal(sheep.type, 'sheep');
-  assert.ok(Math.hypot(sheep.body.pos.x - 46.5, sheep.body.pos.z - 42.5) <= 4.5, 'by the flower');
-  assert.ok(sheep.body.pos.x > 45, 'outside, past the door');
-  assert.equal(sheep.body.pos.y, 21, 'on the grass');
-  assert.equal(s.rec.sounds[0][0], 'mob:sheep');
-  assert.equal(named(s, 'story:lure').length, 1);
-  run(s, STORY.lureEvery + 0.1);
-  assert.equal(s.rec.sounds.length, 2);
-  assert.equal(s.rec.spawned.length, 1, 'the same sheep bleats again');
+  await run(s, 0.1);
+  await intoChapter(s);
+  await until(s, () => s.story.debug.route && s.story.debug.route.ready, 5);
+  s.rec.stamps.length = 0;
+  await run(s, 1);
+  const path = s.rec.stamps.filter(a => a[2] < 2);
+  assert.ok(path.length > 10, 'path stamps: ' + path.length);
+  for (const [x, z, r, v, permanent] of path) {
+    assert.equal(permanent, false);
+    assert.ok(z <= 64.5 + 0.01 && z >= 50, 'between the yard and the tree: ' + z);
+    assert.ok(Math.abs(x - 70.5) <= 3, 'a straight walk north');
+    assert.ok(v > 0.5 && v <= 1);
+  }
+  assert.ok(Math.min(...path.map(a => a[1])) < 64.5 - 2, 'ahead of the player, not under them');
+  const goal = s.rec.stamps.find(a => a[2] >= 2);
+  assert.deepEqual([goal[0], goal[1]], [70.5, 52.5], 'the tree itself is painted');
 });
 
-test('prologue: or after 20 seconds, using a sheep that is already nearby', () => {
+test('chapter 1 ends on a log: the thought once, back to work, the next office stretch', async () => {
   const s = setup();
-  s.game.entities.list.push({ id: 'old', type: 'sheep', body: { pos: { x: 50.5, y: 21, z: 44.5 } } });
-  run(s, 19);
-  assert.equal(s.rec.sounds.length, 0);
-  run(s, 1.2);
-  assert.equal(s.rec.spawned.length, 0);
-  assert.deepEqual(s.rec.sounds[0], ['mob:sheep', { x: 50.5, y: 22, z: 44.5 }]);
+  await run(s, 0.1);
+  await intoChapter(s);
+  s.me.unlocked.add('oak_log');
+  await until(s, () => s.story.state.thought === '...huh.', 5);
+  assert.equal(s.story.state.goalDone, true);
+  const thoughts = () => s.events.filter(([n]) => n === 'story:thought').length;
+  await outOfChapter(s, 2);
+  assert.equal(thoughts(), 1, 'shown once');
+  const n = s.names(), a = n.lastIndexOf('autoClose');
+  assert.ok(a > 0 && n.lastIndexOf('setLayer') > a && n.lastIndexOf('pullOut') > n.lastIndexOf('setLayer'), 'close over the live game, flip, pull out');
+  assert.equal(s.game.layer, 'office');
+  assert.equal(s.story.state.goal, '');
+  assert.deepEqual(s.rec.calls.filter(c => c[0] === 'setStage').map(c => c[1]), [0, 1, 1]);
 });
 
-test('stepping out of the cabin starts time and the outside phase', () => {
+test('interruption 2 turns your head to the glowing blinds and back to the window', async () => {
   const s = setup();
-  s.body.pos.x = 44.5; s.story.update(1 / 30);
-  assert.equal(s.story.state.phase, 'prologue', 'standing in the doorway');
-  stepOut(s);
-  assert.equal(s.story.state.phase, 'outside');
+  await run(s, 0.1);
+  s.story.debug.goto(2);
+  await intoChapter(s);
+  const n = s.names();
+  assert.ok(n.indexOf('lookAt') >= 0 && n.indexOf('show') > n.indexOf('lookAt') && n.indexOf('look') > n.indexOf('show'), n.join(' '));
+  assert.equal(s.rec.glow, 1);
+  assert.equal(s.story.state.goal, 'Make planks, then a wooden pickaxe.');
+});
+
+test('chapter 2 ends with the pickaxe in your hand, not just remembered', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  s.story.debug.goto(2);
+  await intoChapter(s);
+  s.me.unlocked.add('oak_planks'); s.me.unlocked.add('wood_pickaxe');
+  s.me.inventory.set(3, 'wood_pickaxe');
+  await run(s, 2);
+  assert.equal(step(s), 'play');
+  s.me.inventory.selected = 3;
+  await until(s, () => step(s) === 'thought', 2);
+  await until(s, () => s.story.state.thought === 'I used to be good at this.', 5);
+});
+
+test('chapter 3: the afternoon holds at golden hour until the shelter is lit', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  s.story.debug.goto(3);
+  await intoChapter(s);
+  assert.ok(s.rec.calls.some(c => c[0] === 'cupFlower' && c[1] === true));
+  assert.equal(s.story.state.goal, 'Build a little shelter before dark, and light it.');
+  await run(s, 240, 0.25);
+  assert.ok(s.game.time.t < CHAPTERS[3].time.holdAt && s.game.time.t > 0.59, 'golden hour: ' + s.game.time.t);
+  assert.equal(s.game.time.isNight(), false);
+  // the path leads to the coal on the rock first
+  assert.ok(s.story.debug.route && s.story.debug.route.targets[0].x === 51);
+  // build a hut by the yard, then light it
+  const put = (x, y, z, k) => { s.world.set(x, y, z, ID(k), { by: 'local' }); s.bus.emit('block:placed', { x, y, z, id: ID(k), by: 'local' }); };
+  s.me.unlocked.add('coal'); s.me.unlocked.add('torch');
+  put(76, G + 1, 72, 'torch');
+  for (let y = G + 1; y <= G + 2; y++) for (let z = 70; z <= 74; z++) for (let x = 74; x <= 78; x++) {
+    if ((x === 74 || x === 78 || z === 70 || z === 74) && !(z === 70 && x === 76)) put(x, y, z, 'oak_planks');
+  }
+  await run(s, 0.5);
+  assert.equal(step(s), 'play', 'walls are not a shelter yet');
+  for (let z = 70; z <= 74; z++) for (let x = 74; x <= 78; x++) put(x, G + 3, z, 'oak_planks');
+  await until(s, () => s.story.state.thought === 'Mine.', 5);
+  assert.deepEqual(s.story.debug.shelter, { x: 76, y: G + 1, z: 72 });
+});
+
+test('chapter 4: the lamp goes out, and the night lasts about a minute', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  s.story.debug.goto(4);
+  await intoChapter(s);
+  assert.ok(s.rec.calls.filter(c => c[0] === 'lamp').length >= 3, 'a flicker');
+  assert.deepEqual(s.rec.calls.filter(c => c[0] === 'lamp').pop(), ['lamp', false]);
+  assert.equal(s.rec.drips, 1);
+  assert.ok(Math.abs(s.game.time.t - CHAPTERS[4].time.t) < 0.01);
+  const took = await until(s, () => step(s) === 'thought', 120, 0.1);
+  assert.ok(took > 50 && took < 75, 'the night took ' + took.toFixed(1) + ' s');
+  await until(s, () => s.story.state.thought === 'I wasn\'t scared of this before.', 5);
   assert.equal(s.game.time.speed, 1);
-  assert.deepEqual(named(s, 'story:phase'), [{ phase: 'outside' }]);
-  assert.deepEqual(s.world.spawn, { x: 46.5, y: 21, z: 51.5, yaw: 0.4 }, 'waking up from now on is in the yard');
-  run(s, 10);
-  assert.ok(s.game.time.t > STORY.prologueT + 0.02, 'the sun moves');
-  const n = s.rec.sounds.length;
-  run(s, 30);
-  assert.equal(s.rec.sounds.length, n, 'the sheep stops calling once you are out');
 });
 
-test('outside: the inbox keeps filling, one every 40 seconds, and papers still add two', () => {
+test('chapter 4: losing the thread just before dawn, the chapter ends when you wake', async () => {
   const s = setup();
-  stepOut(s);
-  run(s, 39);
-  assert.equal(s.story.state.inbox, 12);
-  run(s, 2);
-  assert.equal(s.story.state.inbox, 13);
-  run(s, 80);
-  assert.equal(s.story.state.inbox, 15);
-  breakAt(s, 41, 24, 42);
-  assert.equal(s.story.state.inbox, 17);
-});
-
-test('ticks: each one brings back a twelfth of the colour', () => {
-  const s = setup();
-  stepOut(s);
-  s.bus.emit('item:unlocked', { id: 'local', key: 'birch_log' });
-  assert.equal(s.story.state.items.punch_tree.done, true);
-  assert.ok(s.story.state.items.punch_tree.at > 0);
-  assert.equal(s.story.state.ticks, 1);
-  assert.ok(Math.abs(s.story.state.colour - 1 / 12) < 1e-9);
-  assert.ok(Math.abs(s.rec.colour.at(-1) - 1 / 12) < 1e-9);
-  assert.deepEqual(named(s, 'story:tick'), [{ id: 'punch_tree', ticks: 1 }]);
-  s.bus.emit('item:unlocked', { id: 'local', key: 'oak_log' });
-  assert.equal(s.story.state.ticks, 1, 'an item ticks once');
-});
-
-test('ticks: a tree punched with logs already remembered, a diamond, a named sheep', () => {
-  const s = setup();
-  stepOut(s);
-  s.bus.emit('block:broken', { x: 60, y: 21, z: 60, id: BLOCK.pine_log.id, by: 'local', harvest: true });
-  s.bus.emit('block:broken', { x: 60, y: 5, z: 60, id: BLOCK.diamond_ore.id, by: 'local', harvest: true });
-  s.bus.emit('entity:named', { id: 'e3', type: 'cow', name: 'Moo', by: 'local' });
-  s.bus.emit('entity:named', { id: 'e4', type: 'sheep', name: 'Wool', by: 'somebody' });
-  assert.equal(s.story.state.items.name_sheep.done, false, 'a cow, or someone else naming');
-  s.bus.emit('entity:named', { id: 'e4', type: 'sheep', name: 'Wool', by: 'local' });
-  assert.deepEqual(named(s, 'story:tick').map(e => e.id), ['punch_tree', 'diamonds', 'name_sheep']);
-});
-
-test('ticks: building a bad first house and a row of colours', () => {
-  const s = setup();
-  stepOut(s);
-  const put = (x, y, z, key) => { s.world.set(x, y, z, BLOCK[key].id, { by: 'local' }); s.bus.emit('block:placed', { x, y, z, id: BLOCK[key].id, by: 'local' }); };
-  let n = 0;
-  for (let x = 60; x < 65 && n < 15; x++) for (let y = 21; y < 24 && n < 15; y++) { put(x, y, 60, 'oak_planks'); n++; }
-  assert.equal(s.story.state.items.bad_house.done, true);
-  ['wool_red', 'wool_yellow', 'flower_blue', 'wool_white'].forEach((k, i) => put(70 + i, 21, 70, k));
-  assert.equal(s.story.state.items.pretty_thing.done, true);
-});
-
-test('ticks: per-frame places (lost, tower, mountain, dig down) and a high dive', () => {
-  const s = setup();
-  stepOut(s);
-  const at = (x, y, z) => { s.body.pos.x = x; s.body.pos.y = y; s.body.pos.z = z; s.body.onGround = true; s.body.inWater = false; s.story.update(1 / 30); };
-  at(42.5 + 81, 21, 42.5);
-  assert.equal(s.story.state.items.get_lost.done, true);
-  s.world.set(100, 60, 100, BLOCK.dirt.id, { by: 'local' });
-  at(100.5, 61, 100.5);
-  assert.equal(s.story.state.items.tower.done, true);
-  s.world.setRaw(110, 64, 110, BLOCK.snow.id);
-  at(110.5, 65, 110.5);
-  assert.equal(s.story.state.items.mountain_top.done, true);
-  for (let y = 20; y >= 9; y--) s.world.set(30, y, 30, AIR, { by: 'local' });
-  at(30.5, 9, 30.5);
-  assert.equal(s.story.state.items.dig_down.done, true);
-  // a dive: off a 10-block pillar into water
-  at(20.5, 31, 20.5);
-  s.body.onGround = false;
-  for (let y = 31; y > 21; y -= 0.4) { s.body.pos.y = y; s.body.inWater = y < 21.5; s.story.update(1 / 30); }
-  assert.equal(s.story.state.items.high_dive.done, true);
-});
-
-test('ticks: a sunset watched, then the night survived', () => {
-  const s = setup();
-  stepOut(s);
-  s.game.time.t = 0.55;
-  run(s, 60);
-  assert.equal(s.story.state.items.sunset.done, true, 'standing still at the door through the sunset');
-  run(s, 0.4 * 450, 0.25);
-  assert.equal(s.story.state.items.first_night.done, true);
-});
-
-test('balance: eight ticks stop the refill; each paper clears four; at zero the day is done', () => {
-  const s = setup();
-  breakAt(s, 41, 24, 42); run(s, 1);              // prologue: 14
-  stepOut(s);
-  run(s, 41);                                      // 15
-  for (const id of ITEM_IDS.slice(0, 7)) s.story.tick(id);
-  assert.equal(s.story.state.phase, 'outside');
-  s.story.tick(ITEM_IDS[7]);
-  assert.equal(s.story.state.phase, 'balanced');
-  assert.deepEqual(named(s, 'story:phase').at(-1), { phase: 'balanced' });
-  assert.deepEqual(named(s, 'story:tick').at(-1), { id: ITEM_IDS[7], ticks: 8 }, 'the tick is announced before the phase');
-  const inbox = s.story.state.inbox;
-  assert.equal(inbox, 15);
-  run(s, 200);
-  assert.equal(s.story.state.inbox, inbox, 'no more mail');
-  for (let i = 0; i < 3; i++) { breakAt(s, 41, 24, 42); run(s, 1); assert.equal(s.world.get(41, 24, 42), PAPER, 'refilled while there is work'); }
-  assert.equal(s.story.state.inbox, 3);
-  assert.equal(s.story.state.phase, 'balanced');
-  breakAt(s, 41, 24, 42);
-  assert.equal(s.story.state.inbox, 0);
-  assert.equal(s.story.state.phase, 'done');
-  assert.deepEqual(named(s, 'story:phase').at(-1), { phase: 'done' });
-  assert.deepEqual(named(s, 'story:inbox').at(-1), { count: 0 });
-  for (const y of [22, 23]) assert.equal(s.world.get(41, y, 42), AIR, 'the papers left on the desk lift away');
-  assert.ok(s.rec.pops.some(([x, y, z, id, grow]) => x === 41 && y === 22 && id === PAPER && grow === false), 'with a pop');
-  run(s, 3);
-  for (const y of [22, 23, 24]) assert.equal(s.world.get(41, y, 42), AIR, 'the desk stays clear');
-  s.world.set(41, 22, 42, PAPER, { by: 'local' });
-  breakAt(s, 41, 22, 42);
-  assert.equal(s.story.state.inbox, 0, 'a paper put back on the desk is no more work');
-  s.story.tick(ITEM_IDS[8]);
-  assert.equal(s.story.state.ticks, 9, 'the play list carries on');
-  assert.ok(Math.abs(s.story.state.colour - 9 / 12) < 1e-9);
-});
-
-test('a paper refill waits while you stand in its spot', () => {
-  const s = setup();
-  s.world.set(41, 22, 42, AIR, { by: 'local' });
-  s.bus.emit('block:broken', { x: 41, y: 22, z: 42, id: PAPER, by: 'local', harvest: true });
-  s.body.pos.x = 41.5; s.body.pos.y = 22; s.body.pos.z = 42.5;
-  run(s, 2);
-  assert.equal(s.world.get(41, 22, 42), AIR);
-  s.body.pos.x = 42.5; s.body.pos.y = 21;
-  run(s, 1);
-  assert.equal(s.world.get(41, 22, 42), PAPER);
-});
-
-test('menus and death pause the story', () => {
-  const s = setup({ mode: 'paused' });
-  run(s, 30);
-  assert.equal(s.rec.sounds.length, 0, 'no lure while paused');
+  await run(s, 0.1);
+  s.story.debug.goto(4);
+  await intoChapter(s);
+  await until(s, () => s.game.time.t > 0.94, 120, 0.1);
+  s.me.dead = true; s.game.mode = 'dead';
+  await run(s, 5);
+  assert.equal(step(s), 'play', 'nothing moves while you are gone');
   s.game.mode = 'play';
-  stepOut(s);
-  s.game.mode = 'dead';
-  run(s, 100);
-  assert.equal(s.story.state.inbox, 12, 'no mail while you are lost');
+  await run(s, 3, 0.1);
+  assert.equal(step(s), 'play', 'still night');
+  await until(s, () => s.game.time.phase() === 'dawn', 20, 0.1);
+  s.me.dead = false;
+  await until(s, () => step(s) === 'thought', 3);
 });
 
-test('save and load: progress, inbox and the watches come back; time is frozen only in the prologue', () => {
+test('chapter 5 and the ending: the chest, the window that will not close, the meadow at golden hour', async () => {
   const s = setup();
-  breakAt(s, 41, 24, 42); run(s, 1);
-  stepOut(s);
-  s.story.tick('punch_tree'); s.story.tick('name_sheep');
-  s.game.time.t = 0.56; run(s, 20);
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  assert.ok(s.rec.calls.some(c => c[0] === 'show' && c[1] === 'final'));
+  assert.equal(s.story.state.goal, 'Go down into the cave and find something that shines.');
+  await until(s, () => s.story.debug.route && s.story.debug.route.ready, 5);
+  assert.deepEqual(s.story.debug.route.targets.map(t => t.z), [84, 90], 'by the mine entrance to the chest');
+  // the kid's chest: breaking it remembers the diamond
+  s.bus.emit('block:broken', { x: 40, y: G + 1, z: 90, id: ID('chest'), by: 'local', harvest: true });
+  assert.deepEqual(s.rec.calls.find(c => c[0] === 'collect'), ['collect', ['diamond'], 'story']);
+  await until(s, () => step(s) === 'thought', 2);
+  assert.equal(s.story.state.thought, '', 'no words in chapter 5');
+  await until(s, () => s.story.state.done, 60);
+  const n = s.names(), r = n.indexOf('refuseClose');
+  assert.ok(r > 0 && n.indexOf('pullOut', r) > r && n.lastIndexOf('stand') > n.indexOf('pullOut', r), n.slice(r).join(' '));
+  assert.ok(!n.slice(r).includes('autoClose'), 'it never closes');
+  assert.deepEqual(s.rec.calls.filter(c => c[0] === 'setStage').pop(), ['setStage', 5]);
+  assert.equal(s.rec.peel[0], 0);
+  assert.equal(s.rec.peel[s.rec.peel.length - 1], 1);
+  assert.ok(s.events.some(([nm, e]) => nm === 'story:music' && e.full === true));
+  assert.equal(s.story.state.chapter, 6);
+  assert.equal(s.story.state.step, 'free');
+  assert.equal(s.game.layer, 'game');
+  assert.ok(s.events.some(([nm]) => nm === 'story:done'));
+  assert.ok(Math.abs(s.game.time.t - STORY.golden) < 0.01, 'golden hour');
+  // in the chair behind the desk (the desk looks west, so the chair is east of it), looking where it looks
+  assert.ok(Math.abs(s.body.pos.x - 65.5) < 1e-9 && Math.abs(s.body.pos.z - 40.5) < 1e-9, JSON.stringify(s.body.pos));
+  assert.ok(Math.abs(s.me.yaw - Math.PI / 2) < 1e-9);
+  // ... and up out of it to the side of the desk, out from behind the monitor: the cinema is given that spot,
+  // and it is where you wake from now on
+  const sp = s.game.world.spawn;
+  assert.ok(Math.abs(sp.x - 65.5) < 1e-9 && Math.abs(sp.z - (40.5 - STORY.aside)) < 1e-9 && Math.abs(sp.yaw - Math.PI / 2) < 1e-9, JSON.stringify(sp));
+  const stand = s.rec.calls.filter(c => c[0] === 'stand').pop();
+  assert.ok(stand && stand[2] && Math.abs(stand[2].x - sp.x) < 1e-9 && Math.abs(stand[2].z - sp.z) < 1e-9, JSON.stringify(stand));
+  // the meadow paints itself in as the walls go: permanent stamps growing out from the desk
+  const big = s.rec.stamps.filter(a => a[4] === true);
+  assert.ok(big.length > 5 && big[big.length - 1][2] >= STORY.meadow.to - 1e-9, 'stamps ' + big.length);
+  assert.ok(Math.abs(s.game.time.speed - STORY.goldenSpeed) < 1e-9, 'the golden hour lingers');
+});
+
+test('the window\'s music: its tune the first time it appears, its first three notes each time after, once a window', async () => {
+  const s = setup({ never: ['showGameWindow'] });      // a window that takes its time to open, as lane D's does
+  await run(s, 0.1);
+  s.story.debug.office();
+  await until(s, () => step(s) === 'window');
+  assert.ok(!s.rec.sounds.some(([n]) => n === 'story:first-colour'), 'not before the window appears');
+  s.bus.emit('desktop:opening', { variant: 'first' });
+  s.bus.emit('desktop:opening', { variant: 'first' });
+  const first = s.rec.sounds.filter(([n]) => n === 'story:first-colour');
+  assert.equal(first.length, 1);
+  assert.equal(first[0][1].full, false);
+  s.bus.emit('desktop:play', {});
+  await until(s, () => step(s) === 'play', 30);
+  s.story.debug.goal();
+  await outOfChapter(s, 2);
+  s.story.debug.office();
+  await until(s, () => step(s) === 'window');
+  s.bus.emit('desktop:opening', { variant: 'blinds' });
+  assert.equal(s.rec.sounds.filter(([n]) => n === 'story:window').length, 1);
+  assert.equal(s.rec.sounds.filter(([n]) => n === 'story:first-colour').length, 1, 'the whole tune waits for the ending');
+  assert.ok(s.rec.sounds.some(([n]) => n === 'story:birds'), 'the birds start at the blinds');
+});
+
+test('chapter 5 opens on the morning after the night: the light comes back through the blinds and the birds start', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  await run(s, 0.1);
+  const birds = s.rec.sounds.filter(([n]) => n === 'story:birds').length;
+  s.story.debug.office();
+  await until(s, () => s.rec.calls.some(c => c[0] === 'show' && c[1] === 'final'), 15);
+  assert.equal(s.rec.dawn, 1, 'the blinds glow in full before the window opens');
+  assert.equal(s.rec.sounds.filter(([n]) => n === 'story:birds').length, birds + 1);
+  assert.ok(s.rec.sounds.some(([n]) => n === 'story:window'), 'a window with no opening event still has its notes');
+});
+
+test('chapter 5\'s nudges lead to the kid\'s chest: the colour, the old torches, then the chest itself', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  s.body.pos.x = 70.5; s.body.pos.z = 64.5;
+  await run(s, 50);
+  assert.equal(s.story.state.nudge, 'Follow the colour down.');
+  s.body.pos.x = 40.5; s.body.pos.z = 80.5;           // just inside the old mine's doorway
+  await run(s, 14);
+  assert.equal(s.story.state.nudge, 'Follow the old torches.');
+  s.body.pos.x = 40.5; s.body.pos.z = 88.5;           // in front of the chest
+  await run(s, 7);
+  assert.equal(s.story.state.nudge, 'Hold left click on the old chest.');
+});
+
+test('coming back into the island for chapter 5 you face the way into the old mine', async () => {
+  const s = setup();
+  const walk = [];
+  for (let x = 70; x >= 40; x--) walk.push({ x, y: G + 1, z: 64 });
+  for (let z = 65; z <= 89; z++) walk.push({ x: 40, y: G + 1, z });
+  s.places.mine.route = walk;
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  s.me.yaw = 0;                                                  // looking north
+  await intoChapter(s);
+  // back in the yard (70.5, 64.5): the walk's nearest step is x 70; eight on is x 62, west (a touch north)
+  const fx = -Math.sin(s.me.yaw), fz = -Math.cos(s.me.yaw);
+  assert.ok(fx < -0.9 && fz < 0, 'facing west along the walk: ' + fx.toFixed(2) + ', ' + fz.toFixed(2));
+  assert.equal(s.me.pitch, STORY.aimPitch);
+});
+
+test('chapter 5 follows the walk lane W found into the mine, joining it from wherever you are', async () => {
+  const s = setup();
+  // W's walk: from the yard (70, 64) west along z 64 to x 40, then south down x 40 to the chest's door (z 89)
+  const walk = [];
+  for (let x = 70; x >= 40; x--) walk.push({ x, y: G + 1, z: 64 });
+  for (let z = 65; z <= 89; z++) walk.push({ x: 40, y: G + 1, z });
+  s.places.mine.route = walk;
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  await until(s, () => s.story.debug.route && s.story.debug.route.ready, 3);
+  const r = s.story.route;
+  assert.deepEqual(r[r.length - 1], { x: 40, y: G + 1, z: 89 }, 'ends in front of the chest');
+  assert.ok(r.length >= walk.length - 1 && r.length <= walk.length + 1, 'it is W\'s walk: ' + r.length);
+  // off the walk (16 blocks north of it): first a way back to it, then the rest of it
+  s.body.pos.x = 55.5; s.body.pos.z = 48.5;
+  await run(s, 0.1);                      // the story sees where you are before you leave the island
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  await until(s, () => s.story.debug.route && s.story.debug.route.ready, 3);
+  const r2 = s.story.route, join = r2.findIndex(c => c.z === 64);
+  assert.ok(join > 10, 'walks to the walk first');
+  assert.deepEqual(r2[r2.length - 1], { x: 40, y: G + 1, z: 89 });
+});
+
+test('a save mid-chapter resumes at the start of that chapter, where you were in the island', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  s.story.debug.goto(3);
+  await intoChapter(s);
+  s.body.pos.x = 80.5; s.body.pos.z = 40.5;
+  await run(s, 0.5);
+  s.me.unlocked.add('oak_log');
+  s.bus.emit('item:unlocked', { id: 'local', key: 'oak_log', source: 'block' });
   const saved = JSON.parse(JSON.stringify(s.story.toJSON()));
-  assert.equal(saved.phase, 'outside');
-  assert.ok(saved.track.sunset.acc > 15, 'the sunset watch was saved mid-evening');
+  assert.equal(saved.v, 2);
+  assert.equal(saved.chapter, 3);
+  assert.equal(saved.items.punch_tree.done, true);
 
-  // boot order in main.js: the saved time of day comes back, then the story is made, then fromJSON
-  const u = setup({ t: 0.6 }), v = u.story;
-  assert.equal(u.game.time.speed, 0);
-  assert.ok(v.fromJSON(saved));
-  assert.equal(u.game.time.t, 0.6, 'the evening is not reset to noon');
-  assert.equal(u.game.time.speed, 1);
-  assert.deepEqual(u.world.spawn, { x: 46.5, y: 21, z: 51.5, yaw: 0.4 }, 'wake in the yard');
-  assert.equal(v.state.phase, 'outside');
-  assert.equal(v.state.ticks, 2);
-  assert.ok(v.state.items.punch_tree.done && v.state.items.name_sheep.done && !v.state.items.sunset.done);
-  assert.ok(Math.abs(v.state.colour - 2 / 12) < 1e-9);
-  assert.equal(u.rec.colour.at(-1), v.state.colour);
-  assert.equal(v.state.inbox, s.story.state.inbox);
-  assert.deepEqual(named(u, 'story:phase').at(-1), { phase: 'outside', restored: true });
-  assert.deepEqual(named(u, 'story:inbox').at(-1), { count: v.state.inbox, restored: true });
-  u.body.pos.x = 47.5;      // main.js puts the player back where they were saved
-  run(u, 20);
-  assert.equal(v.state.items.sunset.done, false, 'the sun is not down yet (t 0.644)');
-  run(u, 15);
-  assert.equal(v.state.items.sunset.done, true, 'the watch carried on from the save');
-
-  const w = setup();
-  w.story.fromJSON({ phase: 'prologue', items: {}, inbox: 18 });
-  assert.equal(w.game.time.speed, 0);
-  assert.equal(w.game.time.t, STORY.prologueT);
-  assert.equal(w.story.state.inbox, 18);
-  assert.deepEqual(w.world.spawn, { x: 42.5, y: 21, z: 42.5, yaw: 0 }, 'still at the desk');
-  assert.equal(w.story.fromJSON(null), false, 'nothing saved: keep the fresh story');
-});
-
-test('save and load: eight ticks saved as outside come back balanced', () => {
-  const s = setup();
-  const items = Object.fromEntries(ITEM_IDS.slice(0, 8).map(id => [id, { done: true, at: 1 }]));
-  s.story.fromJSON({ phase: 'outside', items, inbox: 20 });
-  assert.equal(s.story.state.phase, 'balanced');
-  assert.equal(s.story.state.ticks, 8);
-});
-
-test('the yard without a yaw faces the cabin; papers count wherever V1 stacked them', () => {
-  const s = setup();
-  s.places.yard = { x: 46, y: 21, z: 51 };
-  s.places.papers.push({ x: 43, y: 22, z: 43 });
-  s.world.setRaw(43, 22, 43, PAPER);
-  breakAt(s, 43, 22, 43);
-  assert.equal(s.story.state.inbox, 14, 'a paper from the list');
-  stepOut(s);
-  const sp = s.world.spawn;
-  assert.equal(sp.x, 46.5); assert.equal(sp.z, 51.5);
-  const fx = -Math.sin(sp.yaw), fz = -Math.cos(sp.yaw);
-  const tx = 42.5 - sp.x, tz = 42.5 - sp.z, l = Math.hypot(tx, tz);
-  assert.ok(fx * tx / l + fz * tz / l > 0.999, 'looking at the cabin');
-});
-
-test('save and load: a paper that had not come back yet still comes back', () => {
-  const s = setup();
-  breakAt(s, 41, 24, 42);
-  const saved = JSON.parse(JSON.stringify(s.story.toJSON()));
-  const u = setup();
-  u.world.set(41, 24, 42, AIR, { by: 'local' });   // the saved edits
-  u.story.fromJSON(saved);
-  run(u, 1);
-  assert.equal(u.world.get(41, 24, 42), PAPER);
-});
-
-test('a story without places or a renderer colour level still runs', () => {
-  const s = setup();
-  delete s.game.places;
-  s.game.renderer = {};
-  const story = createStory(s.game, null);
-  story.update(1 / 30);
-  assert.equal(story.state.phase, 'prologue');
-  s.body.pos.x = 42.5 + 4; story.update(1 / 30);
-  assert.equal(story.state.phase, 'outside', 'leaves a small box around the spawn');
-  story.tick('tower');
-  assert.equal(story.state.ticks, 1);
-});
-
-test('save and load: a day already done comes back with the desk clear', () => {
-  const s = setup();
-  const saved = { ...s.story.toJSON(), phase: 'done', inbox: 0 };
-  for (const id of ITEM_IDS.slice(0, 8)) saved.items[id] = { done: true, at: 1 };
   const t = setup();
-  assert.equal(t.world.get(41, 22, 42), PAPER);
-  t.story.fromJSON(saved);
-  assert.equal(t.story.state.phase, 'done');
-  for (const y of [22, 23, 24]) assert.equal(t.world.get(41, y, 42), AIR, 'no paper left from an older save');
-  assert.equal(t.rec.pops.length, 0, 'quietly, at load');
+  assert.equal(t.story.fromJSON(saved), true);
+  assert.equal(t.story.state.chapter, 3);
+  assert.equal(t.story.state.step, 'office');
+  assert.equal(t.game.layer, 'office');
+  await run(t, 0.1);
+  assert.ok(t.events.some(([n, e]) => n === 'story:chapter' && e.chapter === 3 && e.restored));
+  assert.deepEqual(t.rec.calls.find(c => c[0] === 'setStage'), ['setStage', 2], 'the office as two interruptions left it');
+  await intoChapter(t);
+  assert.ok(Math.abs(t.body.pos.x - 80.5) < 1e-9 && Math.abs(t.body.pos.z - 40.5) < 1e-9, 'back where you were');
+  assert.equal(t.story.state.items.punch_tree.done, true);
+
+  // after the ending: free play straight away
+  const u = setup();
+  u.story.fromJSON({ ...saved, chapter: 6, done: true });
+  assert.equal(u.story.state.step, 'free');
+  assert.equal(u.story.state.done, true);
+  assert.equal(u.game.layer, 'game');
+  assert.equal(u.story.fromJSON({ v: 1, phase: 'outside' }), false, 'a v1 save starts the new story');
+});
+
+test('with no office, desktop or camera at all, the story still plays to the end', async () => {
+  const s = setup({ lanes: false });
+  await run(s, 0.1);
+  for (let ch = 1; ch <= 5; ch++) {
+    s.story.debug.office();
+    await until(s, () => step(s) === 'play', 30);
+    assert.equal(s.story.state.chapter, ch);
+    s.story.debug.goal();
+    await until(s, () => (ch < 5 ? s.story.state.chapter === ch + 1 : s.story.state.done), 40);
+  }
+  assert.equal(s.story.state.chapter, 6);
+  assert.equal(s.game.layer, 'game');
+});
+
+test('a lane promise that never settles, or a call that throws, never stalls the story', async () => {
+  const s = setup({ never: ['dollyIntoMonitor', 'autoClose', 'pullOut'], throws: ['showGameWindow', 'setStage'] });
+  await run(s, 0.1);
+  await intoChapter(s);
+  assert.equal(s.story.state.chapter, 1);
+  s.story.debug.goal();
+  await outOfChapter(s, 2);
+  assert.equal(s.game.layer, 'office');
+});
+
+test('the story clock stops with the game: a pause holds a scene where it was', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  s.story.debug.goal();
+  await until(s, () => step(s) === 'thought', 1);
+  s.game.mode = 'paused';
+  await run(s, 30);
+  assert.equal(step(s), 'thought');
+  s.game.mode = 'play';
+  await until(s, () => step(s) === 'ending', STORY.wonder + 2);
+});
+
+test('Things to do keeps count all along: the log of chapter 1 is already ticked after the ending', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  await intoChapter(s);
+  s.bus.emit('block:broken', { x: 70, y: G + 1, z: 52, id: ID('oak_log'), by: 'local', harvest: true });
+  assert.equal(s.story.state.items.punch_tree.done, true);
+  assert.ok(s.events.some(([n, e]) => n === 'story:tick' && e.id === 'punch_tree'));
 });

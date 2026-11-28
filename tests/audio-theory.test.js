@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mtof, noteForY, PENTA, D_MAJOR, MOTIF_HEAD, dayPhrase, nightPhrase, dawnArpeggio, duskScore } from '../src/audio/theory.js';
+import { mtof, noteForY, PENTA, D_MAJOR, MOTIF_HEAD, dayPhrase, nightPhrase, dawnArpeggio, duskScore, firstColourScore, windowHook, FIRST_HOOK, FIRST_QUESTION, FIRST_ANSWER } from '../src/audio/theory.js';
 
 const pentaPcs = new Set(PENTA.map(d => (50 + d) % 12));
 
@@ -77,4 +77,50 @@ test('night phrases are lower and softer than day phrases', () => {
 test('dawn arpeggio rises', () => {
   const bells = dawnArpeggio(seeded(2)).filter(e => e.kind === 'bell').slice(0, 7).map(e => e.midi);
   for (let i = 1; i < bells.length; i++) assert.ok(bells[i] > bells[i - 1]);
+});
+
+// ---- the Memory Game's tune (story mode)
+const pianoLine = ev => ev.filter(e => e.kind === 'note' && e.midi >= 69 && e.midi < 90);
+const sameMidi = (line, notes) => notes.every(([m], i) => line[i] === m);
+
+test('the first colour: in D major, the same for the same seed, the soft one short and the full one about a minute', () => {
+  for (const full of [false, true]) {
+    const a = firstColourScore({ full }, seeded(9)), b = firstColourScore({ full }, seeded(9));
+    assert.deepEqual(a, b);
+    const notes = a.events.flatMap(e => (e.kind === 'pad' ? e.chord : [e.midi]));
+    for (const m of notes) assert.ok(D_MAJOR.has(((m % 12) + 12) % 12), 'midi ' + m);
+    for (let i = 1; i < a.events.length; i++) assert.ok(a.events[i].t >= a.events[i - 1].t);
+    if (full) assert.ok(a.length > 45 && a.length < 60, 'full ' + a.length);
+    else assert.ok(a.length > 10 && a.length < 16, 'soft ' + a.length);
+    assert.ok(a.end > a.length && a.end < a.length + 8);
+  }
+});
+
+test('the first colour asks in the office and answers at the ending', () => {
+  const soft = pianoLine(firstColourScore({ full: false }, seeded(2)).events).map(e => e.midi);
+  assert.ok(sameMidi(soft, FIRST_QUESTION), 'the soft one is the question: ' + soft.join(' '));
+  assert.equal(soft.length, FIRST_QUESTION.length, 'and only the question');
+  assert.notEqual(soft[soft.length - 1] % 12, 2, 'it does not come home to D');
+  const full = pianoLine(firstColourScore({ full: true }, seeded(2)).events).map(e => e.midi);
+  assert.ok(sameMidi(full, FIRST_QUESTION), 'the full one starts with the question');
+  assert.ok(sameMidi(full.slice(FIRST_QUESTION.length), FIRST_ANSWER), 'then answers it');
+  const home = FIRST_ANSWER[FIRST_ANSWER.length - 1][0];
+  assert.equal(home % 12, 2, 'the answer comes home to D');
+  const high = firstColourScore({ full: true }, seeded(2)).events.filter(e => e.kind === 'note' && e.midi >= 81).map(e => e.midi);
+  assert.deepEqual(high.slice(-3), FIRST_HOOK.map(m => m + 12), 'it ends on the hook, an octave up');
+});
+
+test('the hook alone: three rising notes, the first three of the tune', () => {
+  const ev = windowHook(seeded(4));
+  const bells = ev.filter(e => e.kind === 'bell').map(e => e.midi - 12);
+  assert.deepEqual(bells, FIRST_HOOK);
+  assert.deepEqual(FIRST_QUESTION.slice(0, 3).map(n => n[0]), FIRST_HOOK);
+});
+
+test('the first colour never needs more music voices than the pool has (20)', () => {
+  const { events } = firstColourScore({ full: true }, seeded(5));
+  const span = events.map(e => [e.t, e.t + (e.kind === 'pad' ? e.attack + e.hold + e.release : e.dur) + 0.1]);
+  let most = 0;
+  for (const [t] of span) most = Math.max(most, span.filter(([a, b]) => a <= t && b > t).length);
+  assert.ok(most <= 18, 'at most ' + most + ' at once');
 });

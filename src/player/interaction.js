@@ -9,6 +9,10 @@
 //   Shift + Right   place even on a sign. Placing a sign opens its editor straight away.
 //   Middle          pick the targeted block into your hand, if remembered
 //   1-9, wheel, Q   choose a hotbar slot; empty the selected slot (it stays remembered)
+//
+// Story mode: nothing here runs in the office layer or while a cinema move or wipe holds the player.
+// After the ending the office desk stands in the meadow (places.meadowDesk): a left or right click on it
+// opens its computer (game.desktop.openFree()) instead of breaking or placing, and it is never broken.
 import { BLOCKS, breakInfo } from '../world/blocks.js';
 import { raycastVoxels } from '../world/raycast.js';
 
@@ -48,6 +52,30 @@ export function breakTime(block, tool, creative = null) {
   return creative && Number.isFinite(t) ? Math.min(t, creative.breakTime) : t;
 }
 
+// The desk in the meadow, as a box standing on `spot` (feet level, facing spot.yaw): `width` across,
+// `depth` along the facing, `height` up, with its centre `ahead` metres in front of the spot.
+export const DESK_BOX = { width: 1.9, depth: 1.1, height: 1.5, ahead: 0 };
+
+// Distance along a unit ray from `o` in direction `d` to where it enters the desk box, or null.
+export function rayDesk(o, d, spot, maxDist, box = DESK_BOX) {
+  const yaw = spot.yaw || 0, rx = Math.cos(yaw), rz = -Math.sin(yaw), fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  const cx = spot.x + fx * box.ahead, cz = spot.z + fz * box.ahead;
+  const px = o.x - cx, pz = o.z - cz;
+  // the ray in the box's own frame: u across, v up from the floor, w along the facing
+  const ou = px * rx + pz * rz, ow = px * fx + pz * fz, ov = o.y - spot.y;
+  const du = d.x * rx + d.z * rz, dw = d.x * fx + d.z * fz, dv = d.y;
+  let t0 = 0, t1 = maxDist;
+  for (const [oo, dd, lo, hi] of [[ou, du, -box.width / 2, box.width / 2], [ov, dv, 0, box.height], [ow, dw, -box.depth / 2, box.depth / 2]]) {
+    if (Math.abs(dd) < 1e-9) { if (oo < lo || oo > hi) return null; continue; }
+    let a = (lo - oo) / dd, b = (hi - oo) / dd;
+    if (a > b) { const t = a; a = b; b = t; }
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+    if (t0 > t1) return null;
+  }
+  return t0;
+}
+
 export function createInteraction(game) {
   const cfg = game.config;
   const fx = () => (game.renderer && game.renderer.effects) || NOFX;
@@ -62,7 +90,7 @@ export function createInteraction(game) {
   const crackFx = { x: 0, y: 0, z: 0, progress: 0 };    // reused object handed to effects.setBreaking
   let nextBlockDelay = 0, placeTimer = 0, highlightKey = '';
 
-  const interaction = { target: null, update, get breaking() { return breaking; } };
+  const interaction = { target: null, desk: false, update, clear, get breaking() { return breaking; } };
 
   function stopBreaking() {
     if (!breaking) return;
@@ -80,10 +108,52 @@ export function createInteraction(game) {
   function clear() {
     stopBreaking();
     interaction.target = null;
+    interaction.desk = false;
     setHighlight(null);
     placeTimer = 0; nextBlockDelay = 0;
   }
-  if (game.bus) game.bus.on('mode', ({ mode }) => { if (mode !== 'play') clear(); });
+  if (game.bus) {
+    game.bus.on('mode', ({ mode }) => { if (mode !== 'play') clear(); });
+    game.bus.on('layer', () => clear());
+  }
+
+  // ---------------------------------------------------------------- the desk in the meadow (after the ending)
+  const storyDone = () => { const st = game.story && game.story.state; return !!(st && st.done); };
+  // Where the view ray meets the desk: the office's own pieces once it stands in the meadow (lane O), else
+  // its box, else a desk-sized box on places.meadowDesk.
+  function deskDistance(o, d, reach) {
+    const office = game.office;
+    if (office && typeof office.hitMeadowDesk === 'function') {
+      const h = office.hitMeadowDesk(o, d, reach);
+      return h && Number.isFinite(h.distance) ? h.distance : null;
+    }
+    const m = office && office.meadowDesk && Number.isFinite(office.meadowDesk.x) ? office.meadowDesk : null;
+    if (m) return rayDesk(o, d, m, reach, m.box || DESK_BOX);
+    const spot = game.places && game.places.meadowDesk;
+    return spot && Number.isFinite(spot.x) ? rayDesk(o, d, spot, reach) : null;
+  }
+  function aimsAtDesk() {
+    const cam = game.renderer && game.renderer.camera;
+    if (!cam || !dir || !storyDone()) return false;
+    const spot = (game.office && game.office.meadowDesk) || (game.places && game.places.meadowDesk) || null;
+    const t = deskDistance(cam.position, dir, cfg.player.reach);
+    if (t === null) return false;
+    const tg = interaction.target;
+    // the desk is nearer than the block or creature in the crosshair, or that block is part of the desk
+    if (!tg || !(tg.dist < t - 1e-3)) return true;
+    return tg.kind === 'block' && !!spot && rayDesk({ x: tg.x + 0.5, y: tg.y + 0.5, z: tg.z + 0.5 }, { x: 0, y: 1, z: 0 }, spot, 0, spot.box || DESK_BOX) !== null;
+  }
+  function useDesk(inp) {
+    stopBreaking();
+    interaction.target = null;
+    interaction.desk = true;
+    setHighlight(null);
+    if (!inp.clicked('left') && !inp.clicked('right')) return;
+    const d = game.desktop;
+    if (d && typeof d.openFree === 'function') {
+      try { d.openFree(); } catch (e) { console.error('[interaction] desktop.openFree() threw', e); }
+    }
+  }
 
   // ---------------------------------------------------------------- targeting
   function retarget(p) {
@@ -233,8 +303,11 @@ export function createInteraction(game) {
   function update(dt) {
     const p = game.localPlayer, inp = game.input;
     if (!p || !inp || p.dead) { clear(); return; }
+    if ((game.layer && game.layer !== 'game') || (game.cinema && game.cinema.active)) { clear(); return; }
     hotbar(p, inp);
     retarget(p);
+    if (aimsAtDesk()) { useDesk(inp); return; }
+    interaction.desk = false;
     mine(p, inp, dt);
     attack(p, inp);
     use(p, inp, dt);

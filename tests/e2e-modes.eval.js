@@ -57,14 +57,53 @@ const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseE
   check('story: launch mode with survival rules', g.launch && g.launch.mode === 'story' && g.config.creative === null && g.config.mobs.hostileCap > 0,
     { mode: g.launch && g.launch.mode, creative: g.config.creative, hostileCap: g.config.mobs.hostileCap });
   check('story: no net in story mode', g.net === null);
-  check('story: the story engine is the real one (lane S)', !!g.story && !g.story.isStub);
-  check('story: the story pages are the real ones (lane J)', !!g.storyUi && !g.storyUi.isStub);
+  check('story: the story director is the real one (lane S)', !!g.story && !g.story.isStub);
+  check('story: the story pages are the real ones (lane S)', !!g.storyUi && !g.storyUi.isStub);
+  check('story: the office, its computer and the camera are the real ones (lanes O, D, C)', !!g.office && !g.office.isStub && !!g.desktop && !g.desktop.isStub && !!g.cinema && !g.cinema.isStub,
+    { office: !!g.office && !g.office.isStub, desktop: !!g.desktop && !g.desktop.isStub, cinema: !!g.cinema && !g.cinema.isStub });
   const pl = g.places || {};
-  check('story: generate() built the prologue (desk, cabin, flower; lane V1)', !!(pl.desk && pl.cabin && pl.flower), { keys: Object.keys(pl) });
+  check('story: generate() built the kid\'s mine and the meadow desk (lane W)', !!(pl.mine && pl.mine.chest && pl.meadowDesk), { keys: Object.keys(pl) });
   check('story: the untouched surface is kept for digging down', !!g.surface && g.surface.length === W.sx * W.sz);
-  const st = g.story && g.story.state;
-  check('story: the prologue holds time still', !!st && st.phase === 'prologue' && g.time.speed === 0, { phase: st && st.phase, speed: g.time.speed });
-  await shot('modes-01-story');
+
+  // the office: seated at the desk with the real cursor; the island stands still behind the screen
+  const st = g.story && g.story.state, cam = g.renderer.camera, seat = g.office && g.office.seat;
+  const t0 = g.time.t, ents0 = g.entities.list.map(e => e.body ? e.body.pos.x + ',' + e.body.pos.z : '').join(';');
+  await sleep(1200);
+  check('story: boots into the office, chapter 1', g.layer === 'office' && !!st && st.layer === 'office' && st.chapter === 1, { layer: g.layer, story: st && { chapter: st.chapter, step: st.step, layer: st.layer } });
+  check('story: the camera sits in the office chair', !!seat && Math.hypot(cam.position.x - seat.x, cam.position.y - seat.y, cam.position.z - seat.z) < 0.05 && g.cinema.drivesCamera,
+    { cam: [cam.position.x, cam.position.y, cam.position.z].map(v => +v.toFixed(2)), seat });
+  check('story: in the office the game controls are off and nothing is pointer locked', g.mode === 'play' && g.input.enabled === false && !g.input.locked && g.renderer.handScene.visible === false,
+    { mode: g.mode, input: g.input.enabled, locked: g.input.locked, hand: g.renderer.handScene.visible });
+  check('story: the island\'s time and creatures stand still in the office', g.time.t === t0 && ents0 === g.entities.list.map(e => e.body ? e.body.pos.x + ',' + e.body.pos.z : '').join(';'), { t0, t: g.time.t });
+  await shot('modes-01-story-office');
+
+  // a drag on the room (not the computer) looks around, and only so far: about 110 degrees of the desk
+  {
+    const cv = document.getElementById('game'), y0 = cam.rotation.y;
+    const wrap = a => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;   // the desk may face +-pi on this island
+    const ptr = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 7, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, bubbles: true, cancelable: true, pointerType: 'mouse', isPrimary: true }));
+    ptr('pointerdown', 1200, 700);
+    for (let i = 1; i <= 8; i++) { ptr('pointermove', 1200 - i * 30, 700); await sleep(20); }
+    await sleep(80);
+    const turned = wrap(cam.rotation.y - y0), grab = cv.style.cursor;
+    for (let i = 1; i <= 40; i++) { ptr('pointermove', 960 - i * 40, 700); await sleep(10); }
+    ptr('pointerup', -640, 700); await sleep(80);
+    const most = Math.abs(wrap(cam.rotation.y - (seat ? seat.yaw : y0)));
+    check('story: dragging the room looks around (the real pointer), within about 55 degrees either way', turned > 0.2 && grab === 'grabbing' && most < 0.97 && most > 0.9,
+      { turned: +turned.toFixed(2), limit: +most.toFixed(2), cursor: grab });
+    await g.cinema.look(seat ? seat.yaw : y0, seat ? seat.pitch : 0, 0.3);
+  }
+  key(window, 'keydown', 'Escape'); key(window, 'keyup', 'Escape');
+  check('story: Esc in the office pauses', g.mode === 'paused', { mode: g.mode });
+  g.resume(); await sleep(200);
+  check('story: returning to the office needs no pointer lock', g.mode === 'play' && g.layer === 'office', { mode: g.mode });
+
+  // free play after the ending: the island, standing beside the desk in the meadow
+  if (g.story && g.story.debug && g.story.debug.goto) g.story.debug.goto(6);
+  const stood = await until(() => g.layer === 'game' && g.cinema && !g.cinema.active, 12000);
+  replay(g); await sleep(300);
+  check('story: free play after the ending stands you up in the game layer', !!stood && g.mode === 'play' && g.input.enabled && g.renderer.handScene.visible && !g.cinema.drivesCamera && !!st && st.done,
+    { layer: g.layer, mode: g.mode, cinema: g.cinema && { active: g.cinema.active, drives: g.cinema.drivesCamera }, done: st && st.done });
 
   // the name editor opens as its own mode and Esc closes it like a sign
   replay(g); await sleep(100);
@@ -77,7 +116,8 @@ const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseE
   // right click on a sheep goes to entities.interact (lane V2 names it)
   const ents = g.entities;
   const at = e => (e.body ? e.body.pos : e);             // entities keep their position on their body
-  const sheep = await until(() => ents.list.find(e => e.type === 'sheep' && !e.dying && Math.hypot(at(e).x - g.localPlayer.body.pos.x, at(e).z - g.localPlayer.body.pos.z) < 60), 6000);
+  const sheep = await until(() => ents.list.find(e => e.type === 'sheep' && !e.dying && Math.hypot(at(e).x - g.localPlayer.body.pos.x, at(e).z - g.localPlayer.body.pos.z) < 60), 6000)
+    || ents.spawn && (() => { const b = g.localPlayer.body.pos; for (const [dx, dz] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) { const x = Math.floor(b.x) + dx, z = Math.floor(b.z) + dz, y = W.topY(x, z) + 1; if (freeAt(g, x, y, z)) return ents.spawn('sheep', x + 0.5, y, z + 0.5); } return null; })();
   if (!sheep) check('story: a sheep to right click', false, { types: [...new Set(ents.list.map(e => e.type))] });
   else if (typeof ents.interact !== 'function') check('story: right click on a sheep calls entities.interact', false, 'entities.interact is missing (lane V2)');
   else {
@@ -113,8 +153,8 @@ const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseE
   }
 
   const wrote = g.save.write(g), loaded = g.save.load();
-  check('story: the save carries the story (lane M1 save.js)', wrote && !!loaded && !!loaded.story && loaded.story.phase === (st && st.phase),
-    { story: loaded && loaded.story ? loaded.story.phase : null });
+  check('story: the save carries the story (lane M1 save.js)', wrote && !!loaded && !!loaded.story && loaded.story.done === true && loaded.story.chapter === (st && st.chapter),
+    { story: loaded && loaded.story ? { chapter: loaded.story.chapter, done: loaded.story.done } : null });
 }
 
 // ================================================================ host and join (two iframes)

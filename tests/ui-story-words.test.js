@@ -1,42 +1,18 @@
-// Lane J: the story UI's words, the mode URLs and the input rules (pure). Run with `npm test`.
+// The story pages' words, the mode URLs and the input rules (pure). Run with `npm test`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ITEM_IDS, WORK, workSubject, pinnedLine, inboxLabel, clockText, endingLines,
-  cleanRoom, cleanName, cleanEntityName, modeHref, readLaunch, nameHeading,
+  ITEM_IDS, BOOK_TITLE, cleanRoom, cleanName, cleanEntityName, modeHref, readLaunch, nameHeading,
 } from '../src/ui/story-words.js';
+import { ITEM_IDS as ENGINE_IDS } from '../src/story/triggers.js';
 
 const EM_DASH = '\u2014';
 
-test('the play list ids match the story engine contract, in display order', () => {
+test('the notebook ids match the story engine, in display order, under one title', () => {
   assert.deepEqual(ITEM_IDS, ['punch_tree', 'bad_house', 'name_sheep', 'sunset', 'first_night', 'dig_down',
     'tower', 'high_dive', 'get_lost', 'diamonds', 'mountain_top', 'pretty_thing']);
-});
-
-test('the work list cycles its subjects and pins one line per phase', () => {
-  assert.equal(workSubject(0), WORK[0]);
-  assert.equal(workSubject(WORK.length + 2), WORK[2]);
-  assert.equal(workSubject(-1), WORK[WORK.length - 1]);
-  assert.equal(new Set(WORK).size, WORK.length, 'no repeated subjects');
-  assert.equal(pinnedLine('prologue'), 'Process the papers on your desk');
-  assert.equal(pinnedLine('outside'), '');
-  assert.equal(pinnedLine('balanced'), 'Finish the last papers on your desk');
-  assert.equal(pinnedLine('done'), 'All caught up');
-  assert.equal(inboxLabel(12), 'Inbox (12)');
-  assert.equal(inboxLabel(-3), 'Inbox (0)');
-});
-
-test('inbox stamps follow the day: sunrise 6:00, noon, sunset 18:00, midnight', () => {
-  assert.equal(clockText(0), '6:00');
-  assert.equal(clockText(1 / 3), '12:00');
-  assert.equal(clockText(2 / 3), '18:00');
-  assert.equal(clockText(5 / 6), '0:00');
-  assert.equal(clockText(0.33), '11:56');
-});
-
-test('the ending card names the day', () => {
-  assert.deepEqual(endingLines(3), ['Day 3.', 'Done for today.']);
-  assert.deepEqual(endingLines(0), ['Day 1.', 'Done for today.']);
+  assert.deepEqual(ITEM_IDS, ENGINE_IDS);
+  assert.equal(BOOK_TITLE, 'Things to do');
 });
 
 test('room codes and names are cleaned before they reach a URL', () => {
@@ -71,7 +47,7 @@ test('the name editor speaks to the creature', () => {
 });
 
 test('no em dash anywhere the player reads', () => {
-  const all = [...WORK, pinnedLine('prologue'), pinnedLine('balanced'), pinnedLine('done'), ...endingLines(2), nameHeading('sheep'), nameHeading('x')];
+  const all = [BOOK_TITLE, nameHeading('sheep'), nameHeading('x')];
   for (const s of all) assert.ok(!s.includes(EM_DASH), s);
 });
 

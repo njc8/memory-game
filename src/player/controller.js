@@ -8,6 +8,9 @@
 // Feel (from prototypes/memory-walk.html): snappy acceleration on the ground, floaty in the air,
 // a slow swim. The camera bobs once per footstep (one footstep sound at the bottom of each dip),
 // widens a little while sprinting, tilts when hurt, and drifts on the title screen.
+// update(dt, {hold: true}) keeps the body under physics but takes no keys or looks: story mode's camera
+// moves and wipes (lane C) hold the player still while they run. Story mode's office layer never runs this:
+// the cinema seats the camera there, and the island player keeps its place on game.localPlayer.
 import { moveBody, hitsWorld } from './physics.js';
 import { BLOCKS } from '../world/blocks.js';
 
@@ -26,6 +29,8 @@ const FLY_LIFT = 12;            // 1/s: how fast the climb or sink speed follows
 const SETTLE_RATE = 3;          // 1/s: how fast the view turns back from the title drift once play starts
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// What the controller reads while held still: nothing pressed, nothing moved.
+const STILL = { keys: {}, pressed: () => false, lookDelta: { x: 0, y: 0 } };
 const smooth01 = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const prefersReducedMotion = () => {
   try { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; }
@@ -81,6 +86,12 @@ export function createController(game) {
     game.bus.on('mode', ({ mode, prev }) => {
       if (prev === 'title' && mode !== 'title' && game.localPlayer) { game.localPlayer.yaw += drift; settle = drift; drift = 0; }
       if (mode === 'title') settle = 0;
+    });
+    // Coming back from (or going to) the office: no sprint, bob or landing dip carried across the cut.
+    game.bus.on('layer', () => {
+      sprinting = false; lastForwardTap = -1e9; lastSpaceTap = -1e9;
+      motion.amount = 0; motion.landKick = 0; motion.sprint = 0; fovKick = 0;
+      if (game.localPlayer) game.localPlayer.sprinting = false;
     });
   }
 
@@ -140,9 +151,10 @@ export function createController(game) {
     return -1;
   }
 
-  function update(dt) {
-    const p = game.localPlayer, inp = game.input;
-    if (!p || !inp) return;
+  function update(dt, opts) {
+    const p = game.localPlayer, real = game.input;
+    if (!p || !real) return;
+    const inp = opts && opts.hold ? STILL : real;
     const b = p.body, keys = inp.keys;
     look(p, inp);
 

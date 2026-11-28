@@ -211,3 +211,26 @@ test('hurt tilts the camera briefly', () => {
   run(game, 1, { controller: ctl });
   assert.ok(Math.abs(game.renderer.camera.rotation.z) < 0.01);
 });
+
+test('solid boxes that are not blocks (the meadow desk): you walk into them, cannot step or jump onto them, and land on their top', async () => {
+  const { makeBody, moveBody, hitsWorld, hitBox } = await import('../src/player/physics.js');
+  const world = flatWorld();              // grass top at y 9: feet stand at 10
+  world.boxes = [{ x0: 16, y0: 10, z0: 14, x1: 18.2, y1: 11.55, z1: 15.1 }];
+  const P = CONFIG.player;
+  const b = makeBody({ halfWidth: P.halfWidth, height: P.height });
+  b.pos.x = 17; b.pos.y = 10; b.pos.z = 18; b.onGround = true;
+  // walking north (-z) into its side: stopped at its face, no step up onto it
+  for (let i = 0; i < 120; i++) { b.vel.x = 0; b.vel.z = -P.walk; moveBody(world, b, 1 / 60, { gravity: P.gravity }); }
+  assert.ok(Math.abs(b.pos.z - (15.1 + P.halfWidth)) < 0.08, 'stopped at the face: ' + b.pos.z);
+  assert.equal(b.pos.y, 10, 'still on the ground');
+  // a jump does not get you on top of it
+  b.vel.y = P.jump;
+  for (let i = 0; i < 90; i++) { b.vel.z = -P.walk; moveBody(world, b, 1 / 60, { gravity: P.gravity }); }
+  assert.ok(b.pos.z > 15.1 && b.pos.y === 10, 'jumped and came down in front of it: ' + JSON.stringify(b.pos));
+  // dropped from above, you land on its own top, not on the block grid
+  b.pos.x = 17; b.pos.z = 14.5; b.pos.y = 13; b.vel.x = b.vel.z = b.vel.y = 0;
+  for (let i = 0; i < 60; i++) moveBody(world, b, 1 / 60, { gravity: P.gravity });
+  assert.ok(Math.abs(b.pos.y - 11.55) < 1e-9 && b.onGround, 'on its top: ' + b.pos.y);
+  assert.ok(hitsWorld(world, 17, 10, 14.5, 0.3, 1.8) && hitBox(world, 17, 10, 14.5, 0.3, 1.8) === world.boxes[0]);
+  assert.ok(!hitsWorld(world, 17, 10, 16, 0.3, 1.8));
+});

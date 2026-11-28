@@ -1,33 +1,28 @@
-// The story's two pages: the grey typed work list and the kid's crayon notebook. Lane J.
+// What the story says on screen in the island (story mode v2). Lane S.
 //
-// createStoryUi(game) -> { update(dt), el, ending }. It listens to story:tick, story:phase and story:inbox and reads
-// game.story.state ({phase, items: {id: {done, at}}, ticks, inbox, colour}); the state is the truth, the
-// events only wake it up (and stand in for the state if the engine has none).
+// createStoryUi(game) -> { update(dt), el, ending }. It reads game.story.state ({chapter, layer, step, goal,
+// goalDone, nudge, thought, items}); the state is the truth, nothing here listens for story events.
 //
-//   prologue  the work list alone, big, refilling: Inbox (12), a pinned "Process the papers on your desk".
-//   outside   a pencil line strikes the work list through, it shrinks back, and the notebook slides in:
-//             twelve crayon doodles in wobbly boxes, no words. Each tick is drawn in crayon with a chime.
-//   balanced  the work list pins "Finish the last papers on your desk" and stops growing (the engine's rule).
-//   done      Inbox (0), "All caught up", and once, a quiet notebook card: "Day 3. Done for today."
+//   goal       one handwritten line where the HUD's goal line sits (the HUD hushes its own in story mode):
+//              the chapter's goal while you play it, crossed out in crayon when it is met
+//   nudge      a quiet line under it, only after you have been stuck at one part a while
+//   thought    the character's one thought at the end of a chapter, in the middle of the screen, once
+//   notebook   after the ending: the v1 crayon notebook as "Things to do", twelve doodles in wobbly boxes;
+//              what you already did on the way is ticked, the rest ticks as you do it
 //
-// Anything that changes before the first frame of play is a load from a save, so it is drawn as it
-// stands; after that, changes animate (a change while the satchel or a menu is open waits for play).
-// Cost: update() compares a phase, a count and twelve flags; canvases are redrawn only while a tick, the
-// strike or the ending underline is moving. The doodles are drawn once, at creation.
+// Anything that is already so on the first frame it can be seen is a load from a save, drawn as it stands;
+// after that, changes animate. Cost: update() compares a few strings and twelve flags; canvases are
+// redrawn only while a tick or the goal's strike is moving. The doodles are drawn once, at creation.
 import { h, uiRoot, play } from './hud-dom.js';
-import { ITEM_IDS, workSubject, pinnedLine, inboxLabel, clockText, endingLines } from './story-words.js';
-import { paintDoodle, paintBox, tickStroke, crayonStroke, grain, seedOf, PENCIL, CRAYON } from './story-crayon.js';
+import { ITEM_IDS, BOOK_TITLE } from './story-words.js';
+import { paintDoodle, paintBox, tickStroke, crayonStroke, grain, seedOf, PENCIL } from './story-crayon.js';
 
+// Modes where the island's words show (like the HUD); the goal line only while you can act on it.
 const SHOW = new Set(['play', 'resuming', 'note', 'name']);
-const PHASES = new Set(['prologue', 'outside', 'balanced', 'done']);
-// Work list rows shown under the pinned line: four while it is the only page, two once the notebook is
-// in (the list shrinks only after the strike-through has been drawn), none when it is all done.
-const ROWS_ALONE = 4, ROWS_BESIDE = 2;
-const ROW_STAGGER = 0.12;
+const GOAL_SHOW = new Set(['play', 'resuming']);
 // Notebook cell geometry (CSS px): a box on the left, the doodle (100 x 70 units) beside it.
 const CELL_W = 112, CELL_H = 58, BOX = 21, BOX_X = 3, ART_X = 29, ART_SCALE = 0.8;
-const TICK_PAD = 12, TICK_SECONDS = 0.42, STRIKE_SECONDS = 0.8, BOOK_DELAY = 0.45;
-const END_DELAY = 1.4, END_HOLD = 8, END_FADE = 1.6, END_LINE_FROM = 0.7, END_LINE_SECONDS = 0.7;
+const TICK_PAD = 12, TICK_SECONDS = 0.42, STRIKE_SECONDS = 0.55, OUT_SECONDS = 1.1;
 
 // What each doodle shows, for screen readers only (the page itself has no words).
 const DESCRIBE = {
@@ -37,12 +32,8 @@ const DESCRIBE = {
   diamonds: 'a diamond', mountain_top: 'someone on top of a mountain', pretty_thing: 'a rainbow of squares',
 };
 
-const ENVELOPE_SVG = '<svg viewBox="0 0 16 12" aria-hidden="true"><rect x="0.75" y="0.75" width="14.5" height="10.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1.2 1.6 L8 6.6 L14.8 1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
-const PIN_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="2.6" fill="currentColor"/></svg>';
-const CHECK_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.2 6.4 L4.9 9 L9.8 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
 // Canvases are drawn at no less than 1.5x, so the page stays crisp when tall screens scale it up (story.css).
-const dprNow = () => Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
+const dprNow = () => Math.min(2, Math.max(1.5, (typeof window !== 'undefined' && window.devicePixelRatio) || 1));
 function sizedCanvas(cls, w, hgt, dpr) {
   const c = h('canvas.' + cls, { 'aria-hidden': 'true' });
   c.width = Math.round(w * dpr); c.height = Math.round(hgt * dpr);
@@ -56,23 +47,36 @@ function inkLayer(cls, canvas) {
   el.style.webkitMaskImage = url; el.style.maskImage = url;
   return el;
 }
+// Show an element now, or fade it out and hide it when the fade is done.
+function reveal(el, on, animate) {
+  clearTimeout(el._outTimer);
+  if (on) {
+    el.hidden = false;
+    el.classList.remove('is-out');
+    if (animate) { el.classList.remove('is-in'); void el.offsetWidth; el.classList.add('is-in'); }
+    return;
+  }
+  if (el.hidden) return;
+  if (!animate) { el.hidden = true; el.classList.remove('is-in', 'is-out'); return; }
+  el.classList.add('is-out');
+  el._outTimer = setTimeout(() => { el.hidden = true; el.classList.remove('is-in', 'is-out'); }, OUT_SECONDS * 1000);
+}
 
 export function createStoryUi(game) {
-  const bus = game.bus;
   const dpr = dprNow();
 
-  // ---------------------------------------------------------------- the work list
-  const count = h('span.st-count');
-  const pinText = h('span.st-pin-text');
-  const pinGlyph = h('span.st-pin-glyph');
-  const pin = h('div.st-pin', { hidden: true }, pinGlyph, pinText);
-  const rowsEl = h('ol.st-rows');
-  const strikeCanvas = h('canvas.st-strike', { 'aria-hidden': 'true' });
-  const work = h('section.st-work', { 'aria-label': 'Work' },
-    h('header.st-work-head', null, h('span.st-env', { html: ENVELOPE_SVG }), h('span.st-inbox', null, count)),
-    pin, rowsEl, strikeCanvas);
+  // ---------------------------------------------------------------- the goal line and its nudge
+  const goalText = h('span.st-goal-text');
+  const strikeCanvas = h('canvas.st-goal-strike', { 'aria-hidden': 'true' });
+  const goal = h('div.st-goal', { hidden: true, role: 'status', 'aria-live': 'polite' },
+    h('span.st-goal-dot', { 'aria-hidden': 'true' }), h('span.st-goal-wrap', null, goalText, strikeCanvas));
+  const nudge = h('p.st-nudge', { hidden: true, 'aria-live': 'polite' });
+  const goalBox = h('div.st-goalbox', null, goal, nudge);
 
-  // ---------------------------------------------------------------- the notebook
+  // ---------------------------------------------------------------- the thought
+  const thought = h('p.st-thought', { hidden: true, role: 'status', 'aria-live': 'polite' });
+
+  // ---------------------------------------------------------------- the notebook: Things to do
   const cells = new Map();
   const items = h('ol.st-items');
   for (const id of ITEM_IDS) {
@@ -92,121 +96,58 @@ export function createStoryUi(game) {
     items.append(li);
     cells.set(id, { li, tick, stroke: tickStroke(TICK_PAD, TICK_PAD, BOX, seed ^ 0x51ed27), p: 0, animating: false, done: false });
   }
-  const book = h('aside.st-book', { 'aria-label': 'Things to do' }, h('div.st-page', null, items));
-  tornTop(book.firstChild);
+  const page = h('div.st-page', null, h('h2.st-book-title', null, BOOK_TITLE), items);
+  const book = h('aside.st-book', { hidden: true, 'aria-label': BOOK_TITLE }, page);
+  tornTop(page);
 
-  const root = h('div.st-story', { hidden: true, dataset: { phase: 'prologue' } }, work, book);
-
-  // ---------------------------------------------------------------- the ending card
-  const endDay = h('span.st-end-day'), endText = h('span.st-end-text');
-  const endLine = sizedCanvas('st-end-line', 250, 18, dpr);
-  const endStroke = crayonStroke([[6, 10], [86, 8.5], [164, 10.5], [244, 8]], { w: 3.4, colour: CRAYON.orange, alpha: 0.9, amp: 0.8, seed: 31, step: 2 });
-  const endCard = h('div.st-end-card', null, h('p.st-end-words', null, endDay, ' ', h('span.st-end-wrap', null, endText, endLine)));
-  const ending = h('div.st-end', { hidden: true, role: 'status', 'aria-live': 'polite' }, endCard);
-  tornTop(endCard);
-
-  uiRoot().append(root, ending);
+  uiRoot().append(goalBox, thought, book);
 
   // ---------------------------------------------------------------- state
-  const shadow = { phase: 'prologue', items: {}, ticks: 0, inbox: 0 };
-  let heard = false;                // an event arrived (the shadow state is worth reading)
-  let synced = false;               // the first live frame has been drawn: from now on changes animate
-  let shown = { phase: null, inbox: null };
-  let rows = [], subjectN = 0;
-  let strikeP = 0, strikeTarget = 0, strikeFrom = null, strikeSize = '', strikeDirty = true;
-  let bookT = -1;
-  let end = { pending: false, wait: 0, age: -1 };
-  let nightCheck = 0;
+  let seen = false;                 // the island's words have been visible once: from now on changes animate
+  const shown = { goal: '', done: false, nudge: '', thought: '', book: false };
+  let strikeP = 0, strikeFrom = null;
 
-  const stateNow = () => {
-    const s = game.story && game.story.state;
-    if (s && PHASES.has(s.phase)) return s;
-    return heard ? shadow : null;
-  };
-
-  bus.on('story:phase', e => { heard = true; if (e && PHASES.has(e.phase)) shadow.phase = e.phase; });
-  bus.on('story:inbox', e => { heard = true; if (e && Number.isFinite(e.count)) shadow.inbox = e.count; });
-  bus.on('story:tick', e => {
-    heard = true;
-    if (e && e.id) { shadow.items[e.id] = { done: true, at: game.clock ? game.clock() : 0 }; shadow.ticks = e.ticks ?? shadow.ticks + 1; }
-  });
-
-  // ---------------------------------------------------------------- work list rows
-  function makeRow(subject, time) {
-    return h('li.st-row', null, h('i.st-dot', { 'aria-hidden': 'true' }), h('span.st-subj', null, subject), h('time.st-time', null, time));
+  // ---------------------------------------------------------------- the goal's crayon strike
+  function clearStrike() {
+    const g = strikeCanvas.getContext('2d');
+    if (!g) return;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, strikeCanvas.width, strikeCanvas.height);
   }
-  function leave(el, cls) {
-    el.classList.add(cls);
-    let gone = false;
-    const drop = () => { if (!gone) { gone = true; el.remove(); } };
-    el.addEventListener('animationend', drop, { once: true });
-    setTimeout(drop, 900);
-  }
-  function stamp() { return clockText(game.time ? game.time.t : 0.33); }
-  // Bring the rows to `want` (newest on top), arrivals sliding in at the top when `animate`.
-  const rowCap = phase => (phase === 'done' ? 0 : root.classList.contains('is-out') ? ROWS_BESIDE : ROWS_ALONE);
-  function setRows(inbox, phase, animate) {
-    const max = rowCap(phase);
-    const prev = shown.inbox == null ? inbox : shown.inbox;
-    const want = Math.min(Math.max(0, inbox), max);
-    if (inbox > prev) {
-      const add = Math.min(inbox - prev, max);
-      for (let i = 0; i < add; i++) {
-        const el = makeRow(workSubject(subjectN++), stamp());
-        if (animate) { el.classList.add('is-new'); el.style.animationDelay = ((add - 1 - i) * ROW_STAGGER).toFixed(2) + 's'; }
-        rowsEl.prepend(el);
-        rows.unshift(el);
-      }
-    } else if (inbox < prev) {
-      const take = Math.min(prev - inbox, rows.length);
-      for (let i = 0; i < take; i++) {
-        const el = rows.shift();
-        if (animate) leave(el, 'is-done'); else el.remove();
-      }
-    }
-    while (rows.length > want) { const el = rows.pop(); if (animate) leave(el, 'is-gone'); else el.remove(); }
-    // Older mail fills the bottom when the list has room for more than it shows.
-    while (rows.length < want) { const el = makeRow(workSubject(subjectN++), stamp()); rowsEl.append(el); rows.push(el); }
-  }
-  function setCount(inbox, animate) {
-    count.textContent = inboxLabel(inbox);
-    if (animate) { count.classList.remove('is-bump'); void count.offsetWidth; count.classList.add('is-bump'); }
-  }
-  function setPin(phase) {
-    const text = pinnedLine(phase);
-    pin.hidden = !text;
-    pinText.textContent = text;
-    pinGlyph.innerHTML = phase === 'done' ? CHECK_SVG : PIN_SVG;
-    pin.dataset.kind = phase === 'done' ? 'clear' : 'task';
-  }
-
-  // ---------------------------------------------------------------- the pencil strike-through
   function drawStrike() {
-    const w = work.clientWidth, hgt = work.clientHeight;
-    if (!w || !hgt) return;
-    const key = w + 'x' + hgt;
-    if (key !== strikeSize) {
-      strikeSize = key;
+    // nothing to measure while the line is hidden: at least never leave the last goal's strike on it
+    if (strikeP <= 0) { clearStrike(); return; }
+    const w = Math.ceil(goalText.offsetWidth) + 10, hgt = 26;
+    if (!w || w < 12) { clearStrike(); return; }
+    if (!strikeFrom || strikeCanvas.width !== Math.round(w * dpr)) {
       strikeCanvas.width = Math.round(w * dpr); strikeCanvas.height = Math.round(hgt * dpr);
       strikeCanvas.style.width = w + 'px'; strikeCanvas.style.height = hgt + 'px';
-      // One firm stroke from corner to corner, then a lighter one back across: the way a list is
-      // crossed out. Rebuilt when the panel changes size, so it always spans the whole list.
-      strikeFrom = [
-        crayonStroke([[w * 0.03, hgt * 0.84], [w * 0.36, hgt * 0.66], [w * 0.68, hgt * 0.42], [w * 0.97, hgt * 0.14]], { w: 2.5, colour: PENCIL, alpha: 0.9, amp: 0.9, seed: 11, step: 4 }),
-        crayonStroke([[w * 0.9, hgt * 0.26], [w * 0.52, hgt * 0.58], [w * 0.1, hgt * 0.86]], { w: 1.7, colour: PENCIL, alpha: 0.62, amp: 1, seed: 12, step: 4 }),
-      ];
+      strikeFrom = crayonStroke([[3, hgt * 0.6], [w * 0.35, hgt * 0.5], [w * 0.7, hgt * 0.56], [w - 3, hgt * 0.44]], { w: 2.6, colour: PENCIL, alpha: 0.85, amp: 0.8, seed: 23, step: 3 });
     }
     const g = strikeCanvas.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, strikeCanvas.width, strikeCanvas.height);
     if (strikeP <= 0) return;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const a = Math.min(1, strikeP / 0.72), b = Math.max(0, (strikeP - 0.72) / 0.28);
-    strikeFrom[0].draw(g, a);
-    if (b > 0) strikeFrom[1].draw(g, b);
-    grain(g, dpr, 0.4);
+    strikeFrom.draw(g, Math.min(1, strikeP));
+    grain(g, dpr, 0.35);
   }
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => { strikeDirty = true; }).observe(work);
+  function setGoal(text, animate) {
+    shown.goal = text; shown.done = false;
+    strikeP = 0; strikeFrom = null;
+    // a new goal starts clean; a crossed-out one fading away keeps its strike while it fades
+    if (text || !animate) clearStrike();
+    if (text) goalText.textContent = text;
+    goal.classList.remove('is-done');
+    reveal(goal, !!text, animate);
+  }
+  function setDoneGoal(animate) {
+    shown.done = true;
+    goal.classList.add('is-done');
+    strikeFrom = null;
+    if (animate) { strikeP = 0.0001; play(game, 'note:write'); } else strikeP = 1;
+    drawStrike();
+  }
 
   // ---------------------------------------------------------------- ticks
   function drawTick(cell) {
@@ -233,92 +174,57 @@ export function createStoryUi(game) {
     } else { cell.p = 1; cell.animating = false; drawTick(cell); }
   }
 
-  // ---------------------------------------------------------------- phase
-  function setPhase(phase, animate) {
-    const prev = shown.phase;
-    shown.phase = phase;
-    root.dataset.phase = phase;
-    setPin(phase);
-    const out = phase !== 'prologue';
-    if (!out) { strikeTarget = 0; strikeP = 0; strikeDirty = true; bookT = -1; root.classList.remove('is-out'); return; }
-    strikeTarget = 1;
-    if (animate && prev === 'prologue') {
-      strikeP = 0.0001;
-      bookT = 0;
-      play(game, 'note:write');
-    } else {
-      strikeP = 1; strikeDirty = true; bookT = -1;
-      root.classList.add('is-out');
-    }
-    if (animate && phase === 'done' && prev && prev !== 'done') { end.pending = true; end.wait = END_DELAY; }
-  }
-
-  // ---------------------------------------------------------------- ending card
-  function tickEnding(dt, visible) {
-    if (end.pending && visible) {
-      if ((end.wait -= dt) <= 0) {
-        end.pending = false; end.age = 0;
-        const [day, text] = endingLines(game.time ? game.time.day : 1);
-        endDay.textContent = day; endText.textContent = text;
-        ending.classList.remove('is-out');
-        ending.hidden = false;
-        play(game, 'group');
-      }
-    }
-    if (end.age < 0) return;
-    if (!visible) { ending.hidden = true; return; }
-    ending.hidden = false;
-    end.age += dt;
-    const p = Math.min(1, Math.max(0, (end.age - END_LINE_FROM) / END_LINE_SECONDS));
-    if (p > 0 && end.lineP !== p) {
-      end.lineP = p;
-      const g = endLine.getContext('2d');
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.clearRect(0, 0, endLine.width, endLine.height);
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      endStroke.draw(g, p);
-      grain(g, dpr, 0.35);
-    }
-    if (end.age > END_HOLD && !ending.classList.contains('is-out')) ending.classList.add('is-out');
-    if (end.age > END_HOLD + END_FADE) { end.age = -1; end.lineP = 0; ending.hidden = true; }
-  }
-
   // ---------------------------------------------------------------- per frame
-  function reconcile(st, animate) {
-    if (st.phase !== shown.phase) setPhase(st.phase, animate);
-    const inbox = Math.max(0, Number(st.inbox) || 0);
-    if (inbox !== shown.inbox || rows.length !== Math.min(inbox, rowCap(st.phase))) {
-      setRows(inbox, st.phase, animate);
-      if (inbox !== shown.inbox) setCount(inbox, animate && shown.inbox != null);
-      shown.inbox = inbox;
-    }
-    const its = st.items || {};
-    for (const id of ITEM_IDS) setDone(id, !!(its[id] && its[id].done), animate);
+  function hideAll() {
+    if (!goal.hidden) setGoal('', false);
+    reveal(nudge, false, false); shown.nudge = '';
+    reveal(thought, false, false); shown.thought = '';
+    book.hidden = true; book.classList.remove('is-in');
   }
 
   function update(dt) {
-    const st = stateNow();
-    const visible = !!st && SHOW.has(game.mode);
-    if (root.hidden === visible) root.hidden = !visible;
-    if (!st) return;
-    if (visible) {
-      reconcile(st, synced);
-      synced = true;
-    }
-    tickEnding(dt, visible);
-    if (!visible) return;
+    const st = game.story && game.story.state;
+    if (!st || !('chapter' in st)) { hideAll(); return; }
+    const inGame = st.layer === 'game';
+    const visible = inGame && SHOW.has(game.mode);
+    const animate = seen;
 
-    if ((nightCheck -= dt) <= 0) {
-      nightCheck = 0.5;
-      const night = !!(game.time && game.time.isNight && game.time.isNight());
-      if ((root.dataset.night === 'true') !== night) root.dataset.night = String(night);
+    // the goal line and its nudge
+    const wantGoal = visible && GOAL_SHOW.has(game.mode) && (st.step === 'play' || st.step === 'thought') && st.goal ? st.goal : '';
+    if (wantGoal !== shown.goal) setGoal(wantGoal, animate);
+    if (wantGoal && st.goalDone && !shown.done) setDoneGoal(animate);
+    const wantNudge = wantGoal && !st.goalDone && st.nudge ? st.nudge : '';
+    if (wantNudge !== shown.nudge) {
+      shown.nudge = wantNudge;
+      if (wantNudge) nudge.textContent = wantNudge;
+      reveal(nudge, !!wantNudge, animate);
     }
-    if (strikeP > 0 && strikeP < strikeTarget) {
-      strikeP = Math.min(strikeTarget, strikeP + dt / STRIKE_SECONDS);
-      strikeDirty = true;
+
+    // the thought
+    const wantThought = visible && st.thought ? st.thought : '';
+    if (wantThought !== shown.thought) {
+      shown.thought = wantThought;
+      if (wantThought) thought.textContent = wantThought;
+      reveal(thought, !!wantThought, animate);
     }
-    if (bookT >= 0 && (bookT += dt) >= BOOK_DELAY + STRIKE_SECONDS * 0.6) { bookT = -1; root.classList.add('is-out'); }
-    if (strikeDirty) { strikeDirty = false; drawStrike(); }
+
+    // Things to do, after the ending (ticked as it stands while hidden; new ticks animate once it is up)
+    const wantBook = visible && st.chapter >= 6;
+    const its = st.items || {};
+    for (const id of ITEM_IDS) setDone(id, !!(its[id] && its[id].done), animate && shown.book && wantBook);
+    if (wantBook !== shown.book) {
+      shown.book = wantBook;
+      book.hidden = !wantBook;
+      book.classList.remove('is-in');
+      if (wantBook) {
+        if (animate && !book.dataset.arrived) { void book.offsetWidth; book.classList.add('is-in'); }
+        book.dataset.arrived = 'true';
+      }
+    }
+
+    if (visible) seen = true;
+    if (strikeP > 0 && strikeP < 1) { strikeP = Math.min(1, strikeP + dt / STRIKE_SECONDS); drawStrike(); }
+    if (!wantBook) return;
     for (const cell of cells.values()) {
       if (!cell.animating) continue;
       cell.p = Math.min(1, cell.p + dt / TICK_SECONDS);
@@ -327,8 +233,8 @@ export function createStoryUi(game) {
     }
   }
 
-  // ending: the "Done for today." card is on its way or up (the HUD keeps its goal line quiet meanwhile).
-  return { update, get el() { return root; }, get ending() { return end.pending || end.age >= 0; } };
+  // ending: kept for the HUD's older check (it now hushes its goal line whenever the story has a chapter)
+  return { update, get el() { return book; }, get ending() { return false; } };
 }
 
 // A page torn from a notebook: a ragged top edge, cut once with clip-path at its laid-out size.

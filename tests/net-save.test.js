@@ -33,19 +33,19 @@ test('a host saves every other player by name under its own key', () => {
   assert.equal(save.write(g), true);
   assert.equal(g.config.save.key, 'memory-game-host-v1');
   assert.deepEqual(save.load().players.Sam.pos, [1, 2, 3]);
-  assert.equal(storage.getItem('memory-game-save-v1'), null, 'the story save is untouched');
+  assert.equal(storage.getItem('memory-game-save-v2'), null, 'the story save is untouched');
 });
 
 test('a client never saves, loads or clears, even though its key is the story key', () => {
   storage.clear();
   const story = makeGame({ mode: 'story' });
   createSave(story.config).write(story);
-  const before = storage.getItem('memory-game-save-v1');
+  const before = storage.getItem('memory-game-save-v2');
 
   const g = makeGame({ mode: 'join', room: 'ABCD' });
   const save = createSave(g.config);
   assert.equal(save.write(g), false);
   assert.equal(save.load(), null);
   save.clear();
-  assert.equal(storage.getItem('memory-game-save-v1'), before);
+  assert.equal(storage.getItem('memory-game-save-v2'), before);
 });
