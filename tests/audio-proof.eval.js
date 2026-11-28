@@ -102,7 +102,7 @@ m.stressFullVolume = { peak: r.peak, rms: r.rms, maxFx: r.stats.maxFx, maxMusic:
 out.music = m;
 out.allMusicOk = Object.values(m).every(x => x.ok);
 
-// ---- story mode: the Memory Game's tune (soft in the office, full at the ending) and its hook
+// ---- story mode: the Memory Game's tune (soft in the office, full at the ending), its hook, and the office
 const story = {};
 r = await offline.renderStory('first-colour', { full: false }, 18);
 story.firstSoft = { peak: r.peak, rms: r.rms, audibleSeconds: r.audibleSeconds, maxMusic: r.stats.maxMusic, dropped: r.stats.dropped, ok: r.nonSilent && r.unclipped && !r.nan };
@@ -110,6 +110,20 @@ r = await offline.renderStory('first-colour', { full: true }, 58);
 story.firstFull = { peak: r.peak, rms: r.rms, audibleSeconds: r.audibleSeconds, maxMusic: r.stats.maxMusic, dropped: r.stats.dropped, ok: r.nonSilent && r.unclipped && !r.nan && r.stats.dropped === 0 };
 r = await offline.renderStory('window', {}, 5);
 story.windowHook = { peak: r.peak, rms: r.rms, ok: r.nonSilent && r.unclipped && !r.nan };
+// the office: its room tone alone, then with the birds outside, then the crickets of the night; and in the
+// island (level 0) it is silent
+r = await offline.renderOffice({ stage: 0 }, 12);
+story.officeRoom = { peak: r.peak, rms: r.rms, calls: r.stats.plays, ok: r.nonSilent && r.unclipped && !r.nan && r.stats.plays === 0 };
+r = await offline.renderOffice({ stage: 2, glow: 1 }, 30);
+story.officeBirds = { peak: r.peak, rms: r.rms, calls: r.stats.plays, ok: r.nonSilent && r.unclipped && !r.nan && r.stats.plays > 0 };
+r = await offline.renderOffice({ stage: 4, glow: 1, lamp: false }, 12);
+story.officeNight = { peak: r.peak, rms: r.rms, calls: r.stats.plays, ok: r.nonSilent && r.unclipped && !r.nan && r.stats.plays > 3 };
+r = await offline.renderOffice({ stage: 2, glow: 1, level: 0 }, 8);
+story.officeAway = { peak: r.peak, calls: r.stats.plays, ok: r.peak < 0.002 && r.stats.plays === 0 };
+for (const n of ['story:birds', 'office:key', 'office:click']) {
+  r = await offline.renderSound(n, {}, { seconds: n === 'story:birds' ? 10 : 1 });
+  story[n] = { peak: r.peak, rms: r.rms, ok: r.nonSilent && r.unclipped && !r.nan };
+}
 out.story = story;
 out.allStoryOk = Object.values(story).every(x => x.ok);
 

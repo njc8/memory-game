@@ -9,10 +9,12 @@
 //   renderMusic(script, seconds)      the music scheduler with a scripted clock: script(now) -> {phase, night}
 //   renderStory(name, opts, seconds)  one of the story's pieces (music.js playStory) through the scheduler,
 //                                    heard from the office (opts.layer, default 'office') or the island
+//   renderOffice(scene, seconds)      the office's sound (office.js): scene {stage, glow, lamp, dawn, level}
 import { createEngine } from './engine.js';
 import { SOUNDS } from './sfx.js';
 import { createAmbience } from './ambience.js';
 import { createMusic } from './music.js';
+import { createOfficeSound } from './office.js';
 import { WATER } from '../world/blocks.js';
 
 export function makeState(E, extra = {}) {
@@ -108,4 +110,14 @@ export function renderStory(name, opts = {}, seconds = 20, render = {}) {
     S.info = { counts: mus.state.counts, storyEnd: mus.state.storyEnd };
     return () => { mus.update(); };
   }, { sampleRate: 22050, step: 0.1, ...render });
+}
+
+export function renderOffice(scene = {}, seconds = 20, render = {}) {
+  return renderScene(seconds, (E, S) => {
+    S.office = scene.level == null ? 1 : scene.level;
+    const game = { office: { state: { stage: scene.stage || 0, glow: scene.glow || 0, lamp: scene.lamp !== false, dawn: scene.dawn || 0 } } };
+    const off = createOfficeSound(E, game, S);
+    let last = 0;
+    return now => { off.update(now - last); last = now; };
+  }, { sampleRate: 22050, ...render });
 }

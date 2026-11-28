@@ -6,6 +6,10 @@
 //   water     lapping when water surfaces are within ~8 blocks, panned toward them
 //   caves     when the sky light at your head is below 4: more reverb, a dark echo, a low hum, drips
 //
+// Story mode: all of it belongs to the island. S.island (audio.js) is 1 in the game layer and 0 in the grey
+// office, rising with the walls as they peel away at the ending; every level and call follows it, and the
+// world is heard from the camera (the meadow the office stands on) whenever you are not in the island.
+//
 // Loops are persistent nodes (counted in E.stats); calls are one-shot voices on the 'amb' bus, so they
 // share the capped fx pool and are the first to go when it is crowded (they are quiet).
 import { tone, burst, envAHR, rand, pick, clamp } from './engine.js';
@@ -54,13 +58,21 @@ export function createAmbience(E, game, S) {
     scanIn: 0, cave: 0, caveTarget: 0, water: 0, waterTarget: 0, waterDx: 0, waterDz: 0, height: 0,
     gust: 1, gustIn: 0, nextBird: 0, nextOwl: 0, nextDrip: 0, nextLap: 0, chorusUntil: 0,
     crickets: [0, 1, 2].map(i => ({ f: rand(4100, 4700), pan: rand(-0.8, 0.8), every: rand(0.55, 1.2), next: 0, on: i < 2 })),
-    first: true,
+    first: true, isle: 1,
   };
 
+  // Where the island is heard from: your head in the game, else the camera (the office stands on the meadow).
+  const ear = { x: 0, y: 0, z: 0 };
+  function earAt() {
+    const me = game.localPlayer, cam = game.renderer && game.renderer.camera;
+    if ((S.island == null || S.island >= 1 || game.layer === 'game') && me && me.body) { ear.x = me.body.pos.x; ear.y = me.body.pos.y; ear.z = me.body.pos.z; return ear; }
+    if (cam) { ear.x = cam.position.x; ear.y = cam.position.y - 1.6; ear.z = cam.position.z; return ear; }
+    return me && me.body ? me.body.pos : null;
+  }
   function scan() {
-    const me = game.localPlayer, w = game.world;
-    if (!me || !me.body || !w) return;
-    const p = me.body.pos, hx = Math.floor(p.x), hy = Math.floor(p.y + 1.6), hz = Math.floor(p.z);
+    const w = game.world, p = earAt();
+    if (!p || !w) return;
+    const hx = Math.floor(p.x), hy = Math.floor(p.y + 1.6), hz = Math.floor(p.z);
     let sky = 15;
     try { if (game.light && game.light.getSky) sky = game.light.getSky(hx, hy, hz); } catch (e) { sky = 15; }
     st.caveTarget = sky < 4 ? 1 : sky < 7 ? 0.35 : 0;
@@ -152,7 +164,11 @@ export function createAmbience(E, game, S) {
       st.water += (st.waterTarget - st.water) * Math.min(1, dt / 1.0);
 
       const night = S.night, day = 1 - night, cave = st.cave, open = 1 - cave;
-      const under = S.underwater ? 0.25 : 1;
+      const isle = S.island == null ? 1 : clamp(S.island, 0, 1);
+      const under = (S.underwater ? 0.25 : 1) * isle;
+      // back to the office: the island goes quiet at once (it is behind a closed window now)
+      const leaving = isle < st.isle - 0.01;
+      if (Math.abs(isle - st.isle) > 0.01) { st.isle = isle; st.gustIn = 0; }
 
       // Loops (set a few times a second; setTargetAtTime smooths the rest).
       st.gustIn -= dt;
@@ -160,13 +176,13 @@ export function createAmbience(E, game, S) {
         st.gustIn = rand(0.4, 0.6);
         if (Math.random() < 0.12) st.gust = rand(0.55, 1.45);
         const wind = 0.05 * (1 + 0.6 * st.height) * (1 - 0.88 * cave) * (1 - 0.2 * night) * st.gust * under;
-        windLevel.gain.setTargetAtTime(wind, now, 1.6);
-        whistleLevel.gain.setTargetAtTime(0.02 * st.height * st.gust * open * under, now, 2);
+        windLevel.gain.setTargetAtTime(wind, now, leaving ? 0.25 : 1.6);
+        whistleLevel.gain.setTargetAtTime(0.02 * st.height * st.gust * open * under, now, leaving ? 0.25 : 2);
         waterLevel.gain.setTargetAtTime(0.055 * st.water * under, now, 0.6);
         waterPan.pan.setTargetAtTime(bearingPan(E.listener, st.waterDx, st.waterDz), now, 0.5);
-        humLevel.gain.setTargetAtTime(0.12 * cave, now, 1.2);
-        E.echoIn.gain.setTargetAtTime(0.3 * cave, now, 0.8);
-        E.verbOut.gain.setTargetAtTime(0.5 + 0.45 * cave, now, 0.8);
+        humLevel.gain.setTargetAtTime(0.12 * cave * isle, now, 1.2);
+        E.echoIn.gain.setTargetAtTime(0.3 * cave * isle, now, 0.8);
+        E.verbOut.gain.setTargetAtTime(0.5 + 0.45 * cave * isle, now, 0.8);
         // Caves send more of every world sound into the reverb.
         const send = 1 + 1.8 * cave;
         if (Math.abs(send - E.buses.sfx.send) > 0.02) { E.setBus('sfx', E.buses.sfx.level, 0.6, send); E.setBus('amb', E.buses.amb.level, 0.6, send); }
@@ -174,6 +190,7 @@ export function createAmbience(E, game, S) {
 
       // Calls.
       const chorus = now < st.chorusUntil;
+      if (isle < 0.3) { st.nextBird = Math.max(st.nextBird, now + rand(0.5, 2)); st.nextDrip = Math.max(st.nextDrip, now + 1); st.nextLap = Math.max(st.nextLap, now + 1); return; }
       if ((chorus || day > 0.3) && open > 0.5 && now > st.nextBird) {
         const lvl = (chorus ? 1.1 : day) * open * under;
         bird(now + 0.03, lvl);

@@ -15,6 +15,7 @@ import { createEngine, clamp } from './engine.js';
 import { SOUNDS } from './sfx.js';
 import { createAmbience } from './ambience.js';
 import { createMusic } from './music.js';
+import { createOfficeSound } from './office.js';
 
 // Names that start one of the story's pieces of music (music.js playStory) rather than a one-shot.
 const PIECES = { 'story:first-colour': 'first-colour', 'story:window': 'window' };
@@ -26,12 +27,13 @@ export function createAudio(game) {
   const settings = game.settings || {};
   let enabled = settings.sound !== false;
   let volume = clamp(Number(settings.volume != null ? settings.volume : 0.8) || 0, 0, 1);
-  let E = null, amb = null, mus = null, ambLevel = 1, unlocked = false, hidden = typeof document !== 'undefined' && document.hidden, suspendTimer = 0, warned = 0;
+  let E = null, amb = null, mus = null, off = null, ambLevel = 1, unlocked = false, hidden = typeof document !== 'undefined' && document.hidden, suspendTimer = 0, warned = 0;
   const lastPlayed = new Map();
 
   // Shared state the sounds read (night softens the build notes, dim follows death and water).
   const S = {
     night: 0, sea: game.world ? game.world.sea : 26, dimmed: false, underwater: false, cutoff: 20000,
+    island: 1, office: 0,          // story mode: how much of each place is heard (see layers() below)
     sneak: false, sprint: false, stepSide: 1,
     dimWorld(on) { S.dimmed = on; applyDim(); setLevels(); },
     duck(seconds) { if (E) E.duck(seconds); },
@@ -48,6 +50,7 @@ export function createAudio(game) {
     catch (e) { warn('could not start the audio engine', e); E = null; return false; }
     try { amb = createAmbience(E, game, S); } catch (e) { warn('ambience failed to start', e); amb = null; }
     try { mus = createMusic(E, game, S, amb); } catch (e) { warn('music failed to start', e); mus = null; }
+    if (game.office) { try { off = createOfficeSound(E, game, S); } catch (e) { warn('the office sound failed to start', e); off = null; } }
     applyDim(); setLevels();                     // a death or a dive that happened while sound was off
     return true;
   }
@@ -90,6 +93,16 @@ export function createAudio(game) {
     if (a !== ambLevel) { ambLevel = a; E.setBus('amb', a, 0.8); }
   }
 
+  // Story mode has two places. The island is heard in the game layer; the grey office at the desk. At the
+  // ending the walls peel away and one gives way to the other with them.
+  function layers() {
+    const o = game.office, os = o && !o.isStub && o.state;
+    const peel = os ? (os.placed ? 1 : Number(os.peel) || 0) : 0;
+    const inOffice = !!game.layer && game.layer !== 'game';
+    S.island = inOffice ? peel : 1;
+    S.office = inOffice && os ? 1 - peel : 0;
+  }
+
   const api = {
     unlock() {
       unlocked = true;
@@ -122,9 +135,11 @@ export function createAudio(game) {
         if (me) { S.sneak = !!(me.sneaking || (me.body && me.body.sneak)); S.sprint = !!me.sprinting; }
         if (under !== S.underwater) { S.underwater = under; applyDim(); }
         setLevels();
+        layers();
         if (E.ready()) {
           if (amb) amb.update(dt);
           if (mus) mus.update(dt);
+          if (off) off.update(dt);
         }
       } catch (e) { warn('update failed', e); }
     },
@@ -149,6 +164,7 @@ export function createAudio(game) {
     get engine() { return E; },
     get ambience() { return amb; },
     get music() { return mus; },
+    get office() { return off; },
     get state() { return S; },
   };
 

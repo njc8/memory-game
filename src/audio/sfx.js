@@ -9,6 +9,7 @@
 import { BLOCKS } from '../world/blocks.js';
 import { tone, burst, piano, bell, pad, env, envAHR, rand, pick, vary, clamp } from './engine.js';
 import { mtof, noteForY } from './theory.js';
+import { muffledBird } from './office.js';
 
 // Material families (BLOCKS[id].sound).
 //   thump/tGain   the body tone of a thock (Hz, level)
@@ -431,6 +432,34 @@ export const SOUNDS = {
       t += len + rand(0.02, 0.07);
     }
   },
+  // ---- the grey office (story mode): plastic, close, dry
+  // A key on the office keyboard: the cap's clack, the thock of it bottoming out, a tick as it comes back.
+  'office:key'(E, o) {
+    const r = vary(0.1), v = begin(E, o, { bus: 'ui', peak: 0.12, dur: 0.16, wet: 0.05, jitter: 0.002 });
+    if (!v) return;
+    const t = v.t;
+    burst(v, v.out, { t, f: 2600 * r, q: 1.6, peak: 0.5, a: 0.001, d: 0.014, buf: 'white' });
+    tone(v, v.out, { f: 190 * r, f2: 150 * r, t: t + 0.004, peak: 0.05, a: 0.002, d: 0.035 });
+    burst(v, v.out, { t: t + rand(0.07, 0.09), f: 3400 * r, q: 2, peak: 0.16, a: 0.001, d: 0.008, buf: 'white' });
+  },
+  // The mouse button: a small sharp click down and a softer one up.
+  'office:click'(E, o) {
+    const r = vary(0.06), v = begin(E, o, { bus: 'ui', peak: 0.09, dur: 0.12, wet: 0.03, jitter: 0.002 });
+    if (!v) return;
+    const t = v.t;
+    burst(v, v.out, { t, type: 'highpass', f: 3800 * r, q: 0.8, peak: 0.42, a: 0.0008, d: 0.007, buf: 'white' });
+    tone(v, v.out, { f: 2100 * r, t, peak: 0.018, a: 0.0008, d: 0.01 });
+    burst(v, v.out, { t: t + 0.055, type: 'highpass', f: 4300 * r, q: 0.8, peak: 0.16, a: 0.0008, d: 0.005, buf: 'white' });
+  },
+  // Light at the blinds: birds start outside the window behind you, one, then a few, then more.
+  'story:birds'(E, o) {
+    const at = o.at != null ? o.at : E.ctx.currentTime + (o.delay || 0) + 0.05;
+    const lvl = o.volume != null ? Number(o.volume) : 1;
+    [0.2, 1.5, 2.4, 3.1, 3.8, 4.4, 5.3, 6.0, 6.9, 8.1].forEach((dt, k) => {
+      muffledBird(E, at + dt + rand(-0.08, 0.08), lvl * (0.55 + 0.05 * k), { cutoff: 2200 + k * 120 });
+    });
+  },
+
   // A tick on the story's crayon notebook: two waxy strokes (the short one down, the long one up), lower
   // and grainier than the pencil, then one small bell, because doing it was the point.
   'story:tick'(E, o, S) {
