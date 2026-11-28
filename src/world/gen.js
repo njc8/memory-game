@@ -13,6 +13,7 @@
 //   ores     veins by depth, cliff-face coal and iron, diamonds in cave walls
 //   places   the cabin, garden, path, boulders with ore, the yard point
 //   story    the prologue: the desk and its paper, the lamp, the red flower by the door
+//   mine     the kid's old mine off the cave mouth nearest the meadow (chapter 5)
 //   plants   trees, pumpkins, flowers, tall grass
 // The flat world (gen-flat.js) has its own phases: layers, pond, plants.
 import { BLOCK } from './blocks.js';
@@ -22,6 +23,7 @@ import { carveCaves } from './gen-caves.js';
 import { placeOres } from './gen-ores.js';
 import { buildPlaces, placeYard } from './gen-places.js';
 import { furnishPrologue, placeStorySpawn } from './gen-story.js';
+import { digMine, mineNote } from './gen-mine.js';
 import { growPlants } from './gen-plants.js';
 import { FLAT, fillFlat, digPond, plantFlat, placeFlatSpawn } from './gen-flat.js';
 
@@ -69,16 +71,30 @@ function createContext(world, seed) {
 
 // generate(world, seed, { mode }) builds the world for a launch mode:
 //   'story' (default): the island with the prologue in the cabin.
-//     -> { spawn, notes: [], desk, cabin: {x0, z0, x1, z1}, flower, papers, yard, info }
+//     -> { spawn, notes, desk, cabin: {x0, z0, x1, z1}, flower, papers, yard, mine, info }
 //     spawn   {x, y, z, yaw, pitch} at the desk, facing it, looking a little down (also world.spawn)
+//     notes   [{x, y, z, text, by}]: one, the words on the sign in the kid's mine (main.js writes it
+//             into world.notes)
 //     desk    {x, y, z} the table the paper stands on
 //     papers  [{x, y, z}] the paper stack blocks on the desk
 //     cabin   the footprint, walls included, inclusive block coordinates
 //     flower  {x, y, z} the red flower beside the doorstep
 //     yard    {x, y, z, yaw} a wake point on the yard, looking at the cabin
+//     mine    the kid's old mine (gen-mine.js), every position a block cell:
+//               entrance {x, y, z}  the doorway cut in the cave wall, at feet height (y is the floor + 1)
+//               chest {x, y, z}     the chest in the room at the end
+//               sign {x, y, z}      the sign beside the chest; world.notes holds its words
+//               diamond {x, y, z}   the one diamond ore in the room's back wall (needs an iron pickaxe)
+//               iron [{x, y, z}]    iron ore showing in the tunnel walls on the way
+//               torches [{x, y, z}] the torches, from the doorway in
+//               mouth {x, y, z}     the cave mouth it hangs off (y: the ground there)
+//               route [{x, y, z}]   a walk on foot, cell by cell (feet cells): from the yard point
+//                                   across the meadow, in at the mouth, through the doorway, to the
+//                                   cell in front of the chest; every step is walkable both ways
+//               tunnel              the tunnel's length in cells
 //   'flat': the multiplayer lawn. -> { spawn, notes: [], info }
 // Each mode sets world.sea to its water level (island 26, flat 30: the pond lies level with the grass).
-// The generated world plants no written notes; players write their own on signs.
+// The only words the island is generated with are on the kid's sign; players write their own on signs.
 export function generate(world, seed, { mode = 'story' } = {}) {
   if (mode !== 'story' && mode !== 'flat') throw new Error('generate: unknown world mode ' + mode);
   const t0 = now();
@@ -112,11 +128,13 @@ export function generate(world, seed, { mode = 'story' } = {}) {
   phase('ores', placeOres);
   phase('places', buildPlaces);
   phase('story', furnishPrologue);
+  phase('mine', digMine);
   phase('plants', growPlants);
   phase('tops', () => world.recomputeTops());
   const yard = placeYard(ctx);
   const spawn = placeStorySpawn(ctx);
   finish(spawn, 'island');
-  const { desk, papers, cabin, flower } = ctx.info.story;
-  return { spawn, notes: [], desk, cabin, flower, papers, yard, info: ctx.info };
+  const { desk, papers, cabin, flower, mine } = ctx.info.story;
+  const notes = mine ? [mineNote(mine)] : [];
+  return { spawn, notes, desk, cabin, flower, papers, yard, mine, info: ctx.info };
 }

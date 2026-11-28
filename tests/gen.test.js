@@ -248,10 +248,11 @@ test('a worn path leads from the door to the lake shore', () => {
   }
 });
 
-test('no lanterns and no written notes in the generated world', () => {
+test('no lanterns, and no written notes but the kid\'s sign in the old mine', () => {
   for (const seed of [SEED, 777, 31337]) {
     const { world, res } = gen(seed);
-    assert.deepEqual(res.notes, []);
+    const s = res.mine.sign;
+    assert.deepEqual(res.notes, [{ x: s.x, y: s.y, z: s.z, text: 'DONT TELL ANYONE', by: 'you' }]);
     const L = BLOCK.lantern.id;
     let lanterns = 0;
     for (let i = 0; i < world.data.length; i++) if (world.data[i] === L) lanterns++;
