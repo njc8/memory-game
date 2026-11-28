@@ -247,7 +247,8 @@ export function createCinema(game) {
     seatFeet = { x: view.x, z: view.z };
     const floor = layer() === 'game' ? floorUnder(view.x, view.y, view.z) : null;
     const rise = floor !== null ? floor + P.eye - from.y : P.eye - SEATED_EYE;
-    const back = 0.12, endPitch = Math.max(-0.1, Math.min(0.05, from.pitch + 0.15));
+    // a step back from the desk as the chair is pushed out, so the desk is in view, not just its screen
+    const back = 0.3, endPitch = Math.max(-0.1, Math.min(0.06, from.pitch + 0.15));
     const bx = Math.sin(from.yaw) * back, bz = Math.cos(from.yaw) * back;
     return startTween(seconds, k => {
       const e = smoother(k), up = smoother((k - 0.1) / 0.8);
@@ -391,6 +392,7 @@ export function createCinema(game) {
         if (tween) endTween(false);
         pullDue = clock + PULL_WAIT;
       } else { copyPose(view, restView()); view.fov = baseFov; }
+      place(0);      // now, not next frame: anything reading the camera between frames sees the office
     } else {
       if (wipeS && wipeS.hold) {
         // into the game under the dolly's paint: wipe('paint') reveals it (or the hold limit does)

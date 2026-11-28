@@ -185,7 +185,7 @@ test('the ending: the story puts you on the chair\'s spot, you stand up and walk
   await Promise.resolve();
   assert.ok(up && !cin.drivesCamera, 'the controller has the body again');
   assert.ok(near(p.body.pos.y, spot.y, 1e-6), 'on the meadow: ' + p.body.pos.y);
-  assert.ok(Math.hypot(p.body.pos.x - spot.x, p.body.pos.z - spot.z) < 0.2, 'a small step back from the desk');
+  assert.ok(Math.hypot(p.body.pos.x - spot.x, p.body.pos.z - spot.z) < 0.4, 'a small step back from the desk');
   assert.ok(near(p.yaw, spot.yaw, 1e-6) && Math.abs(p.pitch) < 0.12);
 });
 
@@ -233,7 +233,7 @@ test('the ending without a cut: after the peel the flip keeps the chair, and sta
   await Promise.resolve();
   assert.ok(up && !cin2.drivesCamera);
   assert.ok(near(p.body.pos.y, 31, 1e-6), 'feet on the meadow: ' + p.body.pos.y);
-  assert.ok(Math.hypot(p.body.pos.x - 120.5, p.body.pos.z - 90.5) < 0.2, 'where the chair was');
+  assert.ok(Math.hypot(p.body.pos.x - 120.5, p.body.pos.z - 90.5) < 0.4, 'where the chair was');
   void cin;
 });
 
