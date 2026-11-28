@@ -1,0 +1,94 @@
+// The five chapters of story mode v2 (docs/STORY.md), and every number the story director uses.
+// Pure data: story.js reads it, node tests check it (no em dash, one short line per goal).
+//
+// Each chapter: the office stretch before it (`office`), the way the game window comes back (`window`,
+// lane D's showGameWindow variant), the goal on screen, what ends it (story.js), the one thought at the
+// end, the time of day it is played at, and the quiet nudges for someone who has never played a block
+// game (each shows only after the player has been at that part a while).
+
+export const CHAPTERS = [
+  null,
+  {
+    n: 1, gives: 'curiosity', window: 'first',
+    goal: 'Punch a tree.', thought: '...huh.',
+    // "Halfway through the inbox, an email arrives with no subject."
+    office: { min: 16, max: 40, task: /inbox|mail|email|read/i, into: 5 },
+    time: { t: 0.1 },
+  },
+  {
+    n: 2, gives: 'making', window: 'blinds',
+    goal: 'Make planks, then a wooden pickaxe.', thought: 'I used to be good at this.',
+    office: { min: 30, max: 50 },
+    time: { t: 0.22, max: 0.4 },
+  },
+  {
+    n: 3, gives: 'a place of your own', window: 'spreadsheet',
+    goal: 'Build a little shelter before dark, and light it.', thought: 'Mine.',
+    // "The cells you are filling with zeros start filling with colours on their own."
+    office: { min: 30, max: 55, task: /sheet|cell|column|zero/i, into: 4 },
+    // the afternoon runs into golden hour and holds there until the shelter is lit: never dark before it
+    time: { t: 0.46, max: 0.5, holdFrom: 0.58, holdAt: 0.605 },
+  },
+  {
+    n: 4, gives: 'courage', window: 'drips',
+    goal: 'Make it through the night.', thought: 'I wasn\'t scared of this before.',
+    // "The progress bar runs backwards to zero."
+    office: { min: 30, max: 55, task: /sync|progress|wait/i, into: 3 },
+    // from just before sunset to dawn in about a minute (docs/STORY.md: "shortened to about a minute")
+    time: { t: 0.655, dawn: 0.96, seconds: 60 },
+  },
+  {
+    n: 5, gives: 'wonder', window: 'final',
+    goal: 'Go down into the cave and find something that shines.', thought: '',
+    office: { min: 20, max: 40 },
+    time: { t: 0.06, nextDay: true },
+  },
+];
+export const LAST_CHAPTER = 5;
+export const FREE = 6;            // state.chapter after the ending: the whole game, free
+
+// Nudges: [chapter][part] -> {after (seconds at that part), text}. story.js decides the part.
+export const NUDGES = {
+  1: { tree: { after: 25, text: 'Hold left click on a tree trunk.' } },
+  2: {
+    planks: { after: 20, text: 'Press E, then click the planks.' },
+    pickaxe: { after: 8, text: 'Press E, then click the wooden pickaxe.' },
+  },
+  3: {
+    coal: { after: 30, text: 'Torches need coal. Look for dark flecks in the rocks.' },
+    torch: { after: 6, text: 'Press E, then click the torch.' },
+    build: { after: 45, text: 'Walls, a roof, then the torch inside.' },
+  },
+  4: {},
+  5: { cave: { after: 50, text: 'Follow the colour down.' } },
+};
+
+export const STORY = {
+  // camera and wipes (lane C), seconds
+  dolly: 1.6, wipe: 1.1, pullOut: 1.6, look: 1.4, standUp: 1.6,
+  // anything lane O, D or C promised that has not settled this long after its own length is let go
+  slack: 4,
+  // the game window: how long the story waits for a click on Play before the window pulls you in anyway
+  autoPlay: 90, autoPlayAlone: 3,     // ... and with no desktop at all (a stubbed lane D)
+  // the end of a chapter
+  thoughtDelay: 1.1, thoughtHold: 3.8, thoughtGap: 0.6, wonder: 3.2,
+  // the ending
+  refuseWait: 90, peel: 6, golden: 0.55,
+  // interruption 2: the blinds
+  blindsRise: 2.6, blindsLook: 2.4,
+  // interruption 3: the spreadsheet
+  bleatAfter: 2.6, flowerAfter: 1.2,
+  // interruption 4: the lamp
+  flicker: [0.12, 0.22, 0.1, 0.45], dripRise: 4,
+  // the painted path
+  path: {
+    every: 0.25,                 // seconds between stamps
+    from: 3, to: 16,             // route points ahead of the player that are painted
+    radius: 1.45, near: 0.95, far: 0.6,
+    goal: { radius: 2.4, value: 0.9 },
+    budget: 2500,                // route cells searched per frame while a route is being found
+    offRoute: 8, offFor: 2, rerouteEvery: 4,
+  },
+  // chapter 4: back to the shelter at night if you wandered this far from it
+  shelterCall: 12,
+};

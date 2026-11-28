@@ -1,11 +1,113 @@
-// The play list: the twelve things you used to do as a kid, and how the game knows you did each one.
-// Pure JS (no DOM, no three.js): every check takes a world, a body or a few numbers, so the story engine
-// (story.js) stays thin and node tests can feed fake events and player states.
+// How the story knows what you did. Pure JS (no DOM, no three.js): every check takes a world, a body,
+// a player or a few numbers, so the story engine (story.js) stays thin and node tests can feed it.
+//
+//   chapters   the five goals of docs/STORY.md: a log remembered, a pickaxe in your hand, a light inside
+//              a roofed space you built (`sheltered`), alive at dawn (`createDawnWatch`), something that
+//              shines remembered
+//   notebook   the twelve things you used to do as a kid ("Things to do" after the ending): the v1 play list
 //
 // "Placed by a player" means the cell is in world.edits with the block that is there now (every gameplay
-// change goes through world.set, which records it). Desk paper is refilled by the story itself, so paper
-// never counts as placed.
+// change goes through world.set, which records it). Paper never counts as placed.
 import { BLOCKS, BLOCK, AIR, WATER } from '../world/blocks.js';
+
+// ================================================================ the five chapters
+
+export const LOGS = ['oak_log', 'birch_log', 'pine_log'];
+// Remembering any of these ends chapter 5 ("iron or diamond is remembered").
+export const SHINES = ['raw_iron', 'iron_ore', 'iron_ingot', 'diamond', 'diamond_ore'];
+
+const has = (player, keys) => !!(player && player.unlocked && keys.some(k => player.unlocked.has(k)));
+// Chapter 1: a log is remembered.
+export const rememberedLog = player => has(player, LOGS);
+// Chapter 5: iron or diamond is remembered.
+export const foundShine = player => has(player, SHINES);
+// Chapter 2: a pickaxe is in your hand (any pickaxe: a wooden one is the only one you can have by then).
+export function holdsPickaxe(player) {
+  const inv = player && player.inventory;
+  const key = inv && typeof inv.held === 'function' ? inv.held() : null;
+  return typeof key === 'string' && key.endsWith('_pickaxe');
+}
+
+// The blocks that light a shelter.
+export const lightIds = () => ['torch', 'lantern'].filter(k => BLOCK[k]).map(k => BLOCK[k].id);
+const solidAt = (world, x, y, z) => { const b = BLOCKS[world.get(x, y, z)]; return !!(b && b.solid); };
+
+// Chapter 3: "a torch is placed inside a roofed space you built". The light at x,y,z (a torch or lantern
+// you placed) counts when all four hold:
+//   roof    the first solid block straight above it, within `roof` cells, was placed by a player (so the
+//           cabin, a cave or a tree never count: you built the roof)
+//   cover   at least `cover` of the 9 columns around it (3 x 3) have a solid block within `roof` cells above
+//           its height: the roof covers a room, not one block over a torch
+//   walls   of 8 rays (4 straight, 4 diagonal) at its height and one above, at least `walls` hit a solid
+//           block within `reach` cells; a doorway or a window leaves one or two open, a lean-to leaves 3+.
+//           A diagonal ray also stops where it would squeeze between two solid blocks (walls without corners)
+//   built   at least `placed` solid blocks placed by a player within `box` cells around it
+// Returns {ok, roof, cover, walls, placed} so tests and debugging can see which part failed.
+export function sheltered(world, x, y, z, R = RULES.shelter) {
+  const out = { ok: false, roof: false, cover: 0, walls: 0, placed: 0 };
+  const id = world.get(x, y, z);
+  if (!lightIds().includes(id) || !isPlaced(world, x, y, z)) return out;
+  for (let k = 1; k <= R.roof; k++) {
+    if (!solidAt(world, x, y + k, z)) continue;
+    out.roof = isPlaced(world, x, y + k, z);
+    break;
+  }
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    for (let k = 1; k <= R.roof; k++) if (solidAt(world, x + dx, y + k, z + dz)) { out.cover++; break; }
+  }
+  for (const [dx, dz] of RAYS) {
+    let hit = false;
+    for (const hy of [y, y + 1]) {
+      let cx = x, cz = z;
+      for (let k = 1; k <= R.reach && !hit; k++) {
+        if (dx && dz && solidAt(world, cx + dx, hy, cz) && solidAt(world, cx, hy, cz + dz)) hit = true;
+        cx += dx; cz += dz;
+        if (solidAt(world, cx, hy, cz)) hit = true;
+      }
+      if (hit) break;
+    }
+    if (hit) out.walls++;
+  }
+  const b = R.box;
+  for (let yy = y - 1; yy <= y + R.roof + 1; yy++) for (let zz = z - b; zz <= z + b; zz++) for (let xx = x - b; xx <= x + b; xx++) {
+    if (isPlaced(world, xx, yy, zz) && solidAt(world, xx, yy, zz)) out.placed++;
+  }
+  out.ok = out.roof && out.cover >= R.cover && out.walls >= R.walls && out.placed >= R.placed;
+  return out;
+}
+const RAYS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+// Every light a player placed (scanning world.edits): where a resumed chapter 3 looks first.
+export function placedLights(world) {
+  const ids = lightIds(), out = [], plane = world.sx * world.sz;
+  for (const [i, id] of world.edits) {
+    if (!ids.includes(id) || world.data[i] !== id) continue;
+    const y = Math.floor(i / plane), r = i % plane;
+    out.push({ x: r % world.sx, y, z: Math.floor(r / world.sx) });
+  }
+  return out;
+}
+
+// Chapter 4: alive at dawn after the night. Once the night has been seen and the morning comes, the
+// chapter ends the moment you are alive: a player who loses the thread just before dawn wakes up into it.
+export function createDawnWatch(R = RULES.dawn) {
+  let saw = false, dawn = false;
+  const morning = t => t >= R.from || t < R.until;
+  return {
+    get sawNight() { return saw; },
+    get reachedDawn() { return dawn; },
+    // s: {t, phase ('day'|'dusk'|'night'|'dawn'), alive}
+    step(s) {
+      if (s.phase === 'night') saw = true;
+      else if (saw && morning(s.t)) dawn = true;
+      return dawn && !!s.alive;
+    },
+    toJSON: () => ({ saw, dawn }),
+    fromJSON(o) { saw = !!(o && o.saw); dawn = !!(o && o.dawn); },
+  };
+}
+
+// ================================================================ the notebook ("Things to do")
 
 // Display order (docs/PHASE2.md). mountain_top replaces "play with someone", which needs multiplayer.
 export const ITEM_IDS = [
@@ -24,6 +126,8 @@ export const RULES = {
   lost: { distance: 80 },
   mountain: { y: 64 },
   pretty: { run: 4 },
+  shelter: { roof: 4, cover: 5, walls: 6, reach: 8, placed: 6, box: 5 },
+  dawn: { from: 0.96, until: 0.2 },
 };
 
 // Remembering any of these ticks the item (docs/STORY.md: "an oak, birch or pine log remembered").
