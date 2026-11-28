@@ -338,6 +338,31 @@ test('chapter 5 and the ending: the chest, the window that will not close, the m
   assert.ok(Math.abs(s.game.world.spawn.x - s.body.pos.x) < 1e-9, 'you wake by the desk from now on');
 });
 
+test('chapter 5 follows the walk lane W found into the mine, joining it from wherever you are', async () => {
+  const s = setup();
+  // W's walk: from the yard (70, 64) west along z 64 to x 40, then south down x 40 to the chest's door (z 89)
+  const walk = [];
+  for (let x = 70; x >= 40; x--) walk.push({ x, y: G + 1, z: 64 });
+  for (let z = 65; z <= 89; z++) walk.push({ x: 40, y: G + 1, z });
+  s.places.mine.route = walk;
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  await until(s, () => s.story.debug.route && s.story.debug.route.ready, 3);
+  const r = s.story.route;
+  assert.deepEqual(r[r.length - 1], { x: 40, y: G + 1, z: 89 }, 'ends in front of the chest');
+  assert.ok(r.length >= walk.length - 1 && r.length <= walk.length + 1, 'it is W\'s walk: ' + r.length);
+  // off the walk (16 blocks north of it): first a way back to it, then the rest of it
+  s.body.pos.x = 55.5; s.body.pos.z = 48.5;
+  await run(s, 0.1);                      // the story sees where you are before you leave the island
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  await until(s, () => s.story.debug.route && s.story.debug.route.ready, 3);
+  const r2 = s.story.route, join = r2.findIndex(c => c.z === 64);
+  assert.ok(join > 10, 'walks to the walk first');
+  assert.deepEqual(r2[r2.length - 1], { x: 40, y: G + 1, z: 89 });
+});
+
 test('a save mid-chapter resumes at the start of that chapter, where you were in the island', async () => {
   const s = setup();
   await run(s, 0.1);

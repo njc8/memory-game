@@ -442,13 +442,27 @@ export function createStory(game, places = game.places) {
   }
 
   // ---------------------------------------------------------------- the painted path
-  let route = null;     // {key, targets, leg, search, path, i, ready, at, off}
+  let route = null;     // {key, targets, leg, search, path, tail, i, ready, at, off}
   let stampTimer = 0;
   function startRoute(key, targets, p) {
     if (!targets || !targets.length) { route = null; return; }
     const from = p.body.pos;
-    route = { key, targets, leg: 0, search: createRouteSearch(world, from, targets[0]), path: [], i: 0, ready: false, at: clock, off: 0 };
+    route = { key, targets, leg: 0, search: createRouteSearch(world, from, targets[0]), path: [], tail: null, i: 0, ready: false, at: clock, off: 0 };
   }
+  // Along a walk someone already found (lane W's way into the kid's mine): from its nearest cell, or
+  // first walking to that cell when the player is off it.
+  function startRouteAlong(key, cells, p) {
+    const n = nearestOnRoute(cells, p.body.pos, 0);
+    const rest = cells.slice(Math.max(0, n.i)).map(c => ({ x: c.x, y: c.y, z: c.z }));
+    if (!rest.length) { route = null; return; }
+    const end = rest[rest.length - 1];
+    if (n.d <= 3) { route = { key, targets: [end], leg: 1, search: null, path: rest, tail: null, i: 0, ready: true, at: clock, off: 0 }; return; }
+    route = { key, targets: [rest[0], end], leg: 0, search: createRouteSearch(world, p.body.pos, rest[0], { near: 1, nearY: 2 }), path: [], tail: rest, i: 0, ready: false, at: clock, off: 0 };
+  }
+  const mineWalk = () => {
+    const r = P.mine && P.mine.route;
+    return Array.isArray(r) && r.length > 1 && r.every(c => c && finite(c.x, c.y, c.z)) ? r : null;
+  };
   // Waypoints still ahead: past the mine's entrance (closer to the chest than the entrance is), only the chest.
   function remaining(targets, p) {
     if (targets.length < 2) return targets;
@@ -462,6 +476,7 @@ export function createStory(game, places = game.places) {
     try {
       if (ch === 1) { const t = nearestTree(world, at, { radius: 44 }) || nearestBlock(world, at, LOGS, { radius: 44, below: 4, above: 9 }); targets = t && [t]; }
       else if (ch === 3 && part === 'coal') { const t = nearestBlock(world, at, ['coal_ore'], { radius: 44, below: 10, above: 14, exposed: true }); targets = t && [t]; }
+      else if (ch === 5 && mineWalk()) { startRouteAlong('ch5:' + part, mineWalk(), p); return; }
       else if (ch === 5) {
         const m = P.mine;
         if (m && m.chest && finite(m.chest.x, m.chest.y, m.chest.z)) targets = m.entrance && finite(m.entrance.x, m.entrance.y, m.entrance.z) ? [m.entrance, m.chest] : [m.chest];
@@ -476,7 +491,8 @@ export function createStory(game, places = game.places) {
     if (st === 'searching') return;
     const cells = route.search.path || [];
     route.path = route.path.length ? route.path.concat(cells.slice(1)) : cells;
-    if (++route.leg < route.targets.length) {
+    if (route.tail) { route.path = route.path.concat(route.tail); route.tail = null; route.leg = route.targets.length; route.ready = true; }
+    else if (++route.leg < route.targets.length) {
       const last = route.path[route.path.length - 1] || footCell(world, me().body.pos);
       route.search = createRouteSearch(world, { x: last.x + 0.5, y: last.y, z: last.z + 0.5 }, route.targets[route.leg]);
     } else route.ready = true;
@@ -502,7 +518,9 @@ export function createStory(game, places = game.places) {
       }
       // wandered off: find the way again from here (not too often)
       route.off = n.d > S.offRoute ? route.off + S.every : 0;
-      if (route.ready && route.off >= S.offFor && clock - route.at >= S.rerouteEvery) startRoute(route.key, remaining(route.targets, p), p);
+      if (route.ready && route.off >= S.offFor && clock - route.at >= S.rerouteEvery) {
+        if (route.key === 'shelter') startRoute('shelter', route.targets, p); else planRoute(state.chapter, p);
+      }
     } catch (e) { warn('painting the path failed', e); route = null; }
   }
 
