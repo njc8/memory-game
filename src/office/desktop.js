@@ -210,6 +210,8 @@ export function createDesktop(game) {
   screen.addEventListener('pointermove', e => { if (!scripted) mouse = toLocal(e.clientX, e.clientY); });
   window.addEventListener('keydown', e => {
     if (free && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeFree(); return; }
+    // at the desk every key you press is a key on the office keyboard, whatever it does (or does not do)
+    if (shown() && layerNow() === 'office' && !e.repeat && game.mode === 'play') sound('office:key');
     if (!task || !inputOK() || !shown() || e.repeat && e.key.length === 1) return;
     if (task.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
@@ -424,7 +426,7 @@ export function createDesktop(game) {
   // Play: the window grows to fill the screen (the camera dollies in meanwhile), then the game takes over.
   playBtn.addEventListener('click', () => {
     if (gw.state !== 'windowed' || scripted) return;
-    sound('ui:click');
+    sound('office:click');
     playBtn.classList.remove('is-breathing');
     emit('desktop:play', { variant: gw.variant });
     maximise();
@@ -481,7 +483,7 @@ export function createDesktop(game) {
   async function press(el) {
     cursor.classList.add('is-down');
     if (el) el.classList.add('is-down');
-    sound('ui:click');
+    sound('office:click');
     await wait(0.14);
     cursor.classList.remove('is-down');
     if (el) el.classList.remove('is-down');

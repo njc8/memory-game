@@ -77,7 +77,7 @@ function makeInbox(ctx) {
       if (!ctx.inputOK() || !li.classList.contains('is-unread')) return;
       li.classList.remove('is-unread');
       unread--; setHead();
-      ctx.play('ui:click');
+      ctx.play('office:click');
       if (unread <= 0 && !finished) { finished = true; status.say(T.INBOX_DONE, { keep: true }); ctx.done(T.INBOX_DONE); }
     });
     unread++;
@@ -85,7 +85,7 @@ function makeInbox(ctx) {
   };
   for (const m of T.inboxRound(ctx.round, ctx.stage)) list.append(row(m));
   setHead();
-  all.addEventListener('click', () => { if (!ctx.inputOK()) return; ctx.play('ui:click'); status.say(T.INBOX_ALL_NO); shake(all); });
+  all.addEventListener('click', () => { if (!ctx.inputOK()) return; ctx.play('office:click'); status.say(T.INBOX_ALL_NO); shake(all); });
   return {
     el,
     // The email with no subject: it slides in at the top, unread, and nobody sent it.
@@ -147,12 +147,12 @@ function makeSheet(ctx) {
   }
   select(0, F);
   const zeros = () => cells.reduce((n, line) => n + (line[F].textContent === '0' ? 1 : 0), 0);
-  function type(ch) {
+  function type(ch, byKey = false) {
     const cell = cells[sel.r][sel.c];
-    if (sel.c === F && ch !== '0') { status.say(T.SHEET_ONLY_ZERO); shake(cell); ctx.play('ui:click'); return; }
+    if (sel.c === F && ch !== '0') { status.say(T.SHEET_ONLY_ZERO); shake(cell); return; }
     cell.textContent = ch;
     cell.classList.add('is-typed');
-    ctx.play('ui:click');
+    if (!byKey) ctx.play('office:click');      // a key typed it: desktop.js has already played the key
     select(sel.r + 1 < R ? sel.r + 1 : sel.r, sel.c);
     if (!finished && zeros() === R) { finished = true; status.say(T.SHEET_DONE, { keep: true }); ctx.done(T.SHEET_DONE); }
   }
@@ -162,7 +162,7 @@ function makeSheet(ctx) {
     key(e) {
       if (painting) return false;
       const k = e.key;
-      if (k.length === 1 && /[0-9a-z.,\-+=%]/i.test(k) && !e.metaKey && !e.ctrlKey) { type(k); return true; }
+      if (k.length === 1 && /[0-9a-z.,\-+=%]/i.test(k) && !e.metaKey && !e.ctrlKey) { type(k, true); return true; }
       if (k === 'Backspace' || k === 'Delete') { cells[sel.r][sel.c].textContent = ''; formula.textContent = ''; return true; }
       if (k === 'Enter' || k === 'ArrowDown') { select(sel.r + 1, sel.c); return true; }
       if (k === 'ArrowUp') { select(sel.r - 1, sel.c); return true; }
@@ -226,12 +226,12 @@ function makeFiles(ctx) {
   });
   const isFinal = f => finals.includes(f.dataset.name);
   function fileIt(f) {
-    if (!isFinal(f)) { status.say(T.FILES_WRONG); shake(archive); ctx.play('ui:click'); return false; }
+    if (!isFinal(f)) { status.say(T.FILES_WRONG); shake(archive); ctx.play('office:click'); return false; }
     f.classList.add('is-filed');
     f.classList.remove('is-picked');
     filed++; setCount();
     archive.classList.remove('is-bump'); void archive.offsetWidth; archive.classList.add('is-bump');
-    ctx.play('ui:click');
+    ctx.play('office:click');
     if (filed >= finals.length && !finished) { finished = true; status.say(T.FILES_DONE, { keep: true }); ctx.done(T.FILES_DONE); }
     return true;
   }
@@ -282,7 +282,7 @@ function makeFiles(ctx) {
     if (picked) picked.classList.remove('is-picked');
     picked = picked === f ? null : f;
     if (picked) picked.classList.add('is-picked');
-    ctx.play('ui:click');
+    ctx.play('office:click');
   }
   archive.addEventListener('click', () => {
     if (!ctx.inputOK() || !picked) return;
@@ -310,10 +310,10 @@ function makeApprove(ctx) {
     body.append(h('p.dk-dlg-text', null, d.text), note, h('div.dk-dlg-btns', null, no, yes));
     win.style.setProperty('--i', i);
     win.classList.add('is-new');
-    no.addEventListener('click', () => { if (!ctx.inputOK()) return; ctx.play('ui:click'); note.textContent = T.APPROVE_NO_SAYS; shake(win); });
+    no.addEventListener('click', () => { if (!ctx.inputOK()) return; ctx.play('office:click'); note.textContent = T.APPROVE_NO_SAYS; shake(win); });
     yes.addEventListener('click', () => {
       if (!ctx.inputOK() || finished || stack[stack.length - 1] !== win) return;
-      ctx.play('ui:click');
+      ctx.play('office:click');
       if (i < data.dialogs.length - 1) { dialog(i + 1); return; }
       finished = true;
       for (const w of stack) w.classList.add('is-gone');
@@ -353,7 +353,7 @@ function makeSync(ctx) {
   }
   cancel.addEventListener('click', () => {
     if (!ctx.inputOK() || finished || cancel.disabled) return;
-    ctx.play('ui:click');
+    ctx.play('office:click');
     cancel.disabled = true; cancel.textContent = T.SYNC_CANCELLING;
     clearTimeout(cancelTimer);
     cancelTimer = setTimeout(() => { cancel.disabled = false; cancel.textContent = T.SYNC_CANCEL; note.textContent = T.SYNC_NO_CANCEL; cancelTimer = setTimeout(() => { note.textContent = ''; }, 2600); }, 1500);
@@ -405,7 +405,7 @@ function makeCaptcha(ctx) {
       const b = h('button.dk-tile', { type: 'button', 'aria-pressed': 'false', dataset: { kind } }, h('i.dk-tile-art', { html: TILE_SVG[kind] }), h('i.dk-tile-check', { html: CHECK_SVG }));
       b.addEventListener('click', () => {
         if (!ctx.inputOK() || finished) return;
-        ctx.play('ui:click');
+        ctx.play('office:click');
         b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
       });
       tilesEl.append(b);
@@ -415,7 +415,7 @@ function makeCaptcha(ctx) {
   deal();
   go.addEventListener('click', () => {
     if (!ctx.inputOK() || finished) return;
-    ctx.play('ui:click');
+    ctx.play('office:click');
     const right = tiles.every(b => (b.getAttribute('aria-pressed') === 'true') === !!T.TILES[b.dataset.kind]);
     if (right) { finished = true; go.disabled = true; tilesEl.classList.add('is-done'); status.say(T.CAPTCHA_DONE, { keep: true, kind: 'ok' }); ctx.done(T.CAPTCHA_DONE); return; }
     attempt++;
