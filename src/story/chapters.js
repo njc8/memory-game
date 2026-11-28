@@ -84,6 +84,8 @@ export const STORY = {
   bleatAfter: 2.6, flowerAfter: 1.2,
   // interruption 4: the lamp
   flicker: [0.12, 0.22, 0.1, 0.45], dripRise: 4,
+  // interruption 5: the morning comes through the blinds, then the window opens
+  dawnRise: 3, dawnHold: 1.2,
   // the painted path
   path: {
     every: 0.25,                 // seconds between stamps

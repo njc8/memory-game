@@ -337,7 +337,11 @@ export function createStory(game, places = game.places) {
       await cue(desktop, 'showGameWindow', [variant], 8);
       await drips;
     } else {
-      // after the night the window opens by itself once more
+      // the morning after the night comes to the office too: light through the blinds again, the birds, and
+      // the window opens by itself once more
+      poke(audio, 'play', 'story:birds');
+      await tween(v => poke(props, 'dawn', v), 0, 1, STORY.dawnRise);
+      await wait(STORY.dawnHold);
       await cue(desktop, 'showGameWindow', [variant], 8);
     }
     windowAppears();      // a window that came without its event (no lane D) still has its music

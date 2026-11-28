@@ -64,7 +64,7 @@ function setup({ lanes = true, never = [], throws = [], t = 0.3 } = {}) {
       setStage: guard('setStage', n => log('setStage', n)),
       props: {
         blindsGlow: v => { rec.glow = v; }, cupFlower: on => log('cupFlower', on), drips: v => { rec.drips = v; },
-        lamp: on => log('lamp', on), peel: v => rec.peel.push(v),
+        lamp: on => log('lamp', on), peel: v => rec.peel.push(v), dawn: v => { rec.dawn = v; },
       },
     };
     game.desktop = {
@@ -359,6 +359,19 @@ test('the window\'s music: its tune the first time it appears, its first three n
   assert.equal(s.rec.sounds.filter(([n]) => n === 'story:window').length, 1);
   assert.equal(s.rec.sounds.filter(([n]) => n === 'story:first-colour').length, 1, 'the whole tune waits for the ending');
   assert.ok(s.rec.sounds.some(([n]) => n === 'story:birds'), 'the birds start at the blinds');
+});
+
+test('chapter 5 opens on the morning after the night: the light comes back through the blinds and the birds start', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  await run(s, 0.1);
+  const birds = s.rec.sounds.filter(([n]) => n === 'story:birds').length;
+  s.story.debug.office();
+  await until(s, () => s.rec.calls.some(c => c[0] === 'show' && c[1] === 'final'), 15);
+  assert.equal(s.rec.dawn, 1, 'the blinds glow in full before the window opens');
+  assert.equal(s.rec.sounds.filter(([n]) => n === 'story:birds').length, birds + 1);
+  assert.ok(s.rec.sounds.some(([n]) => n === 'story:window'), 'a window with no opening event still has its notes');
 });
 
 test('chapter 5 follows the walk lane W found into the mine, joining it from wherever you are', async () => {
