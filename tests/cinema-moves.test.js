@@ -34,6 +34,7 @@ function makeGame({ layer = 'office' } = {}) {
 function flip(game, next) { const prev = game.layer; game.layer = next; game.bus.emit('layer', { layer: next, prev }); }
 function run(cin, seconds) { for (let i = 0, n = Math.round(seconds / DT); i < n; i++) cin.update(DT); }
 const camOf = game => game.renderer.camera;
+const camAtOf = game => { const c = game.renderer.camera.position; return [c.x, c.y, c.z]; };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
 test('monitorView: the screen just fills the view, and the normal is turned towards the chair', () => {
@@ -209,4 +210,41 @@ test('without an office the chair falls back to the island spawn', () => {
   cin.dollyIntoMonitor(0.5).then(() => { ok = true; });
   run(cin, 1);
   return Promise.resolve().then(() => Promise.resolve()).then(() => assert.ok(ok));
+});
+
+test('the ending without a cut: after the peel the flip keeps the chair, and standing lands on the meadow', async () => {
+  const game = makeGame(), cin = createCinema(game), p = game.localPlayer;
+  // the office stands in island coordinates: its floor is the meadow's ground (y 31 here, stone below)
+  game.office.seat = { x: 120.5, y: 31 + SEATED_EYE, z: 90.5, yaw: 0.4, pitch: -0.05 };
+  game.office.state = { peel: 1, placed: true };
+  game.world = { get: (x, y) => (y < 31 ? 3 : 0) };
+  const cin2 = createCinema(game);
+  cin2.update(DT);
+  const before = camAtOf(game);
+  // the story flips to the game and puts the player somewhere else; the chair view stays
+  p.body.pos.x = 118; p.body.pos.y = 31; p.body.pos.z = 92;
+  flip(game, 'game');
+  cin2.update(DT);
+  assert.ok(cin2.drivesCamera, 'still in the chair');
+  assert.deepEqual(camAtOf(game), before, 'no cut');
+  let up = false;
+  cin2.stand(1.2).then(() => { up = true; });
+  run(cin2, 1.3);
+  await Promise.resolve();
+  assert.ok(up && !cin2.drivesCamera);
+  assert.ok(near(p.body.pos.y, 31, 1e-6), 'feet on the meadow: ' + p.body.pos.y);
+  assert.ok(Math.hypot(p.body.pos.x - 120.5, p.body.pos.z - 90.5) < 0.2, 'where the chair was');
+  void cin;
+});
+
+test('the chair left in the meadow stands up by itself if the story never asks', () => {
+  const game = makeGame(), p = game.localPlayer;
+  game.office.state = { peel: 1, placed: true };
+  game.world = { get: (x, y) => (y < 1 ? 3 : 0) };
+  game.office.seat = { x: 6, y: 1 + SEATED_EYE, z: 7.2, yaw: 0, pitch: 0 };
+  const cin = createCinema(game);
+  cin.update(DT);
+  flip(game, 'game');
+  run(cin, 6.5);
+  assert.ok(!cin.drivesCamera && near(p.body.pos.y, 1, 1e-6));
 });

@@ -6,9 +6,12 @@
 //   seat(pose?, seconds?)       sit in the chair: the office's seat, or in the game layer `pose` (an eye
 //                               pose) or wherever the player stands. Seated: no walking; a drag (or a
 //                               pointer-locked mouse) looks around within about 110 degrees of the desk.
-//   stand(seconds?)             get up out of the chair (the ending: the story puts the player on the chair's
-//                               spot behind the meadow desk, then calls this). In the game layer walking
-//                               comes back from where the eye ends up; in the office the view just rises.
+//   stand(seconds?)             get up out of the chair (the ending). In the game layer walking comes back
+//                               from where the eye ends up, on the floor under the chair; in the office the
+//                               view just rises. The office stands in the island's own coordinates, so a flip
+//                               to the game once its walls have peeled away keeps the camera in the chair
+//                               (no cut), and stand() rises from there; with no chair it sits down where the
+//                               story put the player first.
 //   look(yaw, pitch, seconds)   turn the head to an absolute view (the Player.yaw / pitch convention)
 //   lookAt({x, y, z}, seconds)  turn to face a point in the current layer's space
 //   dollyIntoMonitor(seconds)   from wherever the head is, glide into office.monitor until the screen fills
@@ -30,6 +33,7 @@
 // if no pullOut follows), and the game layer's player keeps its own place on game.localPlayer throughout.
 
 import { hitsWorld } from '../player/physics.js';
+import { BLOCKS } from '../world/blocks.js';
 
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
@@ -42,6 +46,7 @@ const DIVE_FOV = 0.86;            // the field of view narrows a little as the c
 const COVER_FROM = 0.55;          // the paint starts to bloom out of the screen this far into the dolly
 const HOLD_LIMIT = 2.5;           // seconds a held cover waits for its reveal before it reveals by itself
 const PULL_WAIT = 1.2;            // seconds after a flip to the office before the cinema pulls out by itself
+const STAND_WAIT = 4;             // seconds seated in the meadow after the peel before standing up by itself
 const TITLE_DRIFT = 0.09;         // radians the seated view sways on the title card
 const WIPE_SCALE = 4;             // the wipe is drawn at a quarter of the CSS resolution and scaled up softly
 const PITCH_LIMIT = 1.55;
@@ -107,6 +112,7 @@ export function createCinema(game) {
   let tween = null, wipeS = null;
   let clock = 0, drift = 0, seenLayer = layer();
   let pullDue = -1;           // clock time when a flip to the office pulls out by itself, if nothing else moved
+  let standDue = -1;          // ... and when the chair left in the meadow stands up by itself
   let dragDX = 0, dragDY = 0;
   const painter = createWipePainter();
   const drag = createDragLook();
@@ -155,7 +161,7 @@ export function createCinema(game) {
   // ---------------------------------------------------------------- moves
   function startTween(seconds, step, onEnd) {
     if (tween) endTween(false);
-    pullDue = -1;
+    pullDue = -1; standDue = -1;
     return new Promise(resolve => {
       tween = { t: 0, dur: Math.max(0, (Number(seconds) || 0) * pace), step, onEnd, resolve };
       if (tween.dur === 0) endTween(true);
@@ -239,7 +245,9 @@ export function createCinema(game) {
     }
     const from = { x: view.x, y: view.y, z: view.z, yaw: view.yaw, pitch: view.pitch };
     seatFeet = { x: view.x, z: view.z };
-    const rise = P.eye - SEATED_EYE, back = 0.12, endPitch = Math.max(-0.1, Math.min(0.05, from.pitch + 0.15));
+    const floor = layer() === 'game' ? floorUnder(view.x, view.y, view.z) : null;
+    const rise = floor !== null ? floor + P.eye - from.y : P.eye - SEATED_EYE;
+    const back = 0.12, endPitch = Math.max(-0.1, Math.min(0.05, from.pitch + 0.15));
     const bx = Math.sin(from.yaw) * back, bz = Math.cos(from.yaw) * back;
     return startTween(seconds, k => {
       const e = smoother(k), up = smoother((k - 0.1) / 0.8);
@@ -250,6 +258,15 @@ export function createCinema(game) {
       if (layer() === 'game') release();
       else if (officeRest) { officeRest.y = view.y; officeRest.x = view.x; officeRest.z = view.z; }
     });
+  }
+
+  // The top of the ground under a seated eye in the island (null if there is none within reach).
+  function floorUnder(x, y, z) {
+    const w = game.world;
+    if (!w || typeof w.get !== 'function') return null;
+    const fx = Math.floor(x), fz = Math.floor(z), top = Math.floor(y);
+    for (let yy = top; yy >= top - 3; yy--) { const b = BLOCKS[w.get(fx, yy, fz)]; if (b && b.solid) return yy + 1; }
+    return null;
   }
 
   // Hand the body back to the walking controller where the eye is (or right on the chair's spot, if the
@@ -374,9 +391,20 @@ export function createCinema(game) {
         if (tween) endTween(false);
         pullDue = clock + PULL_WAIT;
       } else { copyPose(view, restView()); view.fov = baseFov; }
-    } else if (wipeS && wipeS.hold) {
-      // into the game under the dolly's paint: wipe('paint') reveals it (or the hold limit does)
-      wipeS.held = Math.min(wipeS.held, HOLD_LIMIT - 1.5);
+    } else {
+      if (wipeS && wipeS.hold) {
+        // into the game under the dolly's paint: wipe('paint') reveals it (or the hold limit does)
+        wipeS.held = Math.min(wipeS.held, HOLD_LIMIT - 1.5);
+      }
+      // The ending: the office's walls have peeled away and it stands in the island's own coordinates, so
+      // the chair is already in the meadow. Stay in it: the story's stand() gets up from here.
+      const os = game.office && game.office.state;
+      const peeled = !!os && (os.placed || os.peel >= 0.99);
+      if (prev === 'office' && peeled && game.mode !== 'boot' && game.mode !== 'title') {
+        if (tween) endTween(false);
+        gameSeat = { x: view.x, y: view.y, z: view.z, yaw: view.yaw, pitch: view.pitch };
+        standDue = clock + STAND_WAIT;
+      }
     }
   }
   if (game.bus) game.bus.on('layer', ({ layer: next, prev }) => { if (next !== seenLayer) onLayer(next, prev); });
@@ -431,6 +459,7 @@ export function createCinema(game) {
       }
       tickWipe(dt);
       if (pullDue > 0 && clock >= pullDue && !tween && layer() === 'office') { pullDue = -1; pullOut(1.4); }
+      if (standDue > 0 && clock >= standDue && !tween && gameSeat && layer() === 'game') { standDue = -1; stand(); }
     }
     if (drives()) { freeLook(); place(dt); }
     drag.sync();
