@@ -29,8 +29,9 @@
 //   setStage(n, opts?)       0..5: the room as the arrivals so far left it (props.js STAGES). One step
 //                            forward plays its change (the blinds glow, the flower grows, the lamp flickers
 //                            out and the paint drips); any other jump, or opts.instant, sets it at once.
-//                            Returns a Promise that resolves when the step has played. Stage 5 keeps stage
-//                            4's room: its change is the peel, which props.peel drives.
+//                            Returns a Promise that resolves when the step has played. From stage 4 the
+//                            strip lights rest off; at stage 5 the other screens show the island. Stage 5
+//                            otherwise keeps stage 4's room: its change is the peel, which props.peel drives.
 //   props.blindsGlow(v)      0..1 warm light through the blinds (and leaves drifting in while it is strong)
 //   props.cupFlower(on, o?)  the flower grows out of the pencil cup (o.instant to skip the growing)
 //   props.drips(v)           0..1 paint running from under the screen onto the keyboard
@@ -42,6 +43,11 @@
 //   props.lightsOn(seconds)  the opening: whatever is lit is cut, then the rows stutter on from the back of
 //                            the room to the front, and your lamp last (if the stage has it). Ends a
 //                            blackout. Same events (office:clack carries on: true). A Promise
+//   props.monitors(mode, o?) the other eleven screens: 'inbox' (the rest: the same grey inbox, unread), 'off',
+//                            'dot' (one small dot of colour on black) or 'island' (lane H's live view,
+//                            office.haunt.texture; a painted stand-in until there is one). o.seconds: they
+//                            change one by one over that long; o.order: 'random' (the default) or 'far'
+//                            (the farthest from your desk first). A Promise. Your own screen is lane D's.
 //   props.blackout(on)       every light and every glow in the room off at once, your own screen's too;
 //                            false shows the room as its switches stand (what the stage has, unless the
 //                            story changed it since). A stage set during a blackout is set at once.
@@ -58,7 +64,8 @@
 //   meadowDesk {x, y, z, yaw, box}   the desk in island space (box: interaction's rayDesk shape)
 //   hitMeadowDesk(o, d, max) where a ray meets the meadow desk: {distance, part} or null (after placing it)
 //                            Once placed, the desk with its computer is a solid box in game.world.boxes.
-//   state                    {stage, glow, flower, lamp, drips, peel, placed, leaves, dawn, rows, rowsOf, blackout}
+//   state                    {stage, glow, flower, lamp, drips, peel, placed, leaves, dawn, rows, rowsOf, blackout,
+//                            monitors: the eleven modes in desk order}
 //   update(dt)               every frame (main.js), cheap: animations and, when something changed, a rebuild
 //
 // Light. Every switch in the room (your lamp, your screen, the window, each row of strip lights, each other
@@ -76,6 +83,7 @@ import * as THREE from 'three';
 import { meshChunk } from '../render/mesher.js';
 import { displayOut, palette } from '../render/shared.js';
 import * as O from './props.js';
+import * as WORDS from './desktop-words.js';      // lane D's words, so every screen on the floor shows its inbox
 
 // A mesh built with this light says which of its vertices take the room's light (block byte 255): painted
 // and glowing things carry their own.
@@ -176,6 +184,88 @@ function stripeMaterial(time) {
       '  gl_FragColor = vec4(uCol * bar * mask * wc * uGlow, 1.0);',
       '}'].join('\n'),
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+}
+
+// ---------------------------------------------------------------- the other eleven screens
+export const MODES = { inbox: 0, off: 1, dot: 2, island: 3 };
+const FADE = { inbox: 0.3, off: 0.12, dot: 0.2, island: 0.6 };      // seconds a screen takes to change to each
+const SCREEN_FONT = '-apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif';
+const canvasTexture = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; return t; };
+// The same small grey inbox every other desk shows: twelve emails, all unread. Drawn once.
+function inboxTexture() {
+  const c = document.createElement('canvas'); c.width = 640; c.height = 400;
+  const g = c.getContext('2d');
+  const menu = WORDS.MENU || { app: 'Workspace', menus: ['File', 'Edit', 'View', 'Window', 'Help'], clock: 'Tue 11:56', day: 'Day 4,015' };
+  const mail = typeof WORDS.inboxRound === 'function' ? WORDS.inboxRound(0, 0) : Array.from({ length: 12 }, (_, i) => ({ from: 'Facilities', subject: 'Reminder: this is a reminder', time: i < 2 ? '11:56' : 'Mon' }));
+  const wall = g.createLinearGradient(0, 0, 0, c.height);
+  wall.addColorStop(0, '#a6a9af'); wall.addColorStop(1, '#878a90');
+  g.fillStyle = wall; g.fillRect(0, 0, c.width, c.height);
+  g.textBaseline = 'middle';
+  g.fillStyle = '#dfe2e6'; g.fillRect(0, 0, c.width, 20);
+  g.fillStyle = '#202328'; g.font = '600 11px ' + SCREEN_FONT; g.fillText(menu.app, 10, 10.5);
+  g.fillStyle = '#33373d'; g.font = '11px ' + SCREEN_FONT;
+  let mx = 10 + g.measureText(menu.app).width + 16;
+  for (const m of menu.menus || []) { g.fillText(m, mx, 10.5); mx += g.measureText(m).width + 14; }
+  g.textAlign = 'right'; g.fillText((menu.day ? menu.day + '    ' : '') + (menu.clock || ''), c.width - 10, 10.5); g.textAlign = 'left';
+  const x = 70, y = 40, w = 500, h = 336, row = 23;
+  g.fillStyle = 'rgba(30, 34, 40, 0.2)'; g.fillRect(x + 3, y + 4, w, h);
+  g.fillStyle = '#eef0f2'; g.fillRect(x, y, w, h);
+  g.fillStyle = '#dfe2e6'; g.fillRect(x, y, w, 24);
+  g.fillStyle = '#a9adb3'; for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(x + 14 + k * 14, y + 12, 4, 0, Math.PI * 2); g.fill(); }
+  g.fillStyle = '#202328'; g.font = '600 12px ' + SCREEN_FONT; g.textAlign = 'center';
+  g.fillText(typeof WORDS.inboxHead === 'function' ? WORDS.inboxHead(mail.length) : 'Inbox (' + mail.length + ')', x + w / 2, y + 12.5); g.textAlign = 'left';
+  mail.slice(0, 12).forEach((m, i) => {
+    const ry = y + 34 + i * row;
+    g.fillStyle = 'rgba(30, 34, 40, 0.13)'; g.fillRect(x + 12, ry + row - 1, w - 24, 1);
+    g.fillStyle = '#4d535b'; g.beginPath(); g.arc(x + 22, ry + row / 2, 3.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#202328'; g.font = '600 11px ' + SCREEN_FONT;
+    g.fillText(String(m.from || ''), x + 36, ry + row / 2 + 0.5, 110);
+    g.fillText(String(m.subject || ''), x + 156, ry + row / 2 + 0.5, 270);
+    g.fillStyle = '#7d828a'; g.font = '11px ' + SCREEN_FONT; g.textAlign = 'right';
+    g.fillText(String(m.time || ''), x + w - 14, ry + row / 2 + 0.5); g.textAlign = 'left';
+  });
+  return canvasTexture(c);
+}
+// What 'island' shows until lane H's live view exists: a small painting of the meadow, the lake and a tree.
+function islandStandIn() {
+  const c = document.createElement('canvas'); c.width = 320; c.height = 200;
+  const g = c.getContext('2d');
+  const sky = g.createLinearGradient(0, 0, 0, 130);
+  sky.addColorStop(0, '#bcd9ee'); sky.addColorStop(1, '#f3ead6');
+  g.fillStyle = sky; g.fillRect(0, 0, 320, 200);
+  g.fillStyle = '#f6d98a'; g.beginPath(); g.arc(246, 44, 17, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#a9c79a'; g.beginPath(); g.moveTo(0, 118); g.quadraticCurveTo(90, 70, 190, 112); g.quadraticCurveTo(260, 96, 320, 110); g.lineTo(320, 200); g.lineTo(0, 200); g.fill();
+  g.fillStyle = '#7fb2d6'; g.beginPath(); g.ellipse(214, 142, 96, 18, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#8fbf6c'; g.beginPath(); g.moveTo(0, 150); g.quadraticCurveTo(120, 128, 320, 168); g.lineTo(320, 200); g.lineTo(0, 200); g.fill();
+  g.fillStyle = '#8c6a4c'; g.fillRect(74, 96, 9, 54);
+  g.fillStyle = '#6fa457'; for (const [dx, dy, r] of [[0, 0, 26], [-18, 10, 17], [19, 9, 18], [3, -16, 17]]) { g.beginPath(); g.arc(78 + dx, 84 + dy, r, 0, Math.PI * 2); g.fill(); }
+  return canvasTexture(c);
+}
+// One quad a screen. aState: the mode it shows, the mode it is changing to, how far along (0..1). The colours
+// are finished display colours (like lane H's view), so nothing here is lit by the room: a screen is a light.
+function screensMaterial(inbox, island, aspect) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uInbox: { value: inbox }, uIsland: { value: island }, uDecode: { value: 0 }, uLit: { value: 1 }, uAspect: { value: aspect } },
+    vertexShader: 'attribute vec3 aState; varying vec2 vUv; varying vec3 vState;\nvoid main(){ vUv = uv; vState = aState; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: [
+      'uniform sampler2D uInbox; uniform sampler2D uIsland; uniform float uDecode; uniform float uLit; uniform float uAspect;',
+      'varying vec2 vUv; varying vec3 vState;',
+      'const vec3 DEAD = vec3(0.094, 0.094, 0.102);',
+      'vec3 enc(vec3 c){ c = max(c, vec3(0.0)); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }',
+      'vec3 look(float m){',
+      '  if (m < 0.5) return texture2D(uInbox, vUv).rgb;',
+      '  if (m < 1.5) return DEAD;',
+      '  if (m < 2.5) {',
+      '    float d = length((vUv - 0.5) * vec2(uAspect, 1.0));',
+      '    vec3 dotc = mix(vec3(1.0, 0.914, 0.69), vec3(0.953, 0.741, 0.333), smoothstep(0.0, 0.012, d));',
+      '    float core = 1.0 - smoothstep(0.012, 0.017, d);',
+      '    return mix(vec3(0.02, 0.024, 0.031) + vec3(1.0, 0.8, 0.47) * 0.4 * exp(-d * d / 0.0012), dotc, core);',
+      '  }',
+      '  vec3 t = texture2D(uIsland, vUv).rgb;',
+      '  return uDecode > 0.5 ? enc(t) : t;',
+      '}',
+      'void main(){ gl_FragColor = vec4(mix(DEAD * 0.8, mix(look(vState.x), look(vState.y), vState.z), uLit), 1.0); }'].join('\n'),
   });
 }
 
@@ -319,12 +409,33 @@ export function createOffice(game) {
   // lamp and its screen are their own meshes (they switch).
   const deskHome = build(b => { O.buildDesk(b); O.buildChair(b); O.buildComputer(b, O.M, null); O.buildPaper(b); });
   const mine = addLit(new Slot(mats.solid, root), O.translateMesh(O.concatMeshes([deskHome, build(O.buildCup)]), O.MINE.dx, 0, O.MINE.dz));
-  const otherHome = O.concatMeshes([deskHome, build(O.buildScreen)]);
-  const desks = others.map(d => ({ d, slot: addLit(new Slot(mats.solid, root), O.translateMesh(otherHome, d.dx, 0, d.dz)) }));
+  const desks = others.map(d => ({ d, slot: addLit(new Slot(mats.solid, root), O.translateMesh(deskHome, d.dx, 0, d.dz)) }));
   const fixtures = [
     ['cooler', O.buildCooler], ['printer', O.buildPrinter], ['shredder', O.buildShredder], ['plant', O.buildPlant],
     ...Array.from({ length: O.CABINETS.n }, (_, k) => ['cabinet-' + k, b => O.buildCabinet(b, k)]),
   ].map(([what, fn]) => ({ what, slot: addLit(new Slot(mats.solid, root), build(fn)) }));
+  // The other eleven screens: one mesh, a quad a desk (the computers above are built without their screens).
+  const screens = (() => {
+    const n = others.length, pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), state = new Float32Array(n * 12), idx = new Uint16Array(n * 6);
+    others.forEach((d, k) => {
+      const sc = O.screenOf(d), x0 = sc.x - sc.w / 2, x1 = sc.x + sc.w / 2, y0 = sc.y - sc.h / 2, y1 = sc.y + sc.h / 2;
+      pos.set([x0, y0, sc.z, x1, y0, sc.z, x1, y1, sc.z, x0, y1, sc.z], k * 12);
+      uv.set([0, 0, 1, 0, 1, 1, 0, 1], k * 8);
+      idx.set([k * 4, k * 4 + 1, k * 4 + 2, k * 4, k * 4 + 2, k * 4 + 3], k * 6);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('aState', new THREE.BufferAttribute(state, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    const hasDom = typeof document !== 'undefined';
+    const standIn = hasDom ? islandStandIn() : null;
+    const mesh = new THREE.Mesh(geo, screensMaterial(hasDom ? inboxTexture() : null, standIn, O.SCREEN.w / O.SCREEN.h));
+    mesh.frustumCulled = false;
+    root.add(mesh);
+    // each: the mode shown, the mode it is changing to, how far along, how fast
+    return { mesh, geo, base: pos.slice(), standIn, list: others.map(d => ({ d, from: MODES.inbox, to: MODES.inbox, k: 1, rate: 1 })), dirty: true };
+  })();
   // what switches: your lamp, your screen, the rows' diffusers (they ride the ceiling when it peels)
   const lampSlot = new Slot(mats.solid, root), screenSlot = new Slot(mats.solid, root), rowLights = new Slot(mats.solid, root);
   for (const sl of [lampSlot, screenSlot]) sl.mesh.position.set(O.MINE.dx, 0, O.MINE.dz);
@@ -362,6 +473,7 @@ export function createOffice(game) {
   let flicker = null;           // {t, dur} while the lamp is going out
   let stageRun = null;          // {t, dur, resolve, then}
   let lightRun = null;          // {t, steps: [{at, fn}], i, dur, resolve} while the rows go out or come on
+  let screenRun = null;         // {t, steps: [{at, k}], i, dur, mode, resolve} while the screens change one by one
   let announced = false;
   let leafTimer = 0.3, leafN = 0, clock = 0;
   const leaves = [];
@@ -442,6 +554,71 @@ export function createOffice(game) {
     const plan = O.lightsOnPlan(seconds, O.STAGES[S.stage].lamp);
     return runLights(plan.map(p => ({ at: p.at, fn: p.lamp ? () => lamp(true) : p.strike ? () => switchRow(p.row, true) : () => { S.rowShown[p.row] = p.shown; } })), Math.max(0, Number(seconds) || 0));
   }
+  // ---------------------------------------------------------------- the other screens
+  const modeName = m => Object.keys(MODES).find(k => MODES[k] === m);
+  function showOn(k, mode) {
+    const sc = screens.list[k], m = MODES[mode];
+    if (sc.to === m) return;
+    // from whatever it shows this instant (mid-change: whichever of the two is nearer)
+    sc.from = sc.k >= 0.5 ? sc.to : sc.from;
+    sc.to = m; sc.k = 0; sc.rate = 1 / FADE[mode];
+    screens.dirty = true;
+  }
+  function cancelScreens() {
+    if (!screenRun) return;
+    const r = screenRun;
+    screenRun = null;
+    r.resolve();
+  }
+  // the screens as a stage leaves them: all of them, at once
+  function restScreens(mode) {
+    cancelScreens();
+    for (const sc of screens.list) { sc.from = sc.to = MODES[mode]; sc.k = 1; }
+    screens.dirty = true;
+  }
+  function monitors(mode, o = {}) {
+    if (!(mode in MODES)) return Promise.resolve();
+    cancelScreens();
+    const seconds = Math.max(0, Number(o.seconds) || 0);
+    const order = O.screenOrder(others, o.order === 'far' ? 'far' : 'random', rand).filter(k => screens.list[k].to !== MODES[mode]);
+    if (!order.length) return Promise.resolve();
+    if (!seconds) { for (const k of order) showOn(k, mode); applyLight(); return Promise.resolve(); }
+    const gap = seconds / order.length;
+    return new Promise(resolve => {
+      screenRun = { t: 0, steps: order.map((k, n) => ({ at: n * gap, k })), i: 0, dur: seconds, mode, resolve };
+      stepScreens(0);
+      applyLight();
+    });
+  }
+  function stepScreens(dt) {
+    const r = screenRun;
+    if (r) {
+      r.t += dt;
+      while (r.i < r.steps.length && r.steps[r.i].at <= r.t + 1e-9) showOn(r.steps[r.i++].k, r.mode);
+      if (r.t >= r.dur && r.i >= r.steps.length) { screenRun = null; r.resolve(); }
+    }
+    // the fades, and lane H's live island once it exists
+    let showsIsland = false;
+    for (const sc of screens.list) {
+      if (sc.k < 1) { sc.k = Math.min(1, sc.k + dt * sc.rate); screens.dirty = true; }
+      if (sc.to === MODES.island || (sc.k < 1 && sc.from === MODES.island)) showsIsland = true;
+    }
+    const u = screens.mesh.material.uniforms;
+    if (showsIsland) {
+      const live = office.haunt && office.haunt.texture, tex = live && live.isTexture ? live : screens.standIn;
+      if (u.uIsland.value !== tex) { u.uIsland.value = tex; u.uDecode.value = tex.colorSpace === THREE.SRGBColorSpace ? 1 : 0; }
+    }
+    u.uLit.value = S.blackout ? 0 : 1;
+    if (screens.dirty) {
+      const a = screens.geo.attributes.aState;
+      screens.list.forEach((sc, k) => { for (let v = 0; v < 4; v++) a.setXYZ(k * 4 + v, sc.from, sc.to, sc.k); });
+      a.needsUpdate = true;
+      screens.dirty = false;
+    }
+  }
+  // a screen lights its desk while it shows the inbox or the island
+  const screenLit = sc => sc.to === MODES.inbox || sc.to === MODES.island;
+
   function blackout(on) {
     on = !!on;
     if (on === S.blackout) return;
@@ -457,6 +634,7 @@ export function createOffice(game) {
     cupFlower(st.flower, { instant: true });
     lamp(st.lamp, { instant: true });
     restRows(st.rows);
+    restScreens(st.monitors);
     S.night = st.lamp ? 0 : 1;
     // a few leaves already lie behind the chair once the blinds have glowed (until the floor goes)
     leaves.length = 0;
@@ -481,11 +659,12 @@ export function createOffice(game) {
       dur = Math.max(dur, delay + d);
       if (prop === 'lamp') { if (delay > 0) tweens.set('lamp', { to, delay, dur: d, t: 0 }); else lamp(!!to, { flicker: d }); }
       else if (prop === 'rows') { if (to) restRows(true); else rowsOut(d, false); }
+      else if (prop === 'monitors') monitors(to, { seconds: d });
       else if (prop === 'flower') { tweens.set('flower', { to, delay, dur: d, t: 0 }); }
       else tweens.set(prop, { from: S[prop], to, delay, dur: d, t: 0 });
     }
     return new Promise(resolve => {
-      stageRun = { t: 0, dur, resolve, then: n === 5 ? placeMeadowDesk : null };
+      stageRun = { t: 0, dur, resolve, then: null };
       if (dur === 0) { stageRun = null; resolve(); }
     });
   }
@@ -619,7 +798,7 @@ export function createOffice(game) {
     if (S.lampLit) b |= BIT.lamp;
     if (shownGlow() >= 0.5 && S.peel === 0) b |= BIT.window;
     for (let r = 0; r < ROWS; r++) if (S.rowShown[r]) b |= BIT['row' + r];
-    for (const d of others) b |= BIT['mon' + d.i];
+    for (const sc of screens.list) if (screenLit(sc)) b |= BIT['mon' + sc.d.i];
     return b;
   }
   // The lights as they stand now, on every mesh. Cheap when nothing changed.
@@ -716,10 +895,11 @@ export function createOffice(game) {
       if (prop === 'peel' && S.peel >= 1) placeMeadowDesk();
     }
     stepLights(dt);
+    stepScreens(dt);
     if (!announced) { announced = true; tellLights(); }       // the hum's first word, once everyone listens
     if (stageRun) {
       stageRun.t += dt;
-      if (stageRun.t >= stageRun.dur && !tweens.size && !flicker && !lightRun) { const r = stageRun; stageRun = null; if (r.then) r.then(); r.resolve(); }
+      if (stageRun.t >= stageRun.dur && !tweens.size && !flicker && !lightRun && !screenRun) { const r = stageRun; stageRun = null; if (r.then) r.then(); r.resolve(); }
     }
     // the lamp's flicker, the flower's growing
     if (flicker) {
@@ -795,10 +975,10 @@ export function createOffice(game) {
     stand: { x: standW.x, y: standW.y, z: standW.z, yaw: place.yaw + O.STAND.yaw },
     meadowDesk,
     setStage, update, placeMeadowDesk, hitMeadowDesk, playEnding,
-    props: { blindsGlow, cupFlower, drips: setDrips, lamp, peel, dawn, lightsOut, lightsOn, blackout },
+    props: { blindsGlow, cupFlower, drips: setDrips, lamp, peel, dawn, lightsOut, lightsOn, blackout, monitors },
     get stage() { return S.stage; },
     get placed() { return S.placed; },
-    get state() { return { stage: S.stage, glow: S.glow, flower: S.flowerT, lamp: S.lampLit, drips: S.drips, peel: S.peel, placed: S.placed, leaves: leaves.length, dawn: S.dawn, rows: litRows(), rowsOf: ROWS, blackout: S.blackout }; },
+    get state() { return { stage: S.stage, glow: S.glow, flower: S.flowerT, lamp: S.lampLit, drips: S.drips, peel: S.peel, placed: S.placed, leaves: leaves.length, dawn: S.dawn, rows: litRows(), rowsOf: ROWS, blackout: S.blackout, monitors: screens.list.map(sc => modeName(sc.to)) }; },
     get meadowGroup() { return meadow; },
   };
   return office;

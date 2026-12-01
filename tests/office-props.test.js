@@ -264,6 +264,9 @@ test('the stages only ever add to the room, and the chair looks at the screen', 
   // from the dark (stage 4) on the strip lights stay off; before it they rest on
   assert.deepEqual(O.STAGES.map(st => st.rows), [true, true, true, true, false, false]);
   assert.ok(O.STAGE_MOVES[4].some(([prop, to]) => prop === 'rows' && !to));
+  // the other screens rest on the inbox until the morning (stage 5), when they all show the island
+  assert.deepEqual(O.STAGES.map(st => st.monitors), ['inbox', 'inbox', 'inbox', 'inbox', 'inbox', 'island']);
+  assert.ok(O.STAGE_MOVES[5].some(([prop, to]) => prop === 'monitors' && to === 'island'));
   // the screen faces the chair, near the middle of the seated view
   const S = O.SCREEN, E = O.SEAT;
   assert.ok(S.z < E.z);
@@ -553,4 +556,19 @@ test('the lights go out from the far wall toward your desk, the lamp last, and s
   const now = O.lightsOnPlan(0, true), end = {};
   for (const p of now) if (p.row != null) end[p.row] = p.strike ? true : p.shown;
   assert.deepEqual(end, { 0: true, 1: true, 2: true, 3: true, 4: true });
+});
+
+test('the other screens change one by one: the farthest from your desk first, or in a shuffle', () => {
+  const list = O.DESKS.filter(d => !d.mine);
+  assert.equal(list.length, 11);
+  const far = O.screenOrder(list, 'far'), dist = k => Math.hypot(list[k].x - O.MINE.x, list[k].z - O.MINE.z);
+  assert.deepEqual([...far].sort((a, b) => a - b), list.map((d, k) => k), 'every screen once');
+  for (let k = 1; k < far.length; k++) assert.ok(dist(far[k]) <= dist(far[k - 1]) + 1e-9);
+  assert.equal(list[far[0]].row, 2, 'the back row goes first'); assert.equal(list[far[0]].col, 3);
+  assert.ok(dist(far[far.length - 1]) <= 4.01, 'your neighbours go last');
+  // a shuffle is still every screen once, follows its random source, and is not the far order
+  let seed = 7; const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const a = O.screenOrder(list, 'random', rand); seed = 7; const b = O.screenOrder(list, 'random', rand);
+  assert.deepEqual(a, b); assert.deepEqual([...a].sort((x, y) => x - y), list.map((d, k) => k));
+  assert.notDeepEqual(a, far);
 });

@@ -1057,16 +1057,18 @@ function hash2(x, z) { let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263)
 
 // ---------------------------------------------------------------- the five arrivals
 // The resting look of the room after each stage (docs/STORY.md). Cumulative: the office loses one more
-// piece of its grey each time. rows: the strip lights (from the dark on they never come back).
+// piece of its grey each time. rows: the strip lights (from the dark on they never come back). monitors:
+// what the other eleven screens show (the island once it is morning in the office too).
 export const STAGES = [
-  { glow: 0, flower: false, lamp: true, rows: true, drips: 0, peel: 0 },     // 0 the grey office
-  { glow: 0, flower: false, lamp: true, rows: true, drips: 0, peel: 0 },     // 1 the first colour (the lights come back after it)
-  { glow: 1, flower: false, lamp: true, rows: true, drips: 0, peel: 0 },     // 2 light at the blinds
-  { glow: 1, flower: true, lamp: true, rows: true, drips: 0, peel: 0 },      // 3 the flower in the pencil cup
-  { glow: 1, flower: true, lamp: false, rows: false, drips: 1, peel: 0 },    // 4 the dark: every light out for good, paint drips
-  // 5 the window will not close: the room as stage 4 left it. Its own change, the walls peeling away, is
-  // props.peel (the story times it with the camera); a peel that reaches 1 leaves the desk in the meadow.
-  { glow: 1, flower: true, lamp: false, rows: false, drips: 1, peel: 0 },
+  { glow: 0, flower: false, lamp: true, rows: true, monitors: 'inbox', drips: 0, peel: 0 },     // 0 the grey office
+  { glow: 0, flower: false, lamp: true, rows: true, monitors: 'inbox', drips: 0, peel: 0 },     // 1 the first colour (the lights come back after it)
+  { glow: 1, flower: false, lamp: true, rows: true, monitors: 'inbox', drips: 0, peel: 0 },     // 2 light at the blinds
+  { glow: 1, flower: true, lamp: true, rows: true, monitors: 'inbox', drips: 0, peel: 0 },      // 3 the flower in the pencil cup
+  { glow: 1, flower: true, lamp: false, rows: false, monitors: 'inbox', drips: 1, peel: 0 },    // 4 the dark: every light out for good, paint drips
+  // 5 the window will not close: the room as stage 4 left it, every screen showing the island (the morning
+  // put it there). Its own change, the walls peeling away, is props.peel (the story times it with the
+  // camera); a peel that reaches 1 leaves the desk in the meadow.
+  { glow: 1, flower: true, lamp: false, rows: false, monitors: 'island', drips: 1, peel: 0 },
 ];
 // How each stage plays when it follows the one before (seconds): [prop, to, delay, duration].
 export const STAGE_MOVES = [
@@ -1075,7 +1077,7 @@ export const STAGE_MOVES = [
   [['glow', 1, 0, 2.6]],
   [['flower', 1, 0, 1.6]],
   [['rows', 0, 0, 1.2], ['lamp', 0, 1.2, 1.5], ['drips', 1, 2.6, 6]],
-  [],
+  [['monitors', 'island', 0, 3]],
 ];
 
 // ---------------------------------------------------------------- the strip lights going out and coming on
@@ -1105,6 +1107,19 @@ export function lightsOnPlan(seconds, lamp) {
   });
   if (lamp) steps.push({ at: dur * 0.92, lamp: true });
   return steps.sort((a, b) => a.at - b.at);
+}
+
+// ---------------------------------------------------------------- the other screens changing one by one
+// The order a list of desks changes in: 'far' is the farthest from your own desk first; 'random' a shuffle
+// (rand: a 0..1 source). Returns indices into `desks`.
+export function screenOrder(desks, how = 'random', rand = Math.random) {
+  const order = desks.map((d, k) => k);
+  if (how === 'far') {
+    const far = d => Math.hypot(d.x - MINE.x, d.z - MINE.z);
+    return order.sort((a, b) => far(desks[b]) - far(desks[a]) || a - b);
+  }
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t; }
+  return order;
 }
 
 // ---------------------------------------------------------------- placement in the island
