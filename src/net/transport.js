@@ -58,16 +58,16 @@ export async function chooseRelay({ asked = null, fallback = null, ownRelay = as
   return fallback;
 }
 
-// Does this page's own server carry the relay? Asks relay/server.js's health check, giving up after `ms`.
+// Does this page's own server carry the relay? relay/server.js marks everything it serves with the header
+// X-Memory-Relay, so a HEAD of the page's own address (there on every host, so nothing ever 404s in the
+// console) says it. Gives up after `ms`.
 export async function hasOwnRelay(ms = 2000, loc = typeof location !== 'undefined' ? location : null) {
   if (typeof fetch !== 'function' || !loc || !/^https?:$/.test(loc.protocol)) return false;
   const ctl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = setTimeout(() => { if (ctl) ctl.abort(); }, ms);
   try {
-    const res = await fetch(new URL('/relay/health', loc.href), { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
-    if (!res.ok) return false;
-    const body = await res.json();
-    return !!(body && body.ok);
+    const res = await fetch(loc.href, { method: 'HEAD', cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+    return !!res.headers.get('X-Memory-Relay');
   } catch (e) { return false; } finally { clearTimeout(timer); }
 }
 

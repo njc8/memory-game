@@ -168,17 +168,24 @@ test('serves the game files, never dotfiles or files outside the root, and repor
   assert.deepEqual(health, { ok: true, rooms: 0, peers: 0, peerRooms: 0, inPeerRooms: 0, lan: [] }, 'lan: asked from this computer, bound to 127.0.0.1');
 }));
 
-test('a page can tell whether its own server carries the relay', async () => {
+test('a page can tell whether its own server carries the relay, by a HEAD of its own address that never 404s', async () => {
   const { hasOwnRelay } = await import('../src/net/transport.js');
   await withRelay(async (relay, base) => {
-    const href = base.replace(/^ws/, 'http') + '/';
-    assert.equal(await hasOwnRelay(2000, { protocol: 'http:', href }), true, 'relay/server.js answers its health check');
+    const href = base.replace(/^ws/, 'http').replace('/relay', '') + '/?mode=parkour';
+    assert.equal(await hasOwnRelay(2000, { protocol: 'http:', href }), true, 'relay/server.js marks what it serves');
+    for (const p of ['/', '/src/main.js', '/nope.js', '/relay/health']) {
+      const r = await fetch(href.replace(/\/\?.*$/, '') + p, { method: 'HEAD' });
+      assert.equal(r.headers.get('x-memory-relay'), '/relay', p + ' carries the mark');
+    }
   });
-  const plain = http.createServer((req, res) => { res.writeHead(404); res.end('not found'); });
+  // A static host (GitHub Pages, npm start's python server): the page itself is there (200), unmarked.
+  const asked = [];
+  const plain = http.createServer((req, res) => { asked.push([req.method, req.url]); res.writeHead(req.url.startsWith('/game/') ? 200 : 404); res.end(); });
   await new Promise(r => plain.listen(0, '127.0.0.1', r));
   try {
-    const href = 'http://127.0.0.1:' + plain.address().port + '/game/';
-    assert.equal(await hasOwnRelay(2000, { protocol: 'http:', href }), false, 'a static host (GitHub Pages) has none');
+    const href = 'http://127.0.0.1:' + plain.address().port + '/game/?mode=multiplayer';
+    assert.equal(await hasOwnRelay(2000, { protocol: 'http:', href }), false, 'a static host has none');
+    assert.deepEqual(asked, [['HEAD', '/game/?mode=multiplayer']], 'it asked only for its own page, which is there');
   } finally { plain.close(); }
   assert.equal(await hasOwnRelay(2000, { protocol: 'file:', href: 'file:///x/index.html' }), false);
 });

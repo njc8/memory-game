@@ -58,6 +58,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 
 export const RELAY_PATH = '/relay';
+// Every response this server sends carries this header (its value: where the relay is), so a page can ask
+// whether its own server has a relay with a HEAD of its own address, which never 404s anywhere (a probe of
+// /relay/health would, on every static host: GitHub Pages, npm start).
+export const RELAY_HEADER = 'X-Memory-Relay';
 export const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';    // no I, L or O: easy to read aloud and to type
 export const CLOSE = { kicked: 4001, hostLeft: 4002, full: 4003, replaced: 4005, badRequest: 4400, noRoom: 4404 };
 // Pages on other sites that may open a WebSocket here (a browser always says where its page came from). A page
@@ -128,6 +132,7 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
 
   // ------------------------------------------------------------------ static files
   function serveStatic(req, res) {
+    res.setHeader(RELAY_HEADER, RELAY_PATH);
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return; }
     let url;
     try { url = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (e) { res.writeHead(400); res.end(); return; }
