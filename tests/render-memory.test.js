@@ -76,3 +76,36 @@ test('colour level: a weaker, smaller trail at a low level', () => {
   run(m, 30, null);
   assert.ok(Math.abs(m.at(32, 32) - 0.4 * 0.62) < 0.01, 'remembered at 62% of that');
 });
+
+test('erase: a soft-edged disc goes back to pencil, permanent stamps included, and stays gone', () => {
+  // two maps painted alike; one has a disc erased
+  const paint = () => { const m = createMemoryMap(flatWorld()); m.stamp(30.5, 30.5, 14, 1, true); m.stamp(30.5, 30.5, 4, 1, false); for (let k = 0; k < 3; k++) m.update(1 / 60, null); return m; };
+  const m = paint(), ref = paint();
+  assert.ok(m.at(30, 30) > 0.99 && m.bytes[30 * 64 + 30] > 250);
+  assert.equal(m.erase(30.5, 30.5, 5), true);
+  assert.equal(m.at(30, 30), 0, 'the middle is pencil');
+  assert.equal(m.at(32, 30), 0, 'and everything inside 45% of the radius');
+  const edge = m.at(34, 30);
+  assert.ok(edge > 0.05 && edge < ref.at(34, 30) * 0.9, 'a soft edge: ' + edge + ' against ' + ref.at(34, 30));
+  assert.equal(m.at(36, 30), ref.at(36, 30), 'untouched beyond the radius');
+  assert.ok(m.at(36, 30) > 0.9);
+  assert.equal(m.bytes[30 * 64 + 30], 0, 'the bytes are ready to upload at once');
+  assert.equal(m.toBytes()[30 * 64 + 30], 0, 'the permanent memory went too');
+  assert.ok(ref.toBytes()[30 * 64 + 30] > 250);
+  run(m, 40, null);
+  assert.equal(m.at(30, 30), 0, 'nothing fades back in');
+  assert.ok(m.at(36, 30) > 0.9, 'the rest is still remembered');
+  // walking there paints it again, as anywhere
+  run(m, 1.5, { x: 30.5, y: 11, z: 30.5 });
+  assert.ok(m.at(30, 30) > 0.99);
+});
+
+test('erase: nothing to erase, a bad radius or a disc off the map changes nothing', () => {
+  const m = createMemoryMap(flatWorld());
+  assert.equal(m.erase(30.5, 30.5, 5), false, 'blank already');
+  m.stamp(10.5, 10.5, 3, 1, true);
+  assert.equal(m.erase(10.5, 10.5, 0), false); assert.equal(m.erase(NaN, 10.5, 4), false); assert.equal(m.erase(-40, -40, 5), false);
+  assert.ok(m.at(10, 10) > 0.99);
+  assert.equal(m.erase(0.5, 0.5, 40), true, 'a disc over the map\'s corner is clipped to the map');
+  assert.equal(m.at(10, 10), 0);
+});

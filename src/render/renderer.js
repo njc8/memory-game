@@ -475,7 +475,11 @@ export function createRenderer(game, canvas) {
     get reveal() { return reveal; },
     get colorLevel() { return colour.value; },
     effects: { burst: effects.burst, setBreaking: effects.setBreaking, popBlock: effects.popBlock, setHighlight: effects.setHighlight },
-    memory: { stamp: memory.stamp, toBytes: memory.toBytes, fromBytes: b => { memory.fromBytes(b); memTex.needsUpdate = true; }, at: memory.at },
+    memory: {
+      stamp: memory.stamp, toBytes: memory.toBytes, fromBytes: b => { memory.fromBytes(b); memTex.needsUpdate = true; }, at: memory.at,
+      // back to pencil in a soft-edged disc, permanent stamps included (a blot bursting); true if anything went
+      erase: (x, z, r) => { const any = memory.erase(x, z, r); if (any) memTex.needsUpdate = true; return any; },
+    },
     sunDirection: sunDir,
   };
 }
