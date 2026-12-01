@@ -96,6 +96,18 @@ seated(); await snap('h-10-live-screen', 1500, true);
 out.live = { ...R.stats.view, ms: round(R.stats.view.ms), maxMs: round(R.stats.view.maxMs), fpsWithLive: out.shots['h-10-live-screen'].fps, gpuMsLive: round(R.stats.gpuMs) };
 go({ x: seat.x, y: seat.y, z: seat.z }, { x: room.monitor.x, y: room.monitor.y, z: room.monitor.z }, 34); await snap('h-10-live-screen-close', 300);
 {
+  // live(on, view): the same screen from an eye it is given (the chair's own, looking the way the desk faces,
+  // as the ending does), then back to the island player's
+  const me = game.localPlayer, vc = R.islandView.camera, eye = { x: seat.x, y: seat.y + 0.4, z: seat.z, yaw: seat.yaw, pitch: -0.05 };
+  haunt.live(true, eye);
+  seated(); await snap('h-10-live-screen-from-a-given-eye', 1300);
+  const given = Math.hypot(vc.position.x - eye.x, vc.position.y - eye.y, vc.position.z - eye.z) < 1e-6 && Math.abs(vc.rotation.y - eye.yaw) < 1e-6 && Math.abs(vc.rotation.x - eye.pitch) < 1e-6;
+  haunt.live(true);
+  await sleep(250);
+  const back = Math.hypot(vc.position.x - me.body.pos.x, vc.position.y - (me.body.pos.y + game.config.player.eye), vc.position.z - me.body.pos.z) < 1e-6 && haunt.state.liveEye === null;
+  out.checks.liveFromAGivenEye = given && back;
+}
+{
   const b = haunt.bleed(4);
   seated(); await snap('h-11-bleed-seated-1s', 1000);
   behind(); await snap('h-11-bleed-behind-2s', 800);
@@ -222,6 +234,18 @@ await snap('h-41-wall-and-fireflies', 2600, true);
 go(inRoom({ x: room.farWall.x + room.farWall.nx * 5.5, y: F + 1.5, z: room.farWall.z }), { x: room.farWall.x, y: F + 1.2, z: room.farWall.z }, 70); await snap('h-41-far-wall', 200);
 overview(); await snap('h-41-dark-room', 300);
 behind(70); await snap('h-41-fireflies-over-the-grass', 300);
+// what the map painted still reads with the lights out: the desk, the carpet under the grass, a path
+{
+  const U = R.officeUniforms;
+  out.checks.paintStopsBelowTheCeiling = U.uMemTop.value.x > F + 0.8 && U.uMemTop.value.y < F + 1.9 && U.uMemTop.value.y < B.ceilY - 1;
+  out.checks.paintedLightsItself = U.uMemLit.value > 0.5;
+  go(inRoom(P(-3.3, 1.7, 1.75)), P(0.7, -0.3, 0.5), 68); await snap('h-42-painted-in-the-dark', 300);
+  seated(); await snap('h-42-painted-in-the-dark-seated', 200);
+  const feet = office.spots.cooler ? { x: office.spots.cooler.x + room.right.x * 0.9 + room.fwd.x * 0.9, z: office.spots.cooler.z + room.right.z * 0.9 + room.fwd.z * 0.9 } : inRoom(P(-3.2, -2.6, 0));
+  await haunt.pathTo(feet, 0.6);
+  go({ x: feet.x, y: F + 1.62, z: feet.z }, P(0, 0, 0.3), 70); await snap('h-42-path-in-the-dark', 500);
+  haunt.clearPath();
+}
 // lane R's blackout hides everything painted for as long as it lasts
 if (office.props.blackout) { office.props.blackout(true); await snap('h-41-blackout', 300); office.props.blackout(false); await sleep(200); }
 
