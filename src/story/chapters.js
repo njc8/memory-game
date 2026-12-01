@@ -81,11 +81,13 @@ export const STORY = {
   // the office: a wanted task (office.want) is started this long after the last one finished
   wantAfter: 1.0,
   // the game window: how long the story waits for a click on Play before the window pulls you in anyway
-  autoPlay: 90, autoPlayAlone: 3,     // ... and with no desktop at all (a stubbed lane D)
+  // (docs/STORY.md "What keeps it moving": no long waits)
+  autoPlay: 15, autoPlayAlone: 3,     // ... and with no desktop at all (a stubbed lane D)
   // the end of a chapter
   thoughtDelay: 1.1, thoughtHold: 3.8, thoughtGap: 0.6, wonder: 3.2,
-  // the ending; after it the golden hour lingers (time at goldenSpeed until goldenUntil)
-  refuseWait: 90, peel: 6, golden: 0.57, goldenSpeed: 0.5, goldenUntil: 0.62,
+  // the ending: the close button blooms by itself if you never catch it (lane D's refuseClose is waited for
+  // this long); after it the golden hour lingers (time at goldenSpeed until goldenUntil)
+  refuseWait: 10, peel: 6, golden: 0.57, goldenSpeed: 0.5, goldenUntil: 0.62,
   // the meadow paints itself in as the walls peel: a disc around the desk, its centre moving out toward the lake
   meadow: { from: 3, to: 30, ahead: 9 },
   // where you stand after it: the chair is this far behind the desk's cell, the spot this far to its side

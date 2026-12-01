@@ -7,7 +7,7 @@ import { BLOCK } from '../src/world/blocks.js';
 import {
   sheltered, placedLights, createDawnWatch, rememberedLog, holdsPickaxe, foundShine, RULES,
 } from '../src/story/triggers.js';
-import { CHAPTERS, NUDGES, LAST_CHAPTER, FREE } from '../src/story/chapters.js';
+import { CHAPTERS, NUDGES, LAST_CHAPTER, FREE, STORY } from '../src/story/chapters.js';
 
 const G = 20;                                   // the grass is at y 20, feet stand at 21
 const ID = k => BLOCK[k].id;
@@ -186,11 +186,17 @@ test('the chapter table matches docs/STORY.md, in plain words', () => {
   for (const c of CHAPTERS.slice(1)) words.push(c.goal, c.thought);
   for (const ch in NUDGES) for (const k in NUDGES[ch]) words.push(NUDGES[ch][k].text);
   for (const s of words) {
-    assert.ok(!s.includes('—'), 'no em dash: ' + s);
+    assert.ok(!s.includes('\u2014'), 'no em dash: ' + s);
     assert.ok(s.length <= 60, 'one short line: ' + s);
   }
   // office stretches of 30 to 60 s; the first one is "halfway through the inbox" (its first task), and the
   // one after the night is the window coming back by itself
   for (const c of CHAPTERS.slice(1)) assert.ok(c.office.min < c.office.max && c.office.max <= 60, 'office ' + c.n);
   for (const c of CHAPTERS.slice(2, 5)) assert.ok(c.office.min >= 30, 'office ' + c.n);
+});
+
+test('nothing waits long: Play pulls you in after 15 s, the last close button blooms by itself after 10', () => {
+  assert.equal(STORY.autoPlay, 15);
+  assert.equal(STORY.refuseWait, 10);
+  assert.ok(STORY.autoPlayAlone < STORY.autoPlay);
 });
