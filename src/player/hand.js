@@ -130,8 +130,12 @@ export function createHand(game) {
     // The world draws darkness as indigo paper, so a dark arm turns indigo rather than black.
     const dark = clamp((0.6 - light) / 0.4, 0, 1) * 0.75;
     hemi.color.lerp(NIGHT.hsC, dark); hemi.groundColor.lerp(NIGHT.hgC, dark);
-    hemi.color.lerp(LAMP, clamp(warm, 0, 0.8));
-    hemi.intensity = (a.hI + (b.hI - a.hI) * f) * 1.1 * light + warm * 0.9;
+    // A torch or lantern in the hand warms the whole arm in the dark. Its own point light only reaches
+    // the faces turned towards the flame, and a square fist turns most of itself away from it.
+    const carried = Math.min(1, glowPower) * Math.max(night, dark / 0.75) * 0.5;
+    hemi.color.lerp(LAMP, clamp(warm + carried, 0, 0.8));
+    hemi.groundColor.lerp(LAMP, carried * 0.6);
+    hemi.intensity = (a.hI + (b.hI - a.hI) * f) * 1.1 * light + (warm + carried) * 0.9;
     sun.intensity = (a.sunI + (b.sunI - a.sunI) * f) * 0.8 * light * (skyLight / 15) ** 2;
     glow.intensity = glowPower * 0.11 * (0.94 + 0.06 * Math.sin(clock * 7.3));
 
