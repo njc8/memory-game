@@ -74,6 +74,17 @@ class Voice {
 
 // ---------------------------------------------------------------- building blocks for sounds
 
+const isPos = o => typeof o.x === 'number' && typeof o.y === 'number' && typeof o.z === 'number' && isFinite(o.x + o.y + o.z);
+
+// Start a voice for a named sound from its play() opts. spec: {bus, peak, dur, pan, wet, prio, jitter}.
+// opts.at pins the start, opts.delay delays it, opts.volume scales it, and numeric opts.x, y, z place it
+// (except on the ui bus, which is always "in your head").
+export function begin(E, o, spec) {
+  const at = o.at != null ? o.at : o.delay ? E.ctx.currentTime + o.delay : undefined;
+  const pos = spec.bus !== 'ui' && isPos(o) ? o : null;
+  return E.voice({ ...spec, at, pos, gain: o.volume != null ? Number(o.volume) : 1 });
+}
+
 // A sine/triangle/saw tone with an envelope and an optional pitch glide to f2.
 export function tone(v, dest, { type = 'sine', f, f2 = 0, glide = 0, t, peak, a = 0.005, d = 0.2, detune = 0 }) {
   const g = v.gain(0, dest); env(g.gain, t, peak, a, d);
