@@ -4,8 +4,8 @@
 
 // Black, then these two, one after the other. They are the only words of exposition in the game.
 export const OPENING = [
-  'It has been Tuesday for eleven years.',
-  'I don\'t remember what I was like before.',
+  'There is always one more thing to finish first.',
+  'I can\'t remember the last time I played.',
 ];
 
 // The kinds of thing lane R's office.things can hold (docs/PHASE4.md, "R").

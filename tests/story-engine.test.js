@@ -283,7 +283,7 @@ test('a fresh story opens on black: the two lines, then the lights stutter on an
   await run(s, 0.1);
   assert.equal(step(s), 'opening');
   assert.equal(s.story.state.chapter, 0, 'the story has not begun yet');
-  assert.deepEqual(calls(s, 'showOpening'), [['showOpening', ['It has been Tuesday for eleven years.', 'I don\'t remember what I was like before.']]]);
+  assert.deepEqual(calls(s, 'showOpening'), [['showOpening', ['There is always one more thing to finish first.', 'I can\'t remember the last time I played.']]]);
   assert.deepEqual(calls(s, 'lock'), [['lock', true]], 'held in the chair');
   assert.deepEqual(calls(s, 'blackout')[0], ['blackout', true], 'the room is dark under the black: nothing lit, nothing humming');
   assert.ok(!s.names().includes('desktop.open'), 'the computer is still asleep');

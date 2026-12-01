@@ -8,7 +8,7 @@ import { OPENING, KINDS, USE_LINES, SILENT, lineFor } from '../src/story/office-
 const R_KINDS = ['door', 'clock', 'blinds', 'cooler', 'printer', 'shredder', 'desk', 'cabinet', 'plant', 'board', 'chair'];
 
 test('the opening is the two lines of docs/STORY.md, and nothing more', () => {
-  assert.deepEqual(OPENING, ['It has been Tuesday for eleven years.', 'I don\'t remember what I was like before.']);
+  assert.deepEqual(OPENING, ['There is always one more thing to finish first.', 'I can\'t remember the last time I played.']);
 });
 
 test('every kind of thing in the room has its flat line, except the chair', () => {
