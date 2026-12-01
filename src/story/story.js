@@ -859,14 +859,26 @@ export function createStory(game, places = game.places) {
       } else await wait(STORY.wonder);
       state.goal = ''; state.goalDone = false; state.tallies = null;
       if (ch >= LAST_CHAPTER) { await ending(); return; }
+      // Back to work: first out of the game and away from the screen, then the window closes. The flip
+      // lands with the screen filling the view and the game window still open on it, the island live there
+      // (the island itself stops with the flip); you lean back into your chair as the monitor's frame, the
+      // desk and the lamp come round it. Only then does the cursor go to the close button, the window close,
+      // its colour drain and "Back to work." appear. The window stays held until it has closed, and the chair
+      // until then too (getting up would hide the computer's screen, and the close with it).
       setStep('leave');
+      recordGamePos();
+      if (game.time) game.time.speed = 1;
+      poke(haunt, 'live', true);
+      hold('live', () => poke(haunt, 'live', false));
+      poke(walker, 'lock', true);
+      hold('chair', () => poke(walker, 'lock', false));
+      flip('office');
+      await cue(cinema, 'leanBack', [STORY.leanBack], STORY.leanBack);
       await cue(desktop, 'autoClose', [], 3);
       poke(desktop, 'hideGameWindow');
       release('window');
-      recordGamePos();
-      if (game.time) game.time.speed = 1;
-      flip('office');
-      await cue(cinema, 'pullOut', [STORY.pullOut], STORY.pullOut);
+      putAway('live');
+      putAway('chair');
       begin(ch + 1, false);
     }, () => {
       state.thought = ''; state.goal = ''; state.tallies = null;

@@ -58,8 +58,10 @@ export const LAST_CHAPTER = 5;
 export const FREE = 6;            // state.chapter after the ending: the whole game, free
 
 export const STORY = {
-  // camera and wipes (lane C), seconds; the dive is fast and windy (lane C tuned it for about 1.2 s)
-  dolly: 1.2, wipe: 1.1, pullOut: 1.6,
+  // camera and wipes (lane C), seconds; the dive is fast and windy (lane C tuned it for about 1.2 s); the
+  // pull out is the ending's, the lean back (from the screen into the chair, the window still open on it)
+  // ends chapters 1 to 4
+  dolly: 1.2, wipe: 1.1, pullOut: 1.6, leanBack: 1.8,
   // the ending: up out of the chair and a step out from behind the desk (the monitor would hide the lake)
   standUp: 3.4,
   // anything a lane promised that has not settled this long after its own length is let go

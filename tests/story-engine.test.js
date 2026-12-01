@@ -198,6 +198,7 @@ function setup({ lanes = true, walker = true, haunt = true, ui = true, errand = 
       look: (y, p, s) => { log('look', y, p); return promise('look'); }, lookAt: (at, s) => { log('lookAt', at); return promise('lookAt'); },
       dollyIntoMonitor: s => { log('dolly'); return promise('dollyIntoMonitor'); },
       pullOut: s => { log('pullOut'); return promise('pullOut'); },
+      leanBack: s => { log('leanBack', s); return promise('leanBack'); },
       wipe: (kind, s) => { log('wipe', kind); return promise('wipe'); },
     };
   }
@@ -780,10 +781,21 @@ test('chapter 1 ends on a log: the thought once, back to work, the next office s
   await until(s, () => s.story.state.thought === '...huh.', 5);
   assert.equal(s.story.state.goalDone, true);
   const thoughts = () => s.events.filter(([n]) => n === 'story:thought').length;
+  const from = s.rec.calls.length;
   await outOfChapter(s, 2);
   assert.equal(thoughts(), 1, 'shown once');
-  const n = s.names(), a = n.lastIndexOf('autoClose');
-  assert.ok(a > 0 && n.lastIndexOf('setLayer') > a && n.lastIndexOf('pullOut') > n.lastIndexOf('setLayer'), 'close over the live game, flip, pull out');
+  // out of the game first, the window still open with the island live on it; lean back into the chair; only
+  // then the close, and the window and the live island put away; then the next stretch
+  const tail = s.rec.calls.slice(from), n = tail.map(c => c[0]);
+  inOrder(n, ['live', 'lock', 'setLayer', 'leanBack', 'autoClose', 'hide', 'live', 'lock', 'seat', 'desktop.open'], 'the way back to work:');
+  assert.deepEqual(tail.filter(c => c[0] === 'lock').map(c => c[1]), [true, false], 'the chair is held from the flip until the window has closed');
+  const flipAt = n.indexOf('setLayer'), closeAt = n.indexOf('autoClose');
+  assert.deepEqual(tail[n.indexOf('live')], ['live', true], 'the island live on the screen before the flip');
+  assert.deepEqual(tail[flipAt], ['setLayer', 'office']);
+  assert.deepEqual(tail[n.indexOf('leanBack')], ['leanBack', STORY.leanBack]);
+  assert.ok(!n.slice(0, closeAt).includes('hide'), 'the window is not taken away before it is closed');
+  assert.deepEqual(tail[n.lastIndexOf('live')], ['live', false], 'and the live island goes with it');
+  assert.ok(!n.includes('pullOut'), 'the lean back is the way back to the chair');
   assert.equal(s.game.layer, 'office');
   assert.equal(s.story.state.goal, '');
   assert.deepEqual(s.rec.calls.filter(c => c[0] === 'setStage').map(c => c[1]), [0, 0, 1, 1], 'the opening, stretch 1, arrival 1, stretch 2');
@@ -1119,8 +1131,51 @@ test('with no office, desktop or camera at all, the story still plays to the end
   assert.equal(s.game.layer, 'game');
 });
 
+test('back to work: the game stops at the flip, and nothing of the next stretch shows until the window has closed', async () => {
+  // the lean back and the close never settle here: the story waits each one out to its limit, and meanwhile
+  // the island's clock stands still and the office shows no work line, no task and no next chapter
+  const s = setup({ tasks: true, never: ['leanBack', 'autoClose'] });
+  await boot(s);
+  await intoChapter(s);
+  s.story.debug.goal();
+  await until(s, () => step(s) === 'leave', 15);
+  assert.equal(s.game.layer, 'office', 'out of the game at once');
+  const t0 = s.game.time.t, tasks = calls(s, 'nextTask').length;
+  const workShown = () => { const w = s.rec.work[s.rec.work.length - 1]; return !!w && !!w[0]; };
+  let leaning = 0, closing = 0, seen = false;
+  while (step(s) === 'leave') {
+    if (calls(s, 'autoClose').length) closing++; else leaning++;
+    if (workShown() || calls(s, 'nextTask').length !== tasks || s.story.state.chapter !== 1) seen = true;
+    assert.equal(calls(s, 'hide').length, 0, 'the window stays open until its close is over');
+    await run(s, 1 / 20);
+  }
+  assert.ok(!seen, 'no work line, no task and no next chapter on the way back');
+  assert.ok(leaning >= (STORY.leanBack + STORY.slack) * 20 - 2, 'the lean back is waited out: ' + leaning + ' frames');
+  assert.ok(closing >= (3 + STORY.slack) * 20 - 2, 'and then the close: ' + closing + ' frames');
+  assert.equal(s.story.state.chapter, 2);
+  assert.equal(s.game.time.t, t0, 'no island time passed on the way back');
+});
+
+test('cut off as you lean back, the window and the live island are put away and the next stretch begins', async () => {
+  const s = setup({ never: ['leanBack'] });
+  await boot(s);
+  await intoChapter(s);
+  s.story.debug.goal();
+  await until(s, () => calls(s, 'leanBack').length > 0, 15);
+  const from = s.rec.calls.length;
+  s.story.debug.goto(2);
+  await run(s, 0.2);
+  const n = s.rec.calls.slice(from);
+  assert.ok(n.some(c => c[0] === 'hide'), 'the window is taken away');
+  assert.ok(n.some(c => c[0] === 'live' && c[1] === false), 'the island stops showing');
+  assert.ok(n.some(c => c[0] === 'lock' && c[1] === false), 'the chair is let go');
+  assert.equal(s.game.layer, 'office');
+  assert.equal(step(s), 'office');
+  assert.equal(calls(s, 'autoClose').length, 0, 'nothing is left to close it later');
+});
+
 test('a lane promise that never settles, or a call that throws, never stalls the story', async () => {
-  const s = setup({ never: ['dollyIntoMonitor', 'autoClose', 'pullOut'], throws: ['showGameWindow', 'setStage'] });
+  const s = setup({ never: ['dollyIntoMonitor', 'autoClose', 'pullOut', 'leanBack'], throws: ['showGameWindow', 'setStage'] });
   await boot(s);
   await intoChapter(s);
   assert.equal(s.story.state.chapter, 1);
