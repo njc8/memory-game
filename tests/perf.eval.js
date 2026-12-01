@@ -19,6 +19,8 @@
 //   gpuBy      per render pass {mean, p95, max} ms on the GPU: shadow, island, view (the office screens'
 //              live island), office, hand, post, other
 //   calls, tris (island or office pass), built (columns meshed), heapMBs (JS heap growth per second), gcs
+//   compiles   shader programs linked while measuring (each one a hitch the first time a look is drawn);
+//              the time spent waiting on them is the cpu label 'compile'
 const q = new URLSearchParams(location.search);
 const MODE = q.get('mode') || 'story';
 const SEC = Number(q.get('perfSec')) || 5;
@@ -81,6 +83,11 @@ function pollGpu() {
     else p.rec.gpu[p.label] = (p.rec.gpu[p.label] || 0) + ns / 1e6;
   }
 }
+
+// ---------------------------------------------------------------- shader compiles
+const rawLink = ctx.linkProgram.bind(ctx), rawPP = ctx.getProgramParameter.bind(ctx);
+ctx.linkProgram = p => { if (rec) rec.compiles = (rec.compiles || 0) + 1; const t0 = performance.now(); rawLink(p); add('compile', performance.now() - t0); };
+ctx.getProgramParameter = (p, n) => { if (n !== ctx.LINK_STATUS) return rawPP(p, n); const t0 = performance.now(); const v = rawPP(p, n); add('compile', performance.now() - t0); return v; };
 
 // ---------------------------------------------------------------- the render passes
 const rawRender = gl.render.bind(gl);
@@ -188,7 +195,7 @@ async function measure(sec = SEC) {
     cost: sum3(F.map(f => Math.max(f.main, f.disjoint ? 0 : gpuTot(f)))),
     calls: sum3(F.map(f => f.calls)), tris: Math.round(F.reduce((s, f) => s + f.tris, 0) / Math.max(1, F.length)),
     built: F.length ? F[F.length - 1].built - F[0].built : 0,
-    heapMBs: r2(grow / 1e6 / secs), gcs,
+    heapMBs: r2(grow / 1e6 / secs), gcs, compiles: F.reduce((s, f) => s + (f.compiles || 0), 0),
     top, cpu, gpuBy,
   };
 }
