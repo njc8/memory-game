@@ -437,8 +437,9 @@ async function boot() {
       waitingForLock = false; game.menus.hideAll(); setMode('play');
     } else {
       setMode('resuming');
+      // a real pointer lock wants a gesture; where there is none to wait for (drag-look), play simply goes on
       const ua = typeof navigator !== 'undefined' && navigator.userActivation;
-      if (!ua || ua.isActive) enterPlay();
+      if (!game.input.needsGesture || !ua || ua.isActive) enterPlay();
       else { clearTimeout(lockTimer); waitingForLock = true; game.menus.showResume(); }   // no gesture to lock with
     }
   }

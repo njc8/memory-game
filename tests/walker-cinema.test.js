@@ -296,3 +296,25 @@ test('paused on your feet: the camera stays where you stand', async () => {
   assert.ok(r.jump === 0 && r.turn === 0);
   assert.deepEqual(camAt(game), at);
 });
+
+test('the dive asks for the pointer only where a browser would give it: inside a gesture, or where none is needed', async () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const ua = { isActive: false };
+  Object.defineProperty(globalThis, 'navigator', { value: { userActivation: ua }, configurable: true, writable: true });
+  try {
+    const dive = needsGesture => {
+      const game = makeGame();
+      let asked = 0;
+      game.input.locked = false; game.input.needsGesture = needsGesture; game.input.requestLock = () => { asked++; };
+      run(game, 0.1);
+      game.cinema.dollyIntoMonitor(0.5);
+      return asked;
+    };
+    assert.equal(dive(true), 0, 'a real lock, and no gesture (Play pulled you in by itself): not asked, so not refused');
+    assert.equal(dive(false), 1, 'drag-look needs no gesture: the "lock" is taken for the game');
+    ua.isActive = true;
+    assert.equal(dive(true), 1, 'the click on Play is the gesture');
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'navigator', had); else delete globalThis.navigator;
+  }
+});

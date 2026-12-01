@@ -564,9 +564,10 @@ export function createCinema(game) {
   function lockPointer() {
     const inp = game.input;
     if (!inp || inp.locked || typeof inp.requestLock !== 'function') return;
-    // only inside a user gesture: a refused request counts towards input.js giving up on pointer lock
+    // only inside a user gesture: a refused request counts towards input.js giving up on pointer lock.
+    // Drag-look (no pointer lock to be had) needs no gesture, and the input says so.
     const ua = typeof navigator !== 'undefined' && navigator.userActivation;
-    if (ua && !ua.isActive) return;
+    if (inp.needsGesture !== false && ua && !ua.isActive) return;
     try { inp.requestLock(); } catch (e) { /* main.js asks again when the game layer shows */ }
   }
 
