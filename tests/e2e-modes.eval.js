@@ -61,6 +61,10 @@ const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseE
   check('story: the story pages are the real ones (lane S)', !!g.storyUi && !g.storyUi.isStub);
   check('story: the office, its computer and the camera are the real ones (lanes O, D, C)', !!g.office && !g.office.isStub && !!g.desktop && !g.desktop.isStub && !!g.cinema && !g.cinema.isStub,
     { office: !!g.office && !g.office.isStub, desktop: !!g.desktop && !g.desktop.isStub, cinema: !!g.cinema && !g.cinema.isStub });
+  const real = m => !!m && !m.isStub;
+  check('story: the walker and the office\'s words are the real ones, and the room has a haunt with every method (lanes C, S, H)',
+    real(g.walker) && real(g.officeUi) && !!g.office.haunt && ['bleed', 'pathTo', 'live', 'leaves', 'pages', 'grass', 'sheep', 'fireflies', 'wallGlow', 'sunlight', 'rush', 'setStage', 'update'].every(k => typeof g.office.haunt[k] === 'function'),
+    { walker: real(g.walker), officeUi: real(g.officeUi), haunt: g.office.haunt ? (g.office.haunt.isStub ? 'the no-op one (lane H has not landed src/office/haunt.js)' : 'real') : null });
   const pl = g.places || {};
   check('story: generate() built the kid\'s mine and the meadow desk (lane W)', !!(pl.mine && pl.mine.chest && pl.meadowDesk), { keys: Object.keys(pl) });
   check('story: the untouched surface is kept for digging down', !!g.surface && g.surface.length === W.sx * W.sz);
@@ -69,11 +73,18 @@ const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseE
   const st = g.story && g.story.state, cam = g.renderer.camera, seat = g.office && g.office.seat;
   const t0 = g.time.t, ents0 = g.entities.list.map(e => e.body ? e.body.pos.x + ',' + e.body.pos.z : '').join(';');
   await sleep(1200);
-  check('story: boots into the office, chapter 1', g.layer === 'office' && !!st && st.layer === 'office' && st.chapter === 1, { layer: g.layer, story: st && { chapter: st.chapter, step: st.step, layer: st.layer } });
+  // a fresh story opens on black with its two lines, and holds you in the chair for them
+  check('story: boots into the office on its opening, held in the chair', g.layer === 'office' && !!st && st.layer === 'office' && st.chapter === 0 && st.step === 'opening' && g.walker.posture === 'seated' && g.walker.locked === true,
+    { layer: g.layer, story: st && { chapter: st.chapter, step: st.step, layer: st.layer }, posture: g.walker && g.walker.posture, locked: g.walker && g.walker.locked });
+  await __input('keydown', 'KeyW'); await sleep(60); await __input('keyup', 'KeyW'); await sleep(100);
+  check('story: W does not get you up while the story holds the chair', g.walker.posture === 'seated' && !g.input.enabled, { posture: g.walker.posture });
+  g.story.debug.skip();
+  await until(() => st.step === 'office' && !g.walker.locked && !g.cinema.active, 6000);
+  check('story: then the first office stretch, chapter 1, free to get up', st.chapter === 1 && st.step === 'office' && !g.walker.locked, { chapter: st.chapter, step: st.step, locked: g.walker.locked });
   check('story: the camera sits in the office chair', !!seat && Math.hypot(cam.position.x - seat.x, cam.position.y - seat.y, cam.position.z - seat.z) < 0.05 && g.cinema.drivesCamera,
     { cam: [cam.position.x, cam.position.y, cam.position.z].map(v => +v.toFixed(2)), seat });
-  check('story: in the office the game controls are off and nothing is pointer locked', g.mode === 'play' && g.input.enabled === false && !g.input.locked && g.renderer.handScene.visible === false,
-    { mode: g.mode, input: g.input.enabled, locked: g.input.locked, hand: g.renderer.handScene.visible });
+  check('story: seated in the office the game controls are off and nothing is pointer locked', g.mode === 'play' && g.walker.posture === 'seated' && g.input.enabled === false && !g.input.locked && g.renderer.handScene.visible === false,
+    { mode: g.mode, posture: g.walker.posture, input: g.input.enabled, locked: g.input.locked, hand: g.renderer.handScene.visible });
   check('story: the island\'s time and creatures stand still in the office', g.time.t === t0 && ents0 === g.entities.list.map(e => e.body ? e.body.pos.x + ',' + e.body.pos.z : '').join(';'), { t0, t: g.time.t });
   await shot('modes-01-story-office');
 
@@ -94,9 +105,42 @@ const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseE
     await g.cinema.look(seat ? seat.yaw : y0, seat ? seat.pitch : 0, 0.3);
   }
   key(window, 'keydown', 'Escape'); key(window, 'keyup', 'Escape');
-  check('story: Esc in the office pauses', g.mode === 'paused', { mode: g.mode });
+  check('story: Esc in the chair pauses', g.mode === 'paused', { mode: g.mode });
   g.resume(); await sleep(200);
-  check('story: returning to the office needs no pointer lock', g.mode === 'play' && g.layer === 'office', { mode: g.mode });
+  check('story: returning to the chair needs no pointer lock', g.mode === 'play' && g.layer === 'office' && !g.input.locked && g.input.enabled === false, { mode: g.mode, locked: g.input.locked, input: g.input.enabled });
+
+  // on your feet: a real W gets you up, the input is on and the pointer is the view's (drag-look in a smoke
+  // page, which has no pointer lock to take); the island still stands still behind the screen
+  {
+    const w = g.walker, O = g.office, cin = g.cinema, t1 = g.time.t;
+    await __input('keydown', 'KeyW');
+    const atOnce = { posture: w.posture, input: g.input.enabled };
+    await __input('keyup', 'KeyW');
+    await until(() => cin.afoot, 3000); await sleep(120);
+    const eyeY = O.bounds ? O.bounds.floorY + 1.62 : NaN;
+    check('story: W in the chair stands you up: posture standing, the input on, the pointer taken, the walker has the camera',
+      atOnce.posture === 'standing' && atOnce.input === true && w.posture === 'standing' && g.mode === 'play' && g.input.enabled && g.input.locked && cin.afoot && !cin.drivesCamera
+      && Math.abs(cam.position.y - eyeY) < 0.03 && !!O.stand && Math.hypot(cam.position.x - O.stand.x, cam.position.z - O.stand.z) < 0.4,
+      { atOnce, posture: w.posture, mode: g.mode, input: g.input.enabled, locked: g.input.locked, drag: g.input.drag, afoot: cin.afoot, cam: [cam.position.x, cam.position.y, cam.position.z].map(v => +v.toFixed(2)), stand: O.stand });
+    check('story: on your feet the hand stays away and the island still stands still', g.renderer.handScene.visible === false && g.time.t === t1 && g.interaction.target === null, { hand: g.renderer.handScene.visible, t: g.time.t, t1 });
+    await shot('modes-01b-story-office-standing');
+    await __input('keydown', 'Escape'); await sleep(60); await __input('keyup', 'Escape'); await sleep(120);
+    const paused = { mode: g.mode, locked: g.input.locked, posture: w.posture };
+    g.resume(); await sleep(250);
+    check('story: Esc on your feet pauses like the island, and resuming takes the pointer again', paused.mode === 'paused' && !paused.locked && paused.posture === 'standing' && g.mode === 'play' && g.input.locked && g.input.enabled && w.posture === 'standing',
+      { paused, after: { mode: g.mode, locked: g.input.locked, input: g.input.enabled, posture: w.posture } });
+    // the dive only starts from the chair: you are sat down first, and the pointer is kept through it for the game
+    const dive = cin.dollyIntoMonitor(1.2);
+    let kept = true, carried = true, dived = false;
+    await until(() => { if (cin.diving) { dived = true; if (!g.input.locked) kept = false; if (w.posture !== 'standing') carried = false; } return cin.covered; }, 5000);
+    await dive;
+    check('story: a dive while you stand sits you down first and keeps the pointer through it', dived && kept && carried && cin.covered, { dived, kept, carried, covered: cin.covered });
+    // nobody flipped the layer here: the paint clears by itself, and then you are simply in your chair
+    await until(() => !cin.active && w.posture === 'seated', 8000); await sleep(120);
+    check('story: seated again, the pointer is let go and the input is off', w.posture === 'seated' && g.mode === 'play' && !g.input.locked && g.input.enabled === false && cin.drivesCamera
+      && !!seat && Math.hypot(cam.position.x - seat.x, cam.position.y - seat.y, cam.position.z - seat.z) < 0.05,
+      { posture: w.posture, mode: g.mode, locked: g.input.locked, input: g.input.enabled, cam: [cam.position.x, cam.position.y, cam.position.z].map(v => +v.toFixed(2)) });
+  }
 
   // free play after the ending: the island, standing beside the desk in the meadow
   if (g.story && g.story.debug && g.story.debug.goto) g.story.debug.goto(6);
