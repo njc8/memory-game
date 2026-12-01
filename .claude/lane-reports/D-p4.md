@@ -67,21 +67,31 @@ Added on the way by the orchestrator: the island's controls panel words for the 
 - `.dk-game.is-writing` stays on after the name is written; `.dk-game .dk-play.is-breathing` is written to out-rank it.
 - Cursors: one grey SVG arrow (`--dk-arrow`) for everything on the page; only Play has `cursor: pointer`.
 
-## Not done, for integration
-- **The page is not occluded by the room.**
-  It is DOM over the canvas, so while you stand, the grey desktop (and the dot on black) is drawn over a chair back or another desk's monitor that stands between you and your screen.
-  Holding the window's title until you sit removes the commonest case (the walk back to an open window), not this one.
-  A clip against the room's boxes would over-clip (the boxes are collision shapes, chairs are not in them).
-  The clean fix crosses lanes: while standing, lane R draws your monitor's state on its mesh as it does for the other eleven (`inbox`, `dot`, `island`) and the page is hidden beyond arm's length.
+## The room in front of the screen (decided across lanes D, R and H, after the first report)
+- **The page is not drawn while you stand.**
+  It is DOM over the canvas, so a chair back or another desk's monitor could never stand in front of it.
+  On `office:posture` `'standing'` it fades out in 0.25 s and is hidden; on `'seated'` it fades back in.
+  Unseen, everything carries on: tasks, arrivals, their Promises and events.
+  `desktop.rect` is null while it is hidden; `desktop.monitorRect` still says where the screen is in the view (the HUD panel keeps clear of that).
+- **The screen says what it is showing**, for the stand-in in the room: `desktop:screen {mode}` on every change and once at creation, and `desktop.screenMode`.
+  `'work'` (lane R's mesh), `'dot'`, `'dark'` (the blackout and the dark an arrival holds after it), `'island'` (lane H's live quad) from the moment a soak starts until the window is hidden or the colour has drained.
+  The rule is one pure function, `screenModeOf` in `src/office/desktop-screen.js`.
+- **Each soak is announced** as its front starts to move: `desktop:soak {seconds, u, v, variant, kind}`, `u` from the left and `v` from the bottom.
+  The mode is said first and the soak second, so a listener that shows the island on `'island'` then starts its reveal.
+  Origins: the dot `0.5, 0.5`; the page `0.5, 0.48`; the spreadsheet's grid centre (about `0.57, 0.41`); the dark `0.5, 1` (paint runs down from the top edge); the morning `0.5, 0.5` (it comes everywhere at once).
+  The drain at "Back to work." is not announced; the mode goes back to `'work'` when it has finished.
+- Never show a child of the page with `visibility: visible`: it would be drawn while the page itself is hidden.
+  The painted page of arrival 2 is shown with `display` for that reason.
 
 ## Proof
-- `node --test tests/desktop-*.test.js tests/hud-words.test.js`: 47 pass.
-  The whole suite: 972 of 974; the two failures are in `tests/story-engine.test.js`, with lane S's uncommitted `story.js` in the tree.
-- `tests/desktop-smoke.eval.js` (port 8403): 84 checks, no page errors, boot 639 ms, 61 fps.
+- `node --test tests/desktop-*.test.js tests/hud-words.test.js`: 52 pass.
+- `tests/desktop-smoke.eval.js` (port 8403): 99 checks, no page errors, boot 659 ms, 61 fps.
   The soak: 60 fps, worst frame 16.8 ms, none over 20 ms (first bloom, page bloom, the drain over the live game).
-  `desktop.update()`: median 0 ms, p95 0.1 ms, max 1.0 ms over 7,618 frames.
+  `desktop.update()`: median 0 ms, p95 0.1 ms, max 1.8 ms over 7,625 frames.
+  It checks each arrival's mode sequence (`dot > island > work`, `dark > island > work`, ...), each announced soak, and that an arrival played on your feet is never drawn (0 of 92 samples).
 - The story's own five arrivals in the real room (`story.debug.arrival(n)`): all reach an open window, no page errors.
-- Screenshots: `/private/tmp/claude-501/gallery-D4/final/` (the eval), `/private/tmp/claude-501/gallery-D4/room/` (the story's arrivals), `room2/` and `room3/` (lane S's three findings after the fixes).
+- Standing at the cooler, 14.1 m from the monitor, through the story's first arrival: the page drawn in 0 of 337 samples; seated again it is drawn with its title and Play.
+- Screenshots: `/private/tmp/claude-501/gallery-D4/occ/final/` (the eval), `/private/tmp/claude-501/gallery-D4/occ/cooler/` (from the cooler), `/private/tmp/claude-501/gallery-D4/room/` (the story's arrivals), `room2/` and `room3/` (lane S's three findings after the fixes).
 
 ## Useful for
 - future work touching: `src/office/desktop*.js`, `styles/office.css`, the office HUD in `src/ui/hud.js`, anything that should dissolve along a noisy front (`desktop-soak.js` is generic: any element, any map), anything that must keep a DOM panel clear of a fitted quad (`clearSpot`).
