@@ -245,6 +245,10 @@ async function pass(tag, t, checks) {
     face(TREE, 0, 1.2); await sleep(500);
     const down = ringNow();
     check('arrow above and below: between the toasts and the goal, above the hotbar', up.arrow && !up.loop && up.arrowAt[1] < 170 && up.arrowAt[1] > 70 && down.arrow && down.arrowAt[1] < VH - 130 && down.arrowAt[1] > VH * 0.6, { up: up.arrowAt, down: down.arrowAt });
+    // straight behind, the view swaying a little either way: the arrow keeps its side
+    const sides = new Set();
+    for (let i = 0; i < 12; i++) { face(TREE, Math.PI + (i % 2 ? 0.04 : -0.04), 0); await frames(2); const a = ringNow(); sides.add(a.arrow ? (a.arrowAt[0] > VW / 2 ? 'right' : 'left') : 'none'); }
+    check('arrow, tree straight behind: it does not flip from side to side', sides.size === 1 && !sides.has('none'), { sides: [...sides] });
   }
 
   // ---- the four tallies: nothing yet, part way, full

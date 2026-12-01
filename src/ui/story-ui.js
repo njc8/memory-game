@@ -346,7 +346,8 @@ export function createStoryUi(game) {
     steps.hidden = true;
     for (const t of stepEls) { t.el.hidden = true; pose(t, 1, 0); }
   }
-  // want: the step object to show, or null. chapter: for knowing a step of another chapter from the next step.
+  // want: the step object to show, or null. st: the story state (its chapter tells the next step from a
+  // step of another chapter; goalDone ticks the last step off as it leaves).
   function setStep(want, st, animate) {
     const cur = step.cur;
     if (!want) {
@@ -482,7 +483,7 @@ export function createStoryUi(game) {
   }
 
   // ---------------------------------------------------------------- the ring and the arrow
-  const ring = { mode: '', variant: -1, t: 0, last: '', loud: false };
+  const ring = { mode: '', variant: -1, t: 0, last: '', loud: false, side: 0 };
   function ringMode(mode) {
     if (ring.mode === mode) return;
     ring.mode = mode; ring.last = '';
@@ -550,7 +551,15 @@ export function createStoryUi(game) {
     // the way to turn: toward where it is on screen when it is ahead of you, else by how far round it is
     let dx, dy;
     if (depth > RING.near) { dx = sx - halfW; dy = sy - halfH; }
-    else { dx = Math.atan2(ex, -ez); dy = -Math.atan2(ey, Math.hypot(ex, ez)); }
+    else {
+      // Behind you: mostly "turn round", the shorter way. Almost straight behind, it keeps the side it
+      // last pointed to (no flipping left and right), and it never points more up or down than round.
+      // (Scaled so the arrow does not jump as the place passes from just ahead of you to just behind.)
+      const flat = Math.hypot(ex, ez) || 1e-6;
+      dx = Math.abs(ex) < 0.2 * flat && ring.side ? ring.side * Math.PI : Math.atan2(ex, -ez);
+      dy = Math.max(-Math.abs(dx), Math.min(Math.abs(dx), (-Math.PI / 2) * (ey / flat)));
+    }
+    ring.side = dx < 0 ? -1 : 1;
     const len = Math.hypot(dx, dy);
     if (len < 1e-6) { dx = 1; dy = 0; } else { dx /= len; dy /= len; }
     const mx = Math.min(RING.marginX, vw * 0.24), mt = Math.min(RING.marginTop, vh * 0.18), mb = Math.min(RING.marginBottom, vh * 0.24);
@@ -587,8 +596,7 @@ export function createStoryUi(game) {
     const visible = inGame && SHOW.has(mode);
     const animate = seen;
     const playing = visible && GOAL_SHOW.has(mode);
-    const screen = game.inventoryScreen;
-    const card = inGame && (CARD_OPEN.has(mode) || !!(screen && (screen.isOpen || screen.isChestOpen)));
+    const card = inGame && CARD_OPEN.has(mode);
 
     // A card opening or closing moves the whole column (above the card, or back under the toasts): what
     // comes and goes with it does so at once, so nothing is seen fading in the wrong place.
