@@ -178,8 +178,10 @@ test('the dive: faster, with a kick of the field of view, and haunt.rush is told
   const game = makeGame(), cin = game.cinema, fov0 = CONFIG.render.fov;
   run(game, 0.1);
   let covered = false;
+  assert.equal(cin.diving, false);
   cin.dollyIntoMonitor(1.2).then(() => { covered = true; });
   assert.deepEqual(game.rushes, [1.2]);
+  assert.equal(cin.diving, true, 'a dive is under way from its first moment');
   let widest = 0, z0 = camAt(game).z;
   const speeds = [];
   for (let i = 0; i < 12; i++) {
@@ -194,6 +196,10 @@ test('the dive: faster, with a kick of the field of view, and haunt.rush is told
   const c = camAt(game), m = game.office.monitor;
   assert.ok(c.z - m.z < 0.6 && c.fov < fov0, 'at the screen, narrowed: ' + JSON.stringify(c));
   assert.ok(speeds[10] > speeds[2] && speeds[11] > speeds[1], 'it gathers speed: ' + speeds.map(v => v.toFixed(3)).join(' '));
+  // diving until the story flips; with no flip, until the held paint has cleared by itself
+  assert.equal(cin.diving, true);
+  run(game, 5);
+  assert.ok(!cin.diving && !cin.active, 'no flip came: the dive is over once its paint has gone');
   // the pure curves
   assert.ok(diveEase(0) === 0 && diveEase(1) === 1 && diveEase(0.5) < 0.5, 'slow off the mark');
   assert.ok(diveKick(0) === 0 && near(diveKick(0.5), 0) && near(diveKick(1), 0) && diveKick(0.25) > 8, 'the kick comes and goes');
@@ -230,8 +236,10 @@ test('the dive only starts from the chair: on your feet you are sat down first, 
   assert.equal(game.rushes.length, 1);
   assert.ok(jump < 0.2, 'no snap: ' + jump.toFixed(3));
   assert.equal(w.posture, 'standing', 'the walker is carried: it is seated when the story flips or the paint clears');
+  assert.equal(cin.diving, true);
   flip(game, 'game');
   assert.equal(w.posture, 'seated');
+  assert.equal(cin.diving, false, 'the flip ends the dive');
   assert.deepEqual(game.postures, ['standing', 'seated']);
 });
 

@@ -36,6 +36,8 @@
 //                               way up or down, or seated in the game); false while the walker has it
 //   afoot                       true while the walker has the camera. look / lookAt then turn the walker's
 //                               own yaw and pitch.
+//   diving                      true from the start of a dive until the layer flips or its paint clears:
+//                               main.js keeps a locked pointer through it, for the game
 //   update(dt)                  main.js, every frame, after the story and before anything uses the camera
 //
 // Every move returns a Promise. A new move takes over from wherever the running one got to (its Promise
@@ -140,6 +142,7 @@ export function createCinema(game) {
   // the view a scripted look turns. `posing` is the rise or the settle while it runs: {after: [moves asked
   // for meanwhile]}.
   let afoot = false, posing = null;
+  let diving = false;         // a dive is under way: from its start until the flip, or until its paint has cleared
   const painter = createWipePainter();
   const drag = createDragLook();
 
@@ -419,6 +422,7 @@ export function createCinema(game) {
     rush(seconds);
     const to = screenView();
     const cover = coverWith('paint', seconds * (1 - COVER_FROM));
+    diving = true;
     let started = false;
     const move = glide(to, seconds, {
       turnBy: 0.45, fov: baseFov * DIVE_FOV, ease: diveEase,
@@ -458,6 +462,7 @@ export function createCinema(game) {
     const w = wipeS;
     if (!w) return;
     wipeS = null;
+    diving = false;
     w.coveredResolve(); w.doneResolve();
     painter.hide();
   }
@@ -518,6 +523,7 @@ export function createCinema(game) {
   // ---------------------------------------------------------------- the layer, as the story sets it
   function onLayer(next, prev) {
     seenLayer = next;
+    diving = false;
     dragDX = dragDY = 0; drag.cancel();
     // A flip while you are getting up, sitting down or on your feet: that ends here, and the view carries on
     // from wherever it is (the walker is back in the chair as far as the story goes).
@@ -653,6 +659,7 @@ export function createCinema(game) {
     get active() { return !!tween || !!(wipeS && wipeS.phase !== 'wait'); },
     get drivesCamera() { return drives(); },
     get afoot() { return !!walking(); },
+    get diving() { return diving; },
     get seated() { return drives(); },
     get covered() { return !!(wipeS && wipeS.phase === 'hold'); },
     view,
