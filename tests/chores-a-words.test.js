@@ -88,6 +88,8 @@ test('calendar: six invitations, only Weekly weekly and Sync overlap, and the we
     const total = 5 * (A.CAL_TO - A.CAL_FROM) * 2;
     assert.ok(cells(c.booked) / total < 0.45, 'there is room before');
     assert.ok(cells(all) / total > 0.55, 'mostly grey after: ' + cells(all) / total);
+    assert.equal(c.days.length, 5);
+    c.days.forEach((d, i) => assert.match(d, new RegExp('^' + A.CAL_DAYS[i] + ' \\d{1,2}$')));
     for (const m of c.invites) assert.match(m.when, /^(Mon|Tue|Wed|Thu|Fri) \d{1,2}:(00|30) to \d{1,2}:(00|30)$/);
     if (last) {
       assert.notDeepEqual(c.invites.map(m => m.when), last.invites.map(m => m.when), 'other days');

@@ -109,12 +109,14 @@ export const BOOKED = [
   { title: 'Week ahead planning', day: 4, from: 15, to: 16 },
 ];
 export const ORGANISERS = ['Dana Whitfield', 'Gary Pell', 'Priya Nair', 'Tom Okafor', 'Helen Marsh', 'Raj Patel', 'Sue Brennan', 'Mark Lowe'];
-// Round `round`: the same week turned round by a day per round, other organisers. Never any other overlap.
+// Round `round`: the same week turned round by a day per round, other organisers, the days' dates. Never any
+// other overlap.
 export function calendarRound(round = 0) {
   const r = r0(round), shift = d => (d + r) % 5;
   const invites = INVITES.map((m, i) => ({ ...m, day: shift(m.day), organiser: ORGANISERS[(i + r * 3) % ORGANISERS.length] }));
   for (const m of invites) m.when = calWhen(m.day, m.from, m.to);
-  return { week: calWeek(r), invites, booked: BOOKED.map(m => ({ ...m, day: shift(m.day) })) };
+  const days = CAL_DAYS.map((d, i) => d + ' ' + dayFrom(7 * r + i).d);
+  return { week: calWeek(r), days, invites, booked: BOOKED.map(m => ({ ...m, day: shift(m.day) })) };
 }
 // Do two meetings overlap in time on the same day?
 export const overlaps = (a, b) => a.day === b.day && a.from < b.to && b.from < a.to;

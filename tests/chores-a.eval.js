@@ -106,5 +106,23 @@ await chore('stamp', async (t, el) => {
   return 8 * 0.5;         // watching each stamp land and the invoice slide away before the next click
 });
 
+// ---------------------------------------------------------------- calendar
+await chore('calendar', async (t, el) => {
+  for (let i = 0; i < 6; i++) {
+    const btn = el.querySelector('.dk-a-accept');
+    if (!btn) break;
+    await click(btn, 'Accept ' + (i + 1));
+    if (i === 2) { await sleep(500); await shot('a-calendar-1-half'); }
+  }
+  await sleep(500);
+  const rows = [...el.querySelectorAll('.dk-a-invite')];
+  const clash = rows.filter(r => r.classList.contains('is-clash')).map(r => r.querySelector('.dk-a-invite-note').textContent);
+  check('calendar: 6 Accepts accept all six', t.left === 0 && rows.every(r => r.classList.contains('is-accepted')), { left: t.left });
+  check('calendar: the last one says it conflicts with Sync, and is accepted', clash.length === 1 && clash[0] === 'Conflicts with: Sync. Accepted.' && rows[5].classList.contains('is-clash'), clash);
+  const filled = el.querySelectorAll('.dk-a-block.is-accepted').length, booked = el.querySelectorAll('.dk-a-block.is-booked').length;
+  check('calendar: every invitation is filled in grey on the week', filled === 6, { filled, booked });
+  return 6 * 0.8;         // reading each invitation, and looking across to see its block fill in on the week
+});
+
 S.update = keep;
 return { results, log };

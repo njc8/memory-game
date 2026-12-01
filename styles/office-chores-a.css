@@ -69,3 +69,69 @@
 /* the sheet takes the blow: pressed down a fraction as the stamp lands */
 .dk-a-inv.is-stamped:not(.is-filed) { animation: dk-a-press 0.22s ease-out 0.12s; }
 @keyframes dk-a-press { 40% { transform: translate(var(--x, 0), var(--y, 0)) rotate(var(--rot, 0deg)) scale(0.975); } }
+
+/* ---------------------------------------------------------------- calendar: the invitations and the week */
+.dk-a-cal { width: 500px; height: 388px; }
+.dk-a-cal-head { flex: none; font-size: 15px; font-weight: 650; color: var(--dk-strong); font-variant-numeric: tabular-nums; }
+.dk-a-cal-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 214px 1fr; }
+.dk-a-invites { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: 1fr; min-height: 0; overflow: hidden; border-right: 1px solid var(--dk-line); background: rgba(255, 255, 255, 0.5); }
+.dk-a-invite {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center;
+  padding: 0 8px 0 10px; border-bottom: 1px solid var(--dk-line); transition: background-color 0.15s;
+}
+.dk-a-invite:last-child { border-bottom: 0; }
+.dk-a-invite:hover { background: var(--dk-sel); }
+.dk-a-invite-words { display: grid; min-width: 0; line-height: 1.25; }
+.dk-a-invite-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-a-invite-words strong { font-size: 12.5px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-invite-words span { font-size: 11.5px; color: var(--dk-text); font-variant-numeric: tabular-nums; }
+.dk-a-invite-words .dk-a-invite-note { font-size: 11px; color: var(--dk-quiet); }
+.dk-a-accept { padding: 5px 8px; font-size: 12px; }
+.dk-a-invite.is-accepted .dk-a-invite-words { grid-column: 1 / -1; }
+.dk-a-invite.is-accepted .dk-a-invite-words strong { color: var(--dk-quiet); }
+.dk-a-invite.is-accepted .dk-a-invite-words span { color: var(--dk-quiet); }
+.dk-a-invite.is-clash .dk-a-invite-words .dk-a-invite-note { color: var(--dk-strong); font-weight: 600; }
+
+/* the week: 24px of hours, five 51px days, 30px an hour under a 22px row of day names */
+.dk-a-week { --gut: 24px; --col: 51px; --row: 30px; --top: 22px; position: relative; background: #fff; overflow: hidden; }
+.dk-a-week::before {
+  content: ""; position: absolute; left: var(--gut); top: var(--top); width: calc(var(--col) * 5); height: calc(var(--row) * 8);
+  background:
+    repeating-linear-gradient(90deg, rgba(30, 34, 40, 0.1) 0 1px, transparent 1px var(--col)),
+    repeating-linear-gradient(180deg, rgba(30, 34, 40, 0.1) 0 1px, transparent 1px var(--row));
+  border-right: 1px solid rgba(30, 34, 40, 0.1); border-bottom: 1px solid rgba(30, 34, 40, 0.1);
+}
+.dk-a-day { position: absolute; top: 0; left: calc(var(--gut) + var(--d) * var(--col)); width: var(--col); line-height: var(--top); text-align: center; font-size: 11px; font-weight: 600; color: var(--dk-text); white-space: nowrap; }
+.dk-a-hour { position: absolute; left: 0; width: calc(var(--gut) - 5px); top: calc(var(--top) + var(--f) * var(--row) + 1px); text-align: right; font-size: 11px; line-height: 1; color: var(--dk-quiet); font-variant-numeric: tabular-nums; }
+.dk-a-block {
+  position: absolute; overflow: hidden; border-radius: 3px; padding: 2px 3px;
+  left: calc(var(--gut) + var(--d) * var(--col) + 2px); width: calc(var(--col) - 3px);
+  top: calc(var(--top) + var(--f) * var(--row) + 1px); height: calc((var(--t) - var(--f)) * var(--row) - 1px);
+  font-size: 11px; line-height: 1.12; color: var(--dk-strong);
+}
+/* a name wraps only between words; a word wider than the day fades out at its edge, as calendars do */
+.dk-a-block > span {
+  position: relative; z-index: 1; display: block; overflow: hidden; max-height: 100%;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 7px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 7px), transparent);
+}
+/* a half hour, and the meeting squeezed in beside another: one line, cut short */
+.dk-a-block.is-short { padding-top: 0; padding-bottom: 0; }
+.dk-a-block.is-short > span, .dk-a-block.is-over > span { white-space: nowrap; }
+.dk-a-block.is-short > span { line-height: 13px; }
+.dk-a-block.is-over { left: calc(var(--gut) + var(--d) * var(--col) + var(--col) * 0.3 + 1px); width: calc(var(--col) * 0.7 - 2px); z-index: 2; box-shadow: -1px 0 0 #fff; }
+/* already in the week, and what you accept: the same flat grey */
+.dk-a-block.is-booked, .dk-a-block::after { background: #c6c9ce; }
+.dk-a-block.is-booked { border: 1px solid rgba(30, 34, 40, 0.14); }
+/* waiting: a dashed outline, faintly hatched, the name in quiet type */
+.dk-a-block.is-invite {
+  border: 1px dashed rgba(30, 34, 40, 0.5); color: var(--dk-quiet);
+  background: repeating-linear-gradient(135deg, rgba(77, 83, 91, 0.08) 0 3px, transparent 3px 7px), #fff;
+  transition: border-color 0.15s, color 0.2s;
+}
+.dk-a-block.is-invite.is-hot { border-style: solid; border-color: var(--dk-accent); color: var(--dk-strong); }
+/* accepted: the grey runs down the block from the top */
+.dk-a-block::after { content: ""; position: absolute; inset: 0; transform-origin: 50% 0; transform: scaleY(0); }
+.dk-a-block.is-booked::after { display: none; }
+.dk-a-block.is-invite.is-accepted { border-style: solid; border-color: rgba(30, 34, 40, 0.14); color: var(--dk-strong); }
+.dk-a-block.is-invite.is-accepted::after { transform: scaleY(1); transition: transform 0.34s cubic-bezier(0.3, 0.7, 0.3, 1); }
+

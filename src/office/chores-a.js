@@ -86,6 +86,71 @@ function makeStamp(ctx) {
 // Where the pile is, from the stack (styles/office-chores-a.css: the tray's left minus the stack's left).
 const PILE_X = 255, PILE_Y = 0;
 
+// ---------------------------------------------------------------- calendar: accept 6 invitations
+// The invitations down the left, the week on the right (Monday to Friday, 9:00 to 17:00), already a third
+// grey with what was accepted long ago. Each invitation waits on the week as a dashed outline; Accept fills
+// it in grey. Pointing at an invitation shows where it goes. Weekly weekly overlaps Sync: whichever of the two
+// is accepted second says so, in its row, and is accepted all the same.
+function makeCalendar(ctx) {
+  const { el, body } = osWindow('dk-a-cal', A.CAL_TITLE);
+  const data = A.calendarRound(ctx.round);
+  const head = h('strong.dk-a-cal-head');
+  const list = h('ol.dk-a-invites');
+  const week = h('div.dk-a-week', { 'aria-hidden': 'true' });
+  const status = statusLine();
+  body.append(h('div.dk-tools', null, head, h('span.dk-hint', null, data.week)), h('div.dk-a-cal-main', null, list, week), status.el);
+
+  // the week: day names along the top, the hours down the side, the meetings on it
+  data.days.forEach((d, i) => week.append(h('span.dk-a-day', { style: '--d:' + i }, d)));
+  for (let hr = A.CAL_FROM; hr < A.CAL_TO; hr++) week.append(h('span.dk-a-hour', { style: '--f:' + (hr - A.CAL_FROM) }, String(hr)));
+  const block = (m, cls) => {
+    const b = h('div.dk-a-block' + cls, { style: '--d:' + m.day + ';--f:' + (m.from - A.CAL_FROM) + ';--t:' + (m.to - A.CAL_FROM) }, h('span', null, m.title));
+    if (m.to - m.from <= 0.5) b.classList.add('is-short');
+    week.append(b);
+    return b;
+  };
+  for (const m of data.booked) block(m, '.is-booked');
+
+  let left = data.invites.length, finished = false;
+  const accepted = [];
+  const setHead = () => { head.textContent = A.calHead(left); };
+  const rows = data.invites.map(m => {
+    const b = block(m, '.is-invite');
+    // the second of two meetings at the same time is drawn beside the first, over its right part
+    if (data.invites.some(o => o !== m && A.overlaps(o, m) && data.invites.indexOf(o) < data.invites.indexOf(m))) b.classList.add('is-over');
+    const btn = h('button.dk-btn.dk-a-accept', { type: 'button' }, A.CAL_ACCEPT);
+    const note = h('span.dk-a-invite-note', null, m.organiser);
+    const row = h('li.dk-a-invite', null,
+      h('div.dk-a-invite-words', null, h('strong', null, m.title), h('span', null, m.when), note), btn);
+    row.addEventListener('pointerenter', () => b.classList.add('is-hot'));
+    row.addEventListener('pointerleave', () => b.classList.remove('is-hot'));
+    btn.addEventListener('click', () => {
+      if (!ctx.inputOK() || finished || row.classList.contains('is-accepted')) return;
+      ctx.play('office:click');
+      const clash = [...data.booked, ...accepted].find(o => A.overlaps(o, m));
+      accepted.push(m);
+      left--; setHead();
+      row.classList.add('is-accepted');
+      // the button goes, and the row's last line says what happened, across the whole row
+      btn.remove();
+      b.classList.remove('is-hot');
+      b.classList.add('is-accepted');
+      if (clash) { note.textContent = A.calConflict(clash.title); row.classList.add('is-clash'); status.say(A.calConflict(clash.title)); }
+      else { note.textContent = A.CAL_ACCEPTED; status.say(A.calAccepted(m.title, m.when)); }
+      if (left <= 0) { finished = true; status.say(A.CAL_DONE, { keep: true }); ctx.done(A.CAL_DONE); }
+    });
+    list.append(row);
+    return row;
+  });
+  setHead();
+  return {
+    el,
+    get left() { return left; },
+    get buttons() { return rows.map(r => r.querySelector('.dk-a-accept')).filter(Boolean); },
+    destroy() { status.stop(); },
+  };
+}
+
 // ---------------------------------------------------------------- placeholders until each chore lands
 function placeholder(ctx, name) {
   const { el, body } = osWindow('dk-chore-stub', A.TODO_A[name]);
@@ -97,7 +162,7 @@ function placeholder(ctx, name) {
 
 export const CHORES_A = {
   stamp: makeStamp,
-  calendar: ctx => placeholder(ctx, 'calendar'),
+  calendar: makeCalendar,
   policy: ctx => placeholder(ctx, 'policy'),
   timesheet: ctx => placeholder(ctx, 'timesheet'),
 };
