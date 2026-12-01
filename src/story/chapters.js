@@ -124,4 +124,10 @@ export const STORY = {
   opening: { lines: 8, lights: 2.5, after: 0.6 },
   // the flat line a thing gets when you use it stays this long, then fades (src/ui/office-ui.js)
   sayHold: 2.5,
+  // lane C's walker sits you down in about this long (the story does it before every dive)
+  sit: 0.7,
+  // the painted way back to your chair while a window waits and you are on your feet: it grows from the chair
+  // to your feet over `grow` seconds; once you have wandered `wander` metres from where it led it is painted
+  // again (over `again` seconds, not more often than every `every`)
+  chairPath: { grow: 3, again: 1.2, wander: 2, every: 1 },
 };

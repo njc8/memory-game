@@ -710,3 +710,68 @@ test('a chapter always starts in the chair, even if you were on your feet', asyn
   s.story.debug.goto(3);
   assert.equal(calls(s, 'sitDown').length, sat);
 });
+
+test('on your feet when the window opens: the way back to the chair is painted, and again if you wander', async () => {
+  const s = setup();
+  await boot(s);
+  walkTo(s, SPOTS.cooler);
+  s.story.debug.office();
+  await until(s, () => calls(s, 'pathTo').length === 1, 30);
+  assert.deepEqual(calls(s, 'pathTo')[0], ['pathTo', { x: SPOTS.cooler.x, z: SPOTS.cooler.z }, STORY.chairPath.grow], 'from the chair to your feet');
+  // a step or two is not wandering
+  walkTo(s, { x: SPOTS.cooler.x + 1, z: SPOTS.cooler.z });
+  await run(s, 2);
+  assert.equal(calls(s, 'pathTo').length, 1);
+  // across the room is: the path follows you
+  walkTo(s, { x: 12, z: 12 });
+  await run(s, STORY.chairPath.every + 0.2);
+  assert.deepEqual(calls(s, 'pathTo')[1], ['pathTo', { x: 12, z: 12 }, STORY.chairPath.again]);
+  // sitting down takes it away; the story never has to seat you
+  assert.equal(calls(s, 'clearPath').length, 0);
+  s.game.walker.posture = 'seated'; s.bus.emit('office:posture', { posture: 'seated' });
+  await run(s, 0.1);
+  assert.equal(calls(s, 'clearPath').length, 1);
+  assert.equal(step(s), 'window', 'Play is still yours to click');
+  s.bus.emit('desktop:play', {});
+  await until(s, () => step(s) === 'play', 30);
+  assert.equal(calls(s, 'sitDown').length, 0);
+  assert.equal(calls(s, 'clearPath').length, 1, 'taken away once');
+});
+
+test('you stand and never sit: after 15 s the story seats you, and only then the window pulls you in', async () => {
+  const s = setup();
+  await boot(s);
+  walkTo(s, SPOTS.cooler);
+  s.story.debug.office();
+  await until(s, () => calls(s, 'pathTo').length === 1, 30);
+  const t0 = s.story.debug.clock;
+  await until(s, () => step(s) === 'enter' || step(s) === 'play', STORY.autoPlay + 2);
+  assert.ok(s.story.debug.clock - t0 >= STORY.autoPlay - 0.2, 'not before ' + STORY.autoPlay + ' s');
+  const n = s.names();
+  assert.ok(n.includes('sitDown') && n.indexOf('dolly') > n.indexOf('sitDown'), 'seated before the dive: ' + n.slice(-8).join(' '));
+  assert.ok(n.indexOf('clearPath') > n.indexOf('sitDown') && n.indexOf('clearPath') < n.indexOf('dolly'), 'and the path goes');
+  assert.equal(s.game.walker.posture, 'seated');
+  await until(s, () => step(s) === 'play', 30);
+});
+
+test('Play while you are somehow still standing: seated first, and a walker that never answers does not stall the dive', async () => {
+  const s = setup({ never: ['sitDown'] });
+  await boot(s);
+  s.story.debug.office();
+  await until(s, () => step(s) === 'window' && calls(s, 'show').length === 1, 30);
+  walkTo(s, { x: 9, z: 9 });
+  await run(s, 0.2);
+  s.story.debug.play();
+  const took = await until(s, () => s.names().includes('dolly'), 30);
+  assert.ok(s.names().indexOf('dolly') > s.names().indexOf('sitDown'));
+  assert.ok(took <= STORY.sit + STORY.slack + 0.5, 'let go of the walker after ' + took.toFixed(1) + ' s');
+  await until(s, () => step(s) === 'play', 30);
+});
+
+test('with no walker at all there is no path and no seating: the window opens and Play dives in', async () => {
+  const s = setup({ walker: false });
+  await boot(s);
+  await intoChapter(s);
+  assert.equal(calls(s, 'pathTo').length + calls(s, 'clearPath').length, 0);
+  assert.equal(s.story.state.goal, 'Punch a tree.');
+});

@@ -234,6 +234,43 @@ export function createStory(game, places = game.places) {
     if (e.kind === 'printer') poke(desktop, 'finishTask', 'print');
     else if (e.kind === 'shredder') poke(desktop, 'finishTask', 'shred');
   }
+  // Back into the chair if you are on your feet (the walker glides the view there).
+  async function sitYou() {
+    if (standing()) await cue(walker, 'sitDown', [], STORY.sit);
+  }
+  // The way back to the chair, painted across the carpet by lane H from the chair to your feet. Once it is
+  // being followed it is kept: painted again when you have wandered from where it last led, taken away
+  // when you sit down, and back if you get up again.
+  let pathOn = false, pathEnd = null, pathAt = -1e9;
+  function paintPath(seconds) {
+    const f = feet();
+    if (!f) return;
+    pathEnd = { x: f.x, z: f.z };
+    pathAt = clock;
+    poke(haunt, 'pathTo', { x: f.x, z: f.z }, seconds);
+  }
+  function dropPath() {
+    pathOn = false;
+    if (pathEnd) { pathEnd = null; poke(haunt, 'clearPath'); }
+  }
+  function followPath(seconds = STORY.chairPath.grow) {
+    if (pathOn) return;
+    pathOn = true;
+    hold('path', dropPath);
+    paintPath(seconds);
+  }
+  function keepPath() {
+    if (!pathOn) return;
+    const f = feet(), C = STORY.chairPath;
+    if (!f) { if (pathEnd) { pathEnd = null; poke(haunt, 'clearPath'); } return; }
+    if (pathEnd && Math.hypot(f.x - pathEnd.x, f.z - pathEnd.z) <= C.wander) return;
+    if (clock - pathAt >= C.every) paintPath(pathEnd ? C.again : C.grow);
+  }
+  // fn() once you are within r metres of your chair (at once if you never left it), while this scene lasts.
+  function whenNearChair(r, fn) {
+    const near = () => { const f = feet(), O = office(), c = O && O.seat; return !f || !c || !finite(c.x, c.z) || Math.hypot(f.x - c.x, f.z - c.z) <= r; };
+    wait(Infinity, near).then(() => { try { fn(); } catch (e) { warn('a cue near the chair failed', e); } }, () => {});
+  }
 
   // ---------------------------------------------------------------- state changes
   function setStep(step) {
@@ -405,32 +442,49 @@ export function createStory(game, places = game.places) {
   function startWindow(ch) {
     played = false; windowMusic = false;
     setStep('window');
+    hold('window', () => poke(desktop, 'hideGameWindow'));
     run(async () => {
-      await interruption(ch);
+      await arrive(ch);
       stage(ch);
-      const wantClick = !!desktop() && typeof desktop().showGameWindow === 'function';
-      await wait(wantClick ? STORY.autoPlay : STORY.autoPlayAlone, () => played);
+      await waitForPlay();
       await enterGame(ch);
     }, () => { stage(ch); enterNow(ch); });
   }
-  // Each one is a function of arrivals.js, given the director's own helpers; then the window has its music
-  // even if it came without its event (no lane D).
-  const ctx = { STORY, state, bus, cue, poke, wait, tween, office, desktop, cinema, props, audio };
-  async function interruption(ch) {
+  // Each arrival is a function of arrivals.js, given the director's own helpers; then the window has its
+  // music even if it came without its event (no lane D).
+  const ctx = {
+    STORY, state, bus, cue, poke, wait, tween, hold, release, putAway,
+    office, desktop, cinema, props, haunt, walker, audio, ui,
+    standing, feet, followPath, whenNearChair,
+  };
+  async function arrive(ch) {
     await ARRIVALS[ch](ctx, CHAPTERS[ch].window);
     windowAppears();
   }
-  // Into the monitor, flip, paint in: the chapter starts.
+  // Play is yours to click, from the chair (the computer ignores you on your feet). While the window waits
+  // and you are standing, the way back to the chair is painted; after STORY.autoPlay seconds the window
+  // pulls you in anyway.
+  async function waitForPlay() {
+    const wantClick = !!desktop() && typeof desktop().showGameWindow === 'function';
+    followPath();
+    await wait(wantClick ? STORY.autoPlay : STORY.autoPlayAlone, () => played);
+  }
+  // Into the monitor (from the chair: the story seats you if you are not in it), flip, paint in: the
+  // chapter starts. What the arrival sent drifting through the room stops once the island is all you see.
   async function enterGame(ch) {
     setStep('enter');
+    await sitYou();
+    putAway('path');
     await cue(cinema, 'dollyIntoMonitor', [STORY.dolly], STORY.dolly);
     flip('game');
+    putAway('leaves'); putAway('live');
     placeInGame(ch);
     chapterTime(ch);
     await cue(cinema, 'wipe', ['paint', STORY.wipe], STORY.wipe);
     startPlay(ch);
   }
   function enterNow(ch) {
+    if (standing()) poke(walker, 'sitDown');
     flip('game');
     placeInGame(ch);
     chapterTime(ch);
@@ -506,6 +560,7 @@ export function createStory(game, places = game.places) {
       setStep('leave');
       await cue(desktop, 'autoClose', [], 3);
       poke(desktop, 'hideGameWindow');
+      release('window');
       recordGamePos();
       if (game.time) game.time.speed = 1;
       flip('office');
@@ -654,6 +709,7 @@ export function createStory(game, places = game.places) {
   function toDesk() {
     flip('game');
     poke(desktop, 'close');
+    release('window');
     const spot = deskSpot();
     world.spawn = { x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, pitch: 0 };
     const chair = chairSpot();
@@ -781,6 +837,7 @@ export function createStory(game, places = game.places) {
       tickTimers();
       tickTweens(dt);
       if (state.step === 'office') updateOffice(dt);
+      else if (state.step === 'window') keepPath();
       if (state.layer === 'game' && GAME_STEPS.has(state.step)) { recordGamePos(); notebookFrame(dt / hurry); }
       if (state.step === 'play') updatePlay(dt);
       else if (state.step === 'thought') holdTime(state.chapter);
