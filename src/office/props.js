@@ -1,66 +1,178 @@
-// Lane O: what the office is made of, as pure JS (no three.js, no DOM), so node tests can run all of it.
-// officeWorld.js turns this into meshes and animates it.
+// Lane R (phase 4; lane O in phase 3): what the office is made of, as pure JS (no three.js, no DOM), so node
+// tests can run all of it. officeWorld.js turns this into meshes and animates it.
 //
-//   ROOM, WINDOW, SEAT, SCREEN, SPOTS   the layout, in the office's own block coordinates (x east, y up,
-//                                       z south; the chair faces -z, toward the desk on the north wall)
-//   buildOfficeWorld()                  the room as a tiny voxel World: floor, walls, ceiling, the window hole
-//   officeLight(world, sources)         block light from point sources (the lamp, the monitor, the window),
-//                                       shaped like lane L's grid so the mesher reads it directly
+//   ROOM, WINDOW, DESKS, MINE, SEAT, SCREEN, SPOTS   the layout, in the office's own block coordinates (x east,
+//                                       y up, z south; every chair faces -z, toward the front wall)
+//   COOLER, PRINTER, SHREDDER, ...      the fixtures round the edge of the floor
+//   SOLIDS, THINGS, STAND, AISLE        what a walking body cannot pass, what can be used, where you stand up,
+//                                       the way from the printer to your chair
+//   buildOfficeWorld()                  the room as a small voxel World: floor, walls, ceiling, the window hole
+//   officeLight(world, sources)         block light from point sources (a lamp, a monitor, a row of strip
+//                                       lights, the window), shaped like lane L's grid so the mesher reads it
 //   createBuilder(light)                small props in the mesher's own vertex layout (render/mesher.js), so
 //                                       the memory material draws them like the island's blocks: ink edges,
 //                                       patterns, the light grid; tiled faces keep line weights even
-//   build*(b, ...)                      every prop: desk, chair, computer, lamp, cup, clock, blinds, ...
+//   build*(b, ...)                      every prop. A desk's own parts (desk, chair, computer, lamp, cup,
+//                                       paper, drips) are written round HOME; translateMesh() stands a built
+//                                       desk where it belongs (DESKS[i].dx, .dz)
 //   splitShell(mesh)                    the mesher's room mesh cut into the six paper panels that peel
 //   PANELS, peelVertex(), floorSink()   the peel: walls and ceiling roll up like paper and vanish, the floor
 //                                       sinks under the meadow from the walls inward
-//   STAGES                              what the room looks like after each of the five interruptions
-//   placement(spot)                     where the office stands in the island: the chair on the meadow desk
+//   STAGES                              what the room looks like after each of the five arrivals
+//   placement(spot)                     where the office stands in the island: your desk on the meadow desk
 //                                       cell (places.meadowDesk), facing its yaw (snapped to a quarter turn)
 import { World } from '../world/world.js';
 import { BLOCK, BLOCKS } from '../world/blocks.js';
 import { FACES } from '../render/mesher.js';
 
 // ---------------------------------------------------------------- layout (office block coordinates)
-// The interior is the cells x0..x1-1, y0..y1-1, z0..z1-1; the shell is one cell thick around it.
-export const ROOM = { sx: 12, sy: 8, sz: 12, x0: 2, x1: 9, y0: 1, y1: 4, z0: 2, z1: 7 };
-// The window: a hole through the back wall (z = ROOM.z1), behind the chair.
-export const WINDOW = { x0: 4, x1: 7, y0: 2, y1: 3, z: ROOM.z1 };
+// The interior is the cells x0..x1-1, y0..y1-1, z0..z1-1 (20 wide, 3 high, 14 deep); the shell is one cell
+// thick around it. Front wall: z0. Back wall (the window): z1. West wall: x0. East wall (the door): x1.
+export const ROOM = { sx: 24, sy: 6, sz: 18, x0: 2, x1: 22, y0: 1, y1: 4, z0: 2, z1: 16 };
+// The window: a hole through the back wall, behind the chairs.
+export const WINDOW = { x0: 9, x1: 15, y0: 2, y1: 3, z: ROOM.z1 };
 export const FLOOR_Y = ROOM.y0;                // the floor's top surface
 export const SEATED_EYE = 1.18;                // metres from the floor to the eye (lane C's SEATED_EYE)
-// The chair's eye: the centre of a block column, so the office lines up with the island's grid.
-export const SEAT = { x: 5.5, y: FLOOR_Y + SEATED_EYE, z: 3.5, yaw: 0, pitch: -0.03 };
 export const DESK_TOP = FLOOR_Y + 0.76;
-// The centre of the block column the desk stands on (what places.meadowDesk names in the island).
-export const DESK_CELL = { x: 5.5, z: 2.5 };
-// The screen rectangle (its front face), facing +z toward the chair.
-export const BEZEL_Z = 2.6;
-export const SCREEN = { x: 5.5, y: 2.2, z: BEZEL_Z - 0.0015, w: 0.96, h: 0.6 };
-export const BLINDS = { x0: 3.9, x1: 7.1, top: 3.12, bottom: 1.9, z: ROOM.z1 - 0.07 };
+const F = FLOOR_Y;
+
+// Twelve identical desks, three rows of four, all facing the front wall. Each stands on a block column
+// (x, z its centre) with its chair on the column behind. A desk is 2.2 wide and 1.13 deep, so the rows leave
+// 1.8 m between desks (the middle one is the centre aisle), a wide west aisle for the cabinets, an east aisle
+// to the door, two cross aisles, and the open strip along the back wall where the cooler and the printer are.
+export const DESK_COLS = [6.5, 10.5, 14.5, 18.5], DESK_ROWS = [2.5, 6.5, 10.5];
+// The frame a desk's parts are written in: a desk on the column whose centre is HOME.
+export const HOME = { x: 5.5, z: 2.5 };
+export const DESKS = DESK_ROWS.flatMap((z, row) => DESK_COLS.map((x, col) => ({ i: row * DESK_COLS.length + col, row, col, mine: row === 0 && col === 1, x, z, dx: x - HOME.x, dz: z - HOME.z })));
+// Yours: the front row, second from the left as you sit (west is on your left).
+export const MINE = DESKS.find(d => d.mine);
+const moved = (p, d) => ({ ...p, x: p.x + d.dx, z: p.z + d.dz });
+
+// The chair's eye and the screen (its front face, facing +z toward the chair), in the home frame and for
+// any desk. The eye is the centre of a block column, so the office lines up with the island's grid.
+const HOME_SEAT = { x: HOME.x, y: FLOOR_Y + SEATED_EYE, z: HOME.z + 1, yaw: 0, pitch: -0.03 };
+export const BEZEL_Z = 2.6;                    // home frame
+const HOME_SCREEN = { x: HOME.x, y: 2.2, z: BEZEL_Z - 0.0015, w: 0.96, h: 0.6 };
+export const seatOf = d => moved(HOME_SEAT, d);
+export const screenOf = d => moved(HOME_SCREEN, d);
+export const SEAT = seatOf(MINE);
+export const SCREEN = screenOf(MINE);
+// The centre of the block column your desk stands on (what places.meadowDesk names in the island).
+export const DESK_CELL = { x: MINE.x, z: MINE.z };
+// A desk's parts as boxes (home frame): what is solid, what a click lands on.
+const HOME_BOXES = {
+  computer: { min: [HOME_SCREEN.x - HOME_SCREEN.w / 2 - 0.04, DESK_TOP, 2.28], max: [HOME_SCREEN.x + HOME_SCREEN.w / 2 + 0.04, HOME_SCREEN.y + HOME_SCREEN.h / 2 + 0.04, 2.86] },
+  desk: { min: [4.4, FLOOR_Y, 2.02], max: [6.6, DESK_TOP, 3.15] },
+  chair: { min: [5.2, FLOOR_Y, 3.36], max: [5.8, FLOOR_Y + 1.0, 3.98] },
+};
+const partBox = (part, d) => { const b = HOME_BOXES[part]; return { part, min: [b.min[0] + d.dx, b.min[1], b.min[2] + d.dz], max: [b.max[0] + d.dx, b.max[1], b.max[2] + d.dz] }; };
+
+// The window's blinds, the wall clock (it never moves: 11:56), the door and what hangs by it.
+export const BLINDS = { x0: WINDOW.x0 - 0.1, x1: WINDOW.x1 + 0.1, top: 3.12, bottom: 1.9, z: ROOM.z1 - 0.07 };
+export const CLOCK = { x: 12, y: 3.05, z: ROOM.z0, r: 0.22, time: { h: 11, m: 56, s: 37 } };
+export const DOOR = { x: ROOM.x1, z0: 8.5, z1: 9.5, top: F + 2.05 };
+export const READER = { x: ROOM.x1, y: F + 1.22, z: 8.2 };                       // the badge reader
+export const BOARD = { x: ROOM.x1, z0: 10.1, z1: 11.4, y0: F + 1.05, y1: F + 1.95 };   // the noticeboard
+export const PLANT = { x: 21.5, z: 7.4, r: 0.24, h: 1.36 };
+// Round the edge: the cooler in the back west corner, the printer against the back wall on the east side
+// (its tray faces the room), the shredder on the west wall near the front, and the filing cabinets: a row
+// along the west wall standing one block off it, so there is a gap behind them (the sheep comes out of its
+// back end, toward the cooler's corner).
+export const COOLER = { x0: 2.08, z0: 15.42, x1: 2.58, z1: 15.92, h: 1.32 };
+export const PRINTER = { x0: 17.2, z0: 15.3, x1: 18.3, z1: 15.95, h: 1.02, tray: { x0: 17.36, x1: 18.14, y: F + 0.6, z0: 15.04 } };
+export const SHREDDER = { x0: 2.04, z0: 4.1, x1: 2.56, z1: 4.7, h: 0.78 };
+export const CABINETS = { x0: 3.0, x1: 3.6, z0: 7.5, w: 0.9, n: 5, h: 1.36 };
+export const cabinetBox = k => ({ x0: CABINETS.x0, y0: F, z0: CABINETS.z0 + k * CABINETS.w, x1: CABINETS.x1, y1: F + CABINETS.h, z1: CABINETS.z0 + (k + 1) * CABINETS.w });
+// Five rows of strip lights across the ceiling, parallel to the desk rows: four fittings a row, one over
+// each column of desks. Row 0 is the one over your desk.
+export const STRIPS = { z: [3.4, 6.2, 9.0, 11.8, 14.6], x: DESK_COLS, len: 3.0, wide: 0.34, level: 13 };
 export const BLOCKS_USED = { wall: 'clay', floor: 'sand', ceiling: 'clay' };
 
-// Points other lanes may want to look at (camera moves), local coordinates.
+// Points other lanes turn to, walk to or start things from (office coordinates). gap: the floor just outside
+// the back end of the gap behind the cabinets (gapInside: a step inside it, out of sight); tray: where the
+// printer's pages come out; farWall: the middle of the west wall at eye height.
 export const SPOTS = {
   screen: { x: SCREEN.x, y: SCREEN.y, z: SCREEN.z },
   blinds: { x: (BLINDS.x0 + BLINDS.x1) / 2, y: (BLINDS.top + BLINDS.bottom) / 2, z: BLINDS.z },
-  lamp: { x: 4.95, y: 2.1, z: 2.72 },
-  cup: { x: 6.25, y: DESK_TOP + 0.12, z: 2.45 },
-  keyboard: { x: 5.5, y: DESK_TOP + 0.03, z: 2.71 },
-  clock: { x: 6.55, y: 2.85, z: ROOM.z0 + 0.03 },
-  door: { x: ROOM.x1 - 0.02, y: 2.0, z: 5.05 },
-  chair: { x: 5.5, y: FLOOR_Y + 0.46, z: 3.64 },
+  lamp: { x: MINE.x - 0.55, y: 2.1, z: 2.72 },
+  cup: { x: MINE.x + 0.75, y: DESK_TOP + 0.12, z: 2.45 },
+  keyboard: { x: MINE.x, y: DESK_TOP + 0.03, z: 2.71 },
+  clock: { x: CLOCK.x, y: CLOCK.y, z: CLOCK.z + 0.03 },
+  door: { x: DOOR.x - 0.02, y: F + 1.0, z: (DOOR.z0 + DOOR.z1) / 2 },
+  chair: { x: MINE.x, y: F + 0.46, z: 3.64 },
+  cooler: { x: (COOLER.x0 + COOLER.x1) / 2, y: F + 0.9, z: (COOLER.z0 + COOLER.z1) / 2 },
+  printer: { x: (PRINTER.x0 + PRINTER.x1) / 2, y: F + 0.7, z: (PRINTER.z0 + PRINTER.z1) / 2 },
+  tray: { x: (PRINTER.tray.x0 + PRINTER.tray.x1) / 2, y: PRINTER.tray.y + 0.03, z: PRINTER.tray.z0 + 0.1 },
+  shredder: { x: (SHREDDER.x0 + SHREDDER.x1) / 2, y: F + 0.5, z: (SHREDDER.z0 + SHREDDER.z1) / 2 },
+  cabinets: { x: (CABINETS.x0 + CABINETS.x1) / 2, y: F + 0.7, z: CABINETS.z0 + CABINETS.n * CABINETS.w / 2 },
+  gap: { x: ROOM.x0 + 0.5, y: F, z: CABINETS.z0 + CABINETS.n * CABINETS.w + 0.5 },
+  gapInside: { x: ROOM.x0 + 0.5, y: F, z: CABINETS.z0 + CABINETS.n * CABINETS.w - 0.6 },
+  plant: { x: PLANT.x, y: F + 0.75, z: PLANT.z },
+  board: { x: BOARD.x - 0.03, y: (BOARD.y0 + BOARD.y1) / 2, z: (BOARD.z0 + BOARD.z1) / 2 },
+  farWall: { x: ROOM.x0, y: F + 1.62, z: (ROOM.z0 + ROOM.z1) / 2 },
 };
+// The way the printer's pages blow: floor points from under its tray, along the back of the room, down the
+// centre aisle between the desks and round to your chair.
+export const AISLE = [[SPOTS.tray.x, 14.7], [15.5, 13.7], [12.5, 13.2], [12.5, 9.0], [12.5, 5.2], [11.5, 4.4], [MINE.x, 3.9]].map(([x, z]) => ({ x, y: F, z }));
+// Where your feet are when you stand up: beside your chair on the centre aisle's side, facing the desk.
+export const STAND = { x: MINE.x + 0.74, y: F, z: 3.74, yaw: 0 };
 
-// Light sources (cell, level 0..15). The lamp is the room's light; the monitor glows a little; the window
-// lights the back of the room while the blinds glow.
-export const LIGHTS = { lamp: { x: 4, y: 2, z: 2, level: 11 }, monitor: { x: 5, y: 2, z: 2, level: 6 }, window: { level: 7 } };
+// Light sources (cells, level 0..15). Each row of strip lights lights the floor beneath it clean; your lamp
+// and a lit screen make a small pool; the window lights the back of the room while the blinds glow.
+export const LIGHTS = {
+  lamp: { x: Math.floor(MINE.x - 1.5), y: 2, z: 2, level: 11 },
+  monitor: { level: 6 },
+  window: { level: 7 },
+  strip: { level: STRIPS.level },
+};
+export const monitorSource = (d, level = LIGHTS.monitor.level) => ({ x: Math.floor(d.x), y: 2, z: Math.floor(d.z), level });
+// One row of strip lights: a line of cells just below the ceiling, from wall to wall.
+export function stripSources(row, level = LIGHTS.strip.level) {
+  const out = [], z = Math.floor(STRIPS.z[row]), y = ROOM.y1 - 1;
+  for (let x = ROOM.x0; x < ROOM.x1; x++) out.push({ x, y, z, level });
+  return out;
+}
 
 export const inInterior = (x, y, z) => x >= ROOM.x0 && x < ROOM.x1 && y >= ROOM.y0 && y < ROOM.y1 && z >= ROOM.z0 && z < ROOM.z1;
 export const inWindow = (x, y, z) => z === WINDOW.z && x >= WINDOW.x0 && x < WINDOW.x1 && y >= WINDOW.y0 && y < WINDOW.y1;
 
+// ---------------------------------------------------------------- what is solid, what can be used
+// Boxes {x0, y0, z0, x1, y1, z1} in office coordinates. SOLIDS: every desk with its computer, the cabinets,
+// the cooler, the printer (with its tray), the shredder, the plant. Chairs are not solid. Every box is at
+// least SOLID_MIN tall, so a walking body can never step up onto a low thing (physics.js steps up one block).
+export const SOLID_MIN = 1.2;
+const solid = (what, x0, z0, x1, z1, h) => ({ what, x0, y0: F, z0, x1, y1: F + Math.max(SOLID_MIN, h), z1 });
+const deskSolid = d => { const a = partBox('desk', d), c = partBox('computer', d); return solid('desk-' + d.i, a.min[0], a.min[2], a.max[0], a.max[2], c.max[1] - F); };
+export const SOLIDS = [
+  ...DESKS.map(deskSolid),
+  ...Array.from({ length: CABINETS.n }, (_, k) => { const c = cabinetBox(k); return solid('cabinet-' + k, c.x0, c.z0, c.x1, c.z1, CABINETS.h); }),
+  solid('cooler', COOLER.x0, COOLER.z0, COOLER.x1, COOLER.z1, COOLER.h),
+  solid('printer', PRINTER.x0, PRINTER.tray.z0, PRINTER.x1, PRINTER.z1, PRINTER.h),
+  solid('shredder', SHREDDER.x0, SHREDDER.z0, SHREDDER.x1, SHREDDER.z1, SHREDDER.h),
+  solid('plant', PLANT.x - PLANT.r, PLANT.z - PLANT.r, PLANT.x + PLANT.r, PLANT.z + PLANT.r, PLANT.h),
+];
+// THINGS: what a click can use, with unique ids. `desk` is each of the eleven other desks (desk-<i>, i its
+// index in DESKS); `chair` is only your own.
+const thing = (id, kind, x0, y0, z0, x1, y1, z1) => ({ id, kind, x0, y0, z0, x1, y1, z1 });
+export const THINGS = [
+  thing('door', 'door', DOOR.x - 0.1, F, DOOR.z0 - 0.06, DOOR.x, DOOR.top + 0.06, DOOR.z1 + 0.06),
+  thing('clock', 'clock', CLOCK.x - CLOCK.r - 0.03, CLOCK.y - CLOCK.r - 0.03, CLOCK.z, CLOCK.x + CLOCK.r + 0.03, CLOCK.y + CLOCK.r + 0.03, CLOCK.z + 0.07),
+  thing('blinds', 'blinds', BLINDS.x0 - 0.03, BLINDS.bottom - 0.03, BLINDS.z - 0.06, BLINDS.x1 + 0.03, BLINDS.top + 0.02, ROOM.z1),
+  thing('cooler', 'cooler', COOLER.x0, F, COOLER.z0, COOLER.x1, F + COOLER.h, COOLER.z1),
+  thing('printer', 'printer', PRINTER.x0, F, PRINTER.tray.z0, PRINTER.x1, F + PRINTER.h, PRINTER.z1),
+  thing('shredder', 'shredder', SHREDDER.x0, F, SHREDDER.z0, SHREDDER.x1, F + SHREDDER.h, SHREDDER.z1),
+  ...DESKS.filter(d => !d.mine).map(d => { const s = deskSolid(d), c = partBox('computer', d); return thing('desk-' + d.i, 'desk', s.x0, F, s.z0, s.x1, c.max[1], s.z1); }),
+  ...Array.from({ length: CABINETS.n }, (_, k) => { const c = cabinetBox(k); return thing('cabinet-' + k, 'cabinet', c.x0, c.y0, c.z0, c.x1, c.y1, c.z1); }),
+  thing('plant', 'plant', PLANT.x - PLANT.r, F, PLANT.z - PLANT.r, PLANT.x + PLANT.r, F + PLANT.h, PLANT.z + PLANT.r),
+  thing('board', 'board', BOARD.x - 0.05, BOARD.y0, BOARD.z0, BOARD.x, BOARD.y1, BOARD.z1),
+  (() => { const c = partBox('chair', MINE); return thing('chair', 'chair', c.min[0], c.min[1], c.min[2], c.max[0], c.max[1], c.max[2]); })(),
+];
+
 // ---------------------------------------------------------------- the room as a voxel world
 export function buildOfficeWorld(blocks = BLOCKS_USED) {
   const { sx, sy, sz, x0, x1, y0, y1, z0, z1 } = ROOM;
-  const world = new World({ sx, sy, sz, chunk: 16, sea: 0 }, 1);
+  // one chunk holds the whole room, so the mesher meshes it in one call
+  const world = new World({ sx, sy, sz, chunk: 32, sea: 0 }, 1);
   const id = k => BLOCK[k].id;
   const wall = id(blocks.wall), floor = id(blocks.floor), ceil = id(blocks.ceiling);
   for (let z = z0 - 1; z <= z1; z++) for (let x = x0 - 1; x <= x1; x++) {
@@ -308,7 +420,7 @@ function frameFromY(dir, twist) {
 
 // ---------------------------------------------------------------- materials (colours are for the painted
 // ending; in the grey office everything but the emitting things is drawn as a pencil sketch)
-const K = { NONE: 0, PLANKS: 1, STONE: 4, SANDSTONE: 28, METAL: 21, WOOL: 19, CLAY: 29, TABLE: 22 };
+const K = { NONE: 0, PLANKS: 1, STONE: 4, SAND: 9, SANDSTONE: 28, METAL: 21, WOOL: 19, CLAY: 29, TABLE: 22 };
 export const M = {
   wood: { color: '#b98a58', accent: '#8c6a4c', kind: K.PLANKS },
   woodDark: { color: '#8c6a4c', accent: '#6b4f3a', kind: K.NONE },
@@ -325,6 +437,11 @@ export const M = {
   inkFill: { color: '#2e2c2a', kind: K.NONE, emit: 1, sky: 1 },
   pencil: { color: '#f2cf5b', kind: K.NONE },
   pencilTip: { color: '#3a3633', kind: K.NONE },
+  cork: { color: '#c9a36b', accent: '#a8834f', kind: K.SAND },
+  steel: { color: '#a9a8a1', accent: '#8d8a84', kind: K.NONE },
+  leaf: { color: '#4f8a52', kind: K.NONE },
+  pot: { color: '#8a8782', kind: K.NONE },
+  bottle: { color: '#bcd7e6', kind: K.NONE },
 };
 // Emitting materials.
 export const GLOW = {
@@ -332,6 +449,8 @@ export const GLOW = {
   screenOut: { color: '#6f777c', kind: K.NONE, emit: 0.12, sky: 1 },
   bulbOn: { color: '#fffaf0', kind: K.NONE, emit: 1, sky: 0 },
   bulbOff: { color: '#d8d4cc', kind: K.NONE },
+  tubeOn: { color: '#fffaf0', kind: K.NONE, emit: 1, sky: 0 },
+  tubeOff: { color: '#d8d4cc', kind: K.NONE },
 };
 const GOLD = '#f6c56a';
 export const PAINT = ['#6f8fd6', '#7fb36a', '#f2cf5b', '#d96556', '#9c7cc9', '#6aa7c4'];
@@ -370,8 +489,10 @@ export function buildChair(b, m = M) {
 }
 
 // The computer: a monitor with a wide lower lip (where the paint drips), its stand, the keyboard and mouse.
+// screen: the material of the screen's own face, or null to leave it out (officeWorld.js draws the screens of
+// the other desks itself, and your own so it can go dark).
 export function buildComputer(b, m = M, screen = GLOW.screen) {
-  const S = SCREEN, x0 = S.x - S.w / 2, x1 = S.x + S.w / 2, y0 = S.y - S.h / 2, y1 = S.y + S.h / 2;
+  const S = HOME_SCREEN, x0 = S.x - S.w / 2, x1 = S.x + S.w / 2, y0 = S.y - S.h / 2, y1 = S.y + S.h / 2;
   // the bezel as a frame around the screen hole, and a back
   b.box([x0 - 0.04, y0 - 0.08, 2.52], [x1 + 0.04, y0, BEZEL_Z], m.plastic, { tile: 0.35 });
   b.box([x0 - 0.04, y1, 2.52], [x1 + 0.04, y1 + 0.04, BEZEL_Z], m.plastic, { tile: 0.35 });
@@ -382,7 +503,7 @@ export function buildComputer(b, m = M, screen = GLOW.screen) {
   b.box([S.x - 0.04, D, 2.4], [S.x + 0.04, y0 + 0.1, 2.46], m.plastic);
   b.box([S.x - 0.18, D, 2.28], [S.x + 0.18, D + 0.015, 2.52], m.plastic, { tile: 0.36 });
   // the screen itself: its own face, set just inside the bezel
-  b.quad([[x0, y0, S.z], [x1, y0, S.z], [x1, y1, S.z], [x0, y1, S.z]], [0, 0, 1], screen, 1, 0);
+  if (screen) buildScreen(b, screen);
   // keyboard: a low tray tucked under the monitor's lip, four rows of keys and a space bar
   const kz0 = 2.58, kz1 = 2.84, kx0 = 5.12, kx1 = 5.88;
   b.box([kx0, D, kz0], [kx1, D + 0.018, kz1], m.plasticLight, { tile: 0.38, skip: 1 << 3 });
@@ -395,6 +516,11 @@ export function buildComputer(b, m = M, screen = GLOW.screen) {
   // mouse on its pad
   b.box([6.0, D, 2.64], [6.24, D + 0.004, 2.86], m.fabric, { tile: 0.24, skip: 1 << 3 });
   b.box([6.09, D + 0.004, 2.7], [6.15, D + 0.028, 2.81], m.plasticLight, { skip: 1 << 3 });
+}
+
+export function buildScreen(b, screen = GLOW.screen) {
+  const S = HOME_SCREEN, x0 = S.x - S.w / 2, x1 = S.x + S.w / 2, y0 = S.y - S.h / 2, y1 = S.y + S.h / 2;
+  b.quad([[x0, y0, S.z], [x1, y0, S.z], [x1, y1, S.z], [x0, y1, S.z]], [0, 0, 1], screen, 1, 0);
 }
 
 // The desk lamp (an anglepoise): base, two arms, a shade tipped toward the keyboard, the bulb under it.
@@ -415,10 +541,11 @@ export function buildLamp(b, on, m = M) {
 }
 const LAMP_HEAD = [4.93, D + 0.4, 2.62];
 const LAMP_AXIS = normalize([0.35, -0.75, 0.55]);
-export function lampBulb() { return [LAMP_HEAD[0] + LAMP_AXIS[0] * 0.11, LAMP_HEAD[1] + LAMP_AXIS[1] * 0.11, LAMP_HEAD[2] + LAMP_AXIS[2] * 0.11]; }
+// The bulb of your own lamp, in office coordinates.
+export function lampBulb() { return [LAMP_HEAD[0] + LAMP_AXIS[0] * 0.11 + MINE.dx, LAMP_HEAD[1] + LAMP_AXIS[1] * 0.11, LAMP_HEAD[2] + LAMP_AXIS[2] * 0.11 + MINE.dz]; }
 
 // The pencil cup: an eight-sided cup with four pencils leaning out of it.
-export const CUP = { x: 6.25, z: 2.45, r: 0.045, h: 0.11 };
+const CUP = { x: 6.25, z: 2.45, r: 0.045, h: 0.11 };   // home frame
 export function buildCup(b, m = M) {
   const { x, z, r, h } = CUP;
   b.ring([x, D, z], [0, 1, 0], [1, 0, 0], r, h, 8, m.plastic);
@@ -432,8 +559,8 @@ export function buildCup(b, m = M) {
     b.beam(top, tip, 0.004, m.pencilTip);
   });
 }
-// The top of the cup's rim, where the flower grows from.
-export const CUP_RIM = { x: CUP.x, y: D + CUP.h, z: CUP.z };
+// The top of your cup's rim, where the flower grows from (office coordinates).
+export const CUP_RIM = { x: CUP.x + MINE.dx, y: D + CUP.h, z: CUP.z + MINE.dz };
 
 // The flower that grows out of the pencil cup (interruption 3), built around its own origin (the rim
 // centre) so it can grow by scaling. Painted.
@@ -457,20 +584,20 @@ export function buildFlower(b, outdoors = false) {
 }
 const applyMat = (R, v, o) => [o[0] + R[0] * v[0] + R[1] * v[1] + R[2] * v[2], o[1] + R[3] * v[0] + R[4] * v[1] + R[5] * v[2], o[2] + R[6] * v[0] + R[7] * v[1] + R[8] * v[2]];
 
-// A leaf: a diamond from `base` to `tip`, `w` wide, folded a little along its midrib, both sides.
-export function leafQuad(b, base, tip, w, m) {
+// A leaf: a diamond from `base` to `tip`, `w` wide, folded a little along its midrib, both sides. edges: ink
+// bits round it (a painted leaf has none; a pencil one is all outline).
+export function leafQuad(b, base, tip, w, m, edges = 0) {
   const d = [tip[0] - base[0], tip[1] - base[1], tip[2] - base[2]], dy = cross(d, [0, 1, 0]);
   const side = normalize(Math.hypot(dy[0], dy[1], dy[2]) > 1e-6 ? dy : [1, 0, 0]);
   const mid = [base[0] + d[0] * 0.45, base[1] + d[1] * 0.45, base[2] + d[2] * 0.45];
   const up = normalize(cross(side, d));
   const l = [mid[0] + side[0] * w + up[0] * w * 0.3, mid[1] + side[1] * w + up[1] * w * 0.3, mid[2] + side[2] * w + up[2] * w * 0.3];
   const r = [mid[0] - side[0] * w + up[0] * w * 0.3, mid[1] - side[1] * w + up[1] * w * 0.3, mid[2] - side[2] * w + up[2] * w * 0.3];
-  b.quad([base, l, tip, r], up, m, 1, 0);
-  b.quad([base, r, tip, l], [-up[0], -up[1], -up[2]], m, 1, 0);
+  b.quad([base, l, tip, r], up, m, 1, edges);
+  b.quad([base, r, tip, l], [-up[0], -up[1], -up[2]], m, 1, edges);
 }
 
-// The wall clock that never moves: a pale face with twelve ticks, a dark rim, hands at a minute to five.
-export const CLOCK = { x: 6.55, y: 2.85, z: ROOM.z0, r: 0.19, time: { h: 4, m: 59, s: 37 } };
+// The wall clock that never moves: a pale face with twelve ticks, a dark rim, hands at 11:56.
 export function buildClock(b, m = M) {
   const { x, y, z, r } = CLOCK, f = z + 0.045;
   b.ring([x, y, z], [0, 0, 1], [1, 0, 0], r + 0.015, 0.045, 20, m.plastic, { edges: 12 });
@@ -491,9 +618,9 @@ export function buildClock(b, m = M) {
   b.box([x - 0.012, y - 0.012, f + 0.002], [x + 0.012, y + 0.012, f + 0.02], m.inkFill, { edges: 0 });
 }
 
-// A plain office door on the east wall, with two inset panels and a handle.
+// The door on the east wall: two inset panels, a handle, and the badge reader beside it ("Opens at 5:00.").
 export function buildDoor(b, m = M) {
-  const x = ROOM.x1, z0 = 4.55, z1 = 5.55, y1 = FLOOR_Y + 2.05;
+  const x = DOOR.x, z0 = DOOR.z0, z1 = DOOR.z1, y1 = DOOR.top;
   b.box([x - 0.04, FLOOR_Y, z0 - 0.06], [x, y1 + 0.06, z0], m.woodDark);
   b.box([x - 0.04, FLOOR_Y, z1], [x, y1 + 0.06, z1 + 0.06], m.woodDark);
   b.box([x - 0.04, y1, z0], [x, y1 + 0.06, z1], m.woodDark);
@@ -501,30 +628,126 @@ export function buildDoor(b, m = M) {
   b.box([x - 0.035, FLOOR_Y + 0.15, z0 + 0.14], [x - 0.025, FLOOR_Y + 0.85, z1 - 0.14], m.door);
   b.box([x - 0.035, FLOOR_Y + 1.05, z0 + 0.14], [x - 0.025, FLOOR_Y + 1.85, z1 - 0.14], m.door);
   b.box([x - 0.09, FLOOR_Y + 0.98, z0 + 0.08], [x - 0.025, FLOOR_Y + 1.01, z0 + 0.2], m.metal);
+  const r = READER;
+  b.box([x - 0.035, r.y - 0.085, r.z - 0.055], [x, r.y + 0.085, r.z + 0.055], m.plastic);
+  b.box([x - 0.039, r.y - 0.005, r.z - 0.038], [x - 0.035, r.y + 0.055, r.z + 0.038], m.plasticLight);
+  b.box([x - 0.04, r.y - 0.06, r.z - 0.012], [x - 0.035, r.y - 0.036, r.z + 0.012], m.inkFill, { edges: 0 });
 }
 
-// A wall calendar on the west wall: a month of squares, the days so far crossed out.
-export function buildCalendar(b, m = M) {
-  const x = ROOM.x0, z0 = 3.0, z1 = 3.5, y0 = 2.05, y1 = 2.72, hy = 2.48;
-  b.box([x, y0, z0], [x + 0.006, y1, z1], m.paper, { tile: 0.3 });
-  b.box([x + 0.006, hy, z0 + 0.02], [x + 0.008, y1 - 0.03, z1 - 0.02], { color: '#d9d2c3', kind: 22 }, { tile: 0.5 });
-  const cw = (z1 - z0 - 0.04) / 7, ch = (hy - y0 - 0.05) / 5;
-  for (let r = 0; r < 5; r++) for (let c = 0; c < 7; c++) {
-    const zc = z1 - 0.02 - (c + 0.5) * cw, yc = hy - 0.02 - (r + 0.5) * ch, day = r * 7 + c;
-    b.box([x + 0.006, yc - ch * 0.42, zc - cw * 0.42], [x + 0.009, yc + ch * 0.42, zc + cw * 0.42], m.paper, { edges: 15 });
-    if (day < 26) {
-      b.beam([x + 0.011, yc - ch * 0.3, zc - cw * 0.3], [x + 0.011, yc + ch * 0.3, zc + cw * 0.3], 0.003, m.inkFill, { edges: 0 });
-      b.beam([x + 0.011, yc - ch * 0.3, zc + cw * 0.3], [x + 0.011, yc + ch * 0.3, zc - cw * 0.3], 0.003, m.inkFill, { edges: 0 });
-    }
+// The noticeboard by the door: cork in a frame, and the one notice (approved before posting).
+export function buildBoard(b, m = M) {
+  const { x, z0, z1, y0, y1 } = BOARD;
+  b.box([x - 0.02, y0, z0], [x, y1, z1], m.cork, { tile: 0.45 });
+  for (const [a, c] of [[y0 - 0.035, y0], [y1, y1 + 0.035]]) b.box([x - 0.032, a, z0 - 0.035], [x, c, z1 + 0.035], m.woodDark, { tile: 0.5 });
+  for (const [a, c] of [[z0 - 0.035, z0], [z1, z1 + 0.035]]) b.box([x - 0.032, y0, a], [x, y1, c], m.woodDark, { tile: 0.5 });
+  const cz = z0 + 0.44, cy = (y0 + y1) / 2 + 0.02, R = rotX(0.045), pv = [x - 0.024, cy, cz];
+  b.box([x - 0.027, cy - 0.15, cz - 0.105], [x - 0.02, cy + 0.15, cz + 0.105], m.paper, { rot: R, pivot: pv });
+  for (let k = 0; k < 5; k++) {
+    const y = cy + 0.085 - k * 0.042, half = k === 4 ? 0.035 : 0.075, off = k === 4 ? 0.04 : 0;
+    b.box([x - 0.0285, y - 0.006, cz - half + off], [x - 0.027, y + 0.006, cz + half + off], m.inkFill, { rot: R, pivot: pv, edges: 0 });
   }
-  b.beam([x + 0.01, y1 + 0.02, (z0 + z1) / 2], [x + 0.01, y1 - 0.01, (z0 + z1) / 2], 0.006, m.metal);
+  b.box([x - 0.04, cy + 0.118, cz - 0.012], [x - 0.027, cy + 0.142, cz + 0.012], m.metal, { rot: R, pivot: pv });
 }
 
-// A dead strip light on the ceiling.
-export function buildCeilingLight(b, m = M) {
+// The plastic plant by the door: a pot, three stems, leaves with a pencil outline.
+export function buildPlant(b, m = M) {
+  const { x, z, r } = PLANT, y = FLOOR_Y, up = [0, 1, 0], top = y + 0.36;
+  b.frustum([x, y, z], up, [1, 0, 0], r * 0.72, r, 0.36, 8, m.pot);
+  b.disc([x, top - 0.03, z], up, [1, 0, 0], r - 0.015, 8, m.ink, { rim: false });
+  const stems = [[0.0, 0.01, 0.8, 0.4], [0.09, 0.06, 0.6, 2.5], [-0.08, -0.04, 0.47, 4.4]];
+  stems.forEach(([dx, dz, h, ph], si) => {
+    const foot = [x + dx * 0.3, top - 0.03, z + dz * 0.3], head = [x + dx, top + h, z + dz];
+    b.beam(foot, head, 0.016, m.leaf);
+    const n = 5 + (si === 0 ? 2 : 0);
+    for (let k = 0; k < n; k++) {
+      const t = 0.3 + 0.7 * (k / (n - 1)), a = ph + k * 2.4, len = 0.34 - 0.1 * t;
+      const base = [foot[0] + (head[0] - foot[0]) * t, foot[1] + (head[1] - foot[1]) * t, foot[2] + (head[2] - foot[2]) * t];
+      leafQuad(b, base, [base[0] + Math.cos(a) * len, base[1] + 0.05 + 0.14 * t, base[2] + Math.sin(a) * len], 0.085 - 0.03 * t, m.leaf, 15);
+    }
+  });
+}
+
+// The water cooler in the back west corner: a cabinet with two taps over a drip tray, the bottle upside
+// down on top, a tube of paper cups on its side. It faces the front of the room.
+export function buildCooler(b, m = M) {
+  const { x0, z0, x1, z1 } = COOLER, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, y = FLOOR_Y, up = [0, 1, 0], ua = [1, 0, 0];
+  const bx0 = x0 + 0.07, bx1 = x1 - 0.07, bz0 = z0 + 0.07, bz1 = z1 - 0.07;
+  b.box([bx0, y, bz0], [bx1, y + 0.92, bz1], m.plasticLight, { tile: 0.36, skip: 1 << 3 });
+  b.box([cx - 0.13, y + 0.56, bz0 - 0.006], [cx + 0.13, y + 0.82, bz0], m.plastic, { tile: 0.3 });
+  for (const sx of [-0.06, 0.06]) {
+    b.box([cx + sx - 0.02, y + 0.72, bz0 - 0.05], [cx + sx + 0.02, y + 0.76, bz0 - 0.006], m.plasticLight);
+    b.box([cx + sx - 0.012, y + 0.68, bz0 - 0.05], [cx + sx + 0.012, y + 0.72, bz0 - 0.03], m.plasticLight);
+  }
+  b.box([cx - 0.13, y + 0.53, bz0 - 0.09], [cx + 0.13, y + 0.56, bz0], m.metal, { tile: 0.3 });
+  b.ring([cx, y + 0.92, cz], up, ua, 0.105, 0.05, 10, m.plastic);
+  b.frustum([cx, y + 0.955, cz], up, ua, 0.06, 0.15, 0.07, 10, m.bottle);
+  b.ring([cx, y + 1.025, cz], up, ua, 0.15, 0.27, 10, m.bottle);
+  b.disc([cx, y + 1.295, cz], up, ua, 0.15, 10, m.bottle);
+  b.ring([bx1 + 0.034, y + 0.5, cz - 0.04], up, ua, 0.034, 0.34, 8, m.plasticLight);
+  b.disc([bx1 + 0.034, y + 0.84, cz - 0.04], up, ua, 0.034, 8, m.plasticLight);
+}
+
+// The printer against the back wall: two paper drawers, the engine with its slot and tray facing the room,
+// the scanner lid and a small panel on top.
+export function buildPrinter(b, m = M) {
+  const { x0, z0, x1, z1, tray } = PRINTER, y = FLOOR_Y, cx = (x0 + x1) / 2;
+  b.box([x0 + 0.03, y, z0 + 0.03], [x1 - 0.03, y + 0.5, z1], m.plasticLight, { tile: 0.5, skip: 1 << 3 });
+  for (let k = 0; k < 2; k++) {
+    const y0 = y + 0.05 + k * 0.22;
+    b.box([x0 + 0.07, y0, z0 + 0.018], [x1 - 0.07, y0 + 0.19, z0 + 0.03], m.plasticLight, { tile: 0.5 });
+    b.box([cx - 0.13, y0 + 0.12, z0 + 0.004], [cx + 0.13, y0 + 0.145, z0 + 0.018], m.plastic);
+  }
+  b.box([x0, y + 0.5, z0], [x1, y + 0.9, z1], m.plasticLight, { tile: 0.5 });
+  b.box([tray.x0, tray.y + 0.035, z0 - 0.004], [tray.x1, tray.y + 0.1, z0], m.inkFill, { edges: 0 });
+  b.box([tray.x0, tray.y - 0.02, tray.z0], [tray.x1, tray.y, z0], m.plastic, { tile: 0.4 });
+  b.box([tray.x0, tray.y, tray.z0], [tray.x1, tray.y + 0.03, tray.z0 + 0.016], m.plastic, { tile: 0.4 });
+  for (const tx of [tray.x0, tray.x1 - 0.016]) b.box([tx, tray.y, tray.z0 + 0.016], [tx + 0.016, tray.y + 0.03, z0], m.plastic);
+  b.box([x0 + 0.04, y + 0.9, z0 + 0.14], [x1 - 0.04, y + 0.98, z1 - 0.02], m.plastic, { tile: 0.5 });
+  b.box([x1 - 0.46, y + 0.9, z0 + 0.01], [x1 - 0.05, y + 0.935, z0 + 0.13], m.plastic, { tile: 0.4 });
+  b.box([x1 - 0.42, y + 0.935, z0 + 0.03], [x1 - 0.24, y + 0.94, z0 + 0.11], m.plasticLight);
+  for (let k = 0; k < 3; k++) b.box([x1 - 0.2 + k * 0.045, y + 0.935, z0 + 0.05], [x1 - 0.17 + k * 0.045, y + 0.945, z0 + 0.08], m.key);
+}
+
+// The shredder on the west wall: a bin with the cutting head on top, a slot along it.
+export function buildShredder(b, m = M) {
+  const { x0, z0, x1, z1 } = SHREDDER, y = FLOOR_Y, cx = (x0 + x1) / 2;
+  b.box([x0 + 0.035, y, z0 + 0.035], [x1 - 0.035, y + 0.56, z1 - 0.035], m.plasticLight, { tile: 0.3, skip: 1 << 3 });
+  b.box([x1 - 0.035, y + 0.14, z0 + 0.16], [x1 - 0.03, y + 0.44, z1 - 0.16], m.plastic, { tile: 0.3 });
+  b.box([x0, y + 0.56, z0], [x1, y + 0.76, z1], m.plastic, { tile: 0.3 });
+  b.box([cx - 0.022, y + 0.76, z0 + 0.09], [cx + 0.022, y + 0.763, z1 - 0.09], m.inkFill, { edges: 0 });
+  b.box([x1 - 0.1, y + 0.76, z0 + 0.06], [x1 - 0.05, y + 0.775, z0 + 0.13], m.plasticLight);
+}
+
+// One filing cabinet of the row: four drawers facing the room, each with a handle and a label nobody filled in.
+export function buildCabinet(b, k, m = M) {
+  const c = cabinetBox(k), n = 4, dh = (CABINETS.h - 0.07) / n, zm = (c.z0 + c.z1) / 2;
+  b.box([c.x0, c.y0, c.z0 + 0.005], [c.x1, c.y1, c.z1 - 0.005], m.steel, { tile: 0.45, skip: 1 << 3 });
+  for (let j = 0; j < n; j++) {
+    const y0 = c.y0 + 0.045 + j * dh, y1 = y0 + dh - 0.025;
+    b.box([c.x1, y0, c.z0 + 0.035], [c.x1 + 0.012, y1, c.z1 - 0.035], m.steel, { tile: 0.45 });
+    b.box([c.x1 + 0.012, y1 - 0.085, zm - 0.11], [c.x1 + 0.03, y1 - 0.065, zm + 0.11], m.metal);
+    b.box([c.x1 + 0.012, y1 - 0.2, zm - 0.065], [c.x1 + 0.015, y1 - 0.135, zm + 0.065], m.paper);
+  }
+}
+
+// The strip lights: metal trays on the ceiling, four to a row. The trays ride the ceiling's panel; the
+// diffusers under them (the part that glows) are their own mesh, so a row can switch.
+export function stripFittings(row) {
+  const z = STRIPS.z[row];
+  return STRIPS.x.map(cx => ({ x0: cx - STRIPS.len / 2, x1: cx + STRIPS.len / 2, z0: z - STRIPS.wide / 2, z1: z + STRIPS.wide / 2 }));
+}
+export function buildStripTrays(b, m = M) {
   const y = ROOM.y1;
-  b.box([4.9, y - 0.06, 4.25], [6.1, y, 4.65], m.metal, { tile: 0.4 });
-  b.box([4.96, y - 0.07, 4.31], [6.04, y - 0.06, 4.59], m.plasticLight, { tile: 0.36 });
+  for (let row = 0; row < STRIPS.z.length; row++) for (const f of stripFittings(row)) {
+    b.box([f.x0, y - 0.07, f.z0], [f.x1, y, f.z1], m.metal, { tile: 0.5, skip: 1 << 2 });
+  }
+}
+// lit: one flag a row.
+export function buildStripDiffusers(b, lit = []) {
+  const y = ROOM.y1 - 0.07;
+  for (let row = 0; row < STRIPS.z.length; row++) for (const f of stripFittings(row)) {
+    b.box([f.x0 + 0.05, y - 0.022, f.z0 + 0.05], [f.x1 - 0.05, y, f.z1 - 0.05], lit[row] ? GLOW.tubeOn : GLOW.tubeOff, { tile: 0.5, skip: 1 << 2 });
+  }
 }
 
 // A paper stack on the left of the desk, and a sill under the window.
@@ -548,11 +771,11 @@ export function buildBlinds(b, glow, m = M) {
   const slat = lit ? { color: mixHex('#d8d4cc', GOLD, 0.7 * glow), kind: 0, emit: 0.6 * glow, sky: 1 } : M.plasticLight;
   for (let k = 0; k < n; k++) {
     const y = top - 0.07 - k * step, c = [(x0 + x1) / 2, y, z];
-    b.box([x0, y - 0.0035, z - 0.028], [x1, y + 0.0035, z + 0.028], slat, { rot: rotX(tilt), pivot: c, tile: 0.4 });
+    b.box([x0, y - 0.0035, z - 0.028], [x1, y + 0.0035, z + 0.028], slat, { rot: rotX(tilt), pivot: c, tile: 0.62 });
   }
   b.box([x0 - 0.03, top - 0.06, z - 0.05], [x1 + 0.03, top + 0.02, z + 0.04], m.plasticLight, { tile: 0.45 });
   b.box([x0 - 0.01, bottom - 0.03, z - 0.02], [x1 + 0.01, bottom - 0.012, z + 0.02], m.plasticLight, { tile: 0.45 });
-  for (const lx of [x0 + 0.5, x1 - 0.5]) b.box([lx - 0.003, bottom - 0.02, z + 0.026], [lx + 0.003, top - 0.06, z + 0.031], m.ink, { edges: 0 });
+  for (const lx of [x0 + 0.5, (x0 + x1) / 2, x1 - 0.5]) b.box([lx - 0.003, bottom - 0.02, z + 0.026], [lx + 0.003, top - 0.06, z + 0.031], m.ink, { edges: 0 });
   b.beam([x1 - 0.2, top - 0.06, z + 0.045], [x1 - 0.2, bottom + 0.25, z + 0.045], 0.008, m.plasticLight);
 }
 
@@ -570,7 +793,7 @@ export const DRIPS = [
 ];
 export function buildDrips(b, v, outdoors = false) {
   if (!(v > 0)) return;
-  const S = SCREEN, y0 = S.y - S.h / 2, lip = y0 - 0.08, zf = BEZEL_Z + 0.003, key = D + 0.031, up = [0, 1, 0], fwd = [0, 0, 1];
+  const S = HOME_SCREEN, y0 = S.y - S.h / 2, lip = y0 - 0.08, zf = BEZEL_Z + 0.003, key = D + 0.031, up = [0, 1, 0], fwd = [0, 0, 1];
   for (const d of DRIPS) {
     const p = Math.min(1, Math.max(0, (v - d.d) / 0.62));
     if (p <= 0) continue;
@@ -678,20 +901,21 @@ export function subdivide(m, n = 2) {
   return r;
 }
 
-// Every quad split into k x k for bending only: uv, ink bits and pattern carry across, so the drawing is
-// unchanged (lines still fall on the parent's border) while a peeling sheet curls smoothly.
-export function tessellate(m, k = 4) {
-  if (!m || k <= 1) return m;
-  const q = m.vertexCount / 4, nq = q * k * k, nv = nq * 4;
+// Every quad split into ku x kv for bending only: uv, ink bits and pattern carry across, so the drawing is
+// unchanged (lines still fall on the parent's border) while a peeling sheet curls smoothly. A sheet only
+// curls along the way it rolls (a wall face's v), so the other way can stay whole.
+export function tessellate(m, ku = 4, kv = ku) {
+  if (!m || (ku <= 1 && kv <= 1)) return m;
+  const q = m.vertexCount / 4, nq = q * ku * kv, nv = nq * 4;
   const r = { position: new Float32Array(nv * 3), normal: new Int8Array(nv * 4), color: new Uint8Array(nv * 4), accent: new Uint8Array(nv * 4), face: new Uint8Array(nv * 4), light: new Uint8Array(nv * 4), index: nv > 65535 ? new Uint32Array(nq * 6) : new Uint16Array(nq * 6), vertexCount: nv, indexCount: nq * 6 };
   const CU = [0, 1, 1, 0], CV = [0, 0, 1, 1];
   let o = 0;
   for (let p = 0; p < q; p++) {
     const v0 = p * 4, flip = m.index[p * 6] === v0 + 1;
     const lerp4 = (arr, stride, c, a, b) => (1 - a) * (1 - b) * arr[v0 * stride + c] + a * (1 - b) * arr[(v0 + 1) * stride + c] + a * b * arr[(v0 + 2) * stride + c] + (1 - a) * b * arr[(v0 + 3) * stride + c];
-    for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) {
+    for (let j = 0; j < kv; j++) for (let i = 0; i < ku; i++) {
       for (let c = 0; c < 4; c++) {
-        const a = (i + CU[c]) / k, b = (j + CV[c]) / k, vi = o + c;
+        const a = (i + CU[c]) / ku, b = (j + CV[c]) / kv, vi = o + c;
         for (let t = 0; t < 3; t++) r.position[vi * 3 + t] = lerp4(m.position, 3, t, a, b);
         for (let t = 0; t < 4; t++) {
           r.normal[vi * 4 + t] = m.normal[v0 * 4 + t];
@@ -793,10 +1017,11 @@ export function peelVertex(F, tau, p, n, outP, outN, inset = 0) {
 
 // The floor sinks under the meadow from the walls inward, with a ragged edge. Returns how far a point at
 // x, z has sunk (0..1) when the floor is `tau` through its turn.
+const FLOOR_REACH = { x: 10, z: 11 };   // how far from your chair the floor is the first to go
 export function floorThreshold(x, z) {
-  const dx = (x - SEAT.x) / 3.6, dz = (z - 3.0) / 2.9, d = Math.min(1, Math.hypot(dx, dz));
+  const dx = (x - SEAT.x) / FLOOR_REACH.x, dz = (z - 3.0) / FLOOR_REACH.z, d = Math.min(1, Math.hypot(dx, dz));
   const jitter = hash2(Math.round(x * 2), Math.round(z * 2)) - 0.5;
-  return Math.min(0.95, Math.max(0.02, 0.95 - d * 0.85 + jitter * 0.18));
+  return Math.min(0.93, Math.max(0.02, 0.95 - d * 0.85 + jitter * 0.18));
 }
 export const floorSink = (x, z, tau) => smooth(floorThreshold(x, z) - 0.07, floorThreshold(x, z) + 0.07, tau);
 function hash2(x, z) { let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -843,12 +1068,37 @@ export function placement(spot) {
   return { yaw, quarter: q, position: { x: tx, y: ty, z: tz }, toWorld, toLocal, dirToWorld, cell: { x: Math.floor(s.x), y: wy, z: Math.floor(s.z) } };
 }
 
-// The furniture's boxes (office coordinates) for clicks and anything else that needs them after the ending.
-export const FURNITURE_BOXES = [
-  { part: 'computer', min: [SCREEN.x - SCREEN.w / 2 - 0.04, DESK_TOP, 2.28], max: [SCREEN.x + SCREEN.w / 2 + 0.04, SCREEN.y + SCREEN.h / 2 + 0.04, 2.86] },
-  { part: 'desk', min: [4.4, FLOOR_Y, 2.02], max: [6.6, DESK_TOP, 3.15] },
-  { part: 'chair', min: [5.2, FLOOR_Y, 3.36], max: [5.8, FLOOR_Y + 1.0, 3.98] },
-];
+// The room as the island sees it. The office stands a quarter turn and whole blocks away, so a box of the
+// room is a box of the island.
+export function boxToWorld(place, q) {
+  const a = place.toWorld({ x: q.x0, y: q.y0, z: q.z0 }), b = place.toWorld({ x: q.x1, y: q.y1, z: q.z1 });
+  return { ...q, x0: Math.min(a.x, b.x), y0: a.y, z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), y1: b.y, z1: Math.max(a.z, b.z) };
+}
+// What player/physics.js needs to walk a body across the floor, in island coordinates: get(x, y, z) is a
+// solid block id for every cell that is not the room's inside (walls, floor, ceiling, and the window too),
+// boxes are the furniture.
+export function groundFor(place) {
+  const shell = BLOCK[BLOCKS_USED.wall].id, p = { x: 0, y: 0, z: 0 };
+  return {
+    boxes: SOLIDS.map(q => boxToWorld(place, q)),
+    get(x, y, z) {
+      p.x = x + 0.5; p.y = y + 0.5; p.z = z + 0.5;
+      place.toLocal(p, p);
+      return inInterior(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) ? 0 : shell;
+    },
+  };
+}
+
+// Your own desk's boxes (office coordinates) for clicks and anything else that needs them after the ending.
+export const FURNITURE_BOXES = ['computer', 'desk', 'chair'].map(part => partBox(part, MINE));
+
+// A built mesh moved by whole distances (a desk built round HOME stood where it belongs). Returns a copy.
+export function translateMesh(m, dx = 0, dy = 0, dz = 0) {
+  if (!m) return m;
+  const position = new Float32Array(m.position);
+  for (let i = 0; i < position.length; i += 3) { position[i] += dx; position[i + 1] += dy; position[i + 2] += dz; }
+  return { ...m, position };
+}
 
 // ---------------------------------------------------------------- colour helpers
 export function mixHex(a, b, t) {

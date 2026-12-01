@@ -1,15 +1,32 @@
-// Lane O: the office, the "real world" of story mode (docs/STORY.md, docs/PHASE3.md).
+// Lane R (phase 4; lane O in phase 3): the office, the "real world" of story mode (docs/STORY.md,
+// docs/PHASE4.md): one open-plan floor, twelve identical desks, nobody there.
 //
 // createOffice(game) -> office
-//   world                    the room as a tiny voxel World (props.js), meshed with the island's mesher and
+//   world                    the room as a small voxel World (props.js), meshed with the island's mesher and
 //                            drawn with the memory material in the renderer's office look (renderer.setLayer)
-//   seat {x, y, z, yaw, pitch}                 the eye in the chair
-//   monitor {x, y, z, w, h, normal, right, up, corners}   the screen rectangle: its centre, size, the normal
+//   seat {x, y, z, yaw, pitch}                 the eye in your chair
+//   monitor {x, y, z, w, h, normal, right, up, corners}   your screen's rectangle: its centre, size, the normal
 //                            toward the chair, the in-plane axes, and corners bottom-left, bottom-right,
 //                            top-right, top-left as seen from the chair
-//   blinds {x, y, z}         the middle of the blinds behind the chair
-//   spots {lamp, cup, keyboard, clock, door, chair, screen, blinds}   points worth turning to
-//   setStage(n, opts?)       0..5: the room as the interruptions so far left it (props.js STAGES). One step
+//   blinds {x, y, z}         the middle of the blinds on the back wall, behind you
+//   bounds {x0, z0, x1, z1, floorY, ceilY}     the room's interior
+//   desks [{i, row, col, mine, seat, monitor, top}]   all twelve (row 0 is the front row, col 0 the west end)
+//   spots {...}              points worth turning to or walking to: screen, blinds, lamp, cup, keyboard,
+//                            clock, door, chair, cooler, printer, tray (where the printer's pages come out),
+//                            shredder, cabinets, gap (the floor just outside the back end of the gap behind
+//                            the cabinets; gapInside is a step inside it), plant, board, farWall (the middle
+//                            of the west wall at eye height), aisle (floor points from the printer's tray
+//                            along the aisles to your chair)
+//   things [{id, kind, x0, y0, z0, x1, y1, z1}]   what can be used, as boxes: door, clock, blinds, cooler,
+//                            printer, shredder, desk (the eleven others: desk-<i>), cabinet (cabinet-<k>),
+//                            plant, board, chair (yours)
+//   ground {get(x, y, z), boxes}   what player/physics.js needs to walk a body here: get is a solid block id
+//                            for anything that is not the room's inside (the window too), boxes are the
+//                            furniture (desks with their computers, cabinets, cooler, printer, shredder,
+//                            plant; chairs are not solid). Every box is at least 1.2 m tall, so a body with
+//                            stepUp never climbs onto a low thing.
+//   stand {x, y, z, yaw}     where your feet are when you get up from your chair: beside it, facing the desk
+//   setStage(n, opts?)       0..5: the room as the arrivals so far left it (props.js STAGES). One step
 //                            forward plays its change (the blinds glow, the flower grows, the lamp flickers
 //                            out and the paint drips); any other jump, or opts.instant, sets it at once.
 //                            Returns a Promise that resolves when the step has played. Stage 5 keeps stage
@@ -24,7 +41,7 @@
 //                            meadow; the island shows around the office (renderer.setReveal). At 1 the
 //                            desk is left standing in the meadow (placeMeadowDesk)
 //   playEnding(seconds)      the peel by itself, 0 to 1 (tests; the story drives props.peel); a Promise
-//   placeMeadowDesk()        the desk, chair and computer (with the lamp, the cup and whatever paint is on
+//   placeMeadowDesk()        your desk, chair and computer (with the lamp, the cup and whatever paint is on
 //                            them) join the island as a lit prop at places.meadowDesk; the office is gone.
 //                            Also happens by itself when the peel ends or the story is found done (a save
 //                            from after the ending)
@@ -33,10 +50,11 @@
 //                            Once placed, the desk with its computer is a solid box in game.world.boxes.
 //   update(dt)               every frame (main.js), cheap: animations and, when something changed, a rebuild
 //
-// The whole office stands in the island's own coordinates: its chair is the meadow desk's cell
-// (places.meadowDesk), its yaw that spot's yaw snapped to a quarter turn. In the office layer only the
-// office is drawn, so nothing of the island shows until the walls peel; then the meadow is simply there.
-// Coordinates the other lanes read (seat, monitor, blinds, spots, meadowDesk) are island coordinates.
+// The whole office stands in the island's own coordinates: your desk is on the meadow desk's cell
+// (places.meadowDesk), the room's yaw that spot's yaw snapped to a quarter turn. In the office layer only
+// the office is drawn, so nothing of the island shows until the walls peel; then the meadow is simply there.
+// Everything the other lanes read (seat, monitor, blinds, bounds, desks, spots, things, ground, stand,
+// meadowDesk) is in island coordinates; the room is axis-aligned there, so a box in the room is a box there.
 import * as THREE from 'three';
 import { meshChunk } from '../render/mesher.js';
 import { displayOut, palette } from '../render/shared.js';
@@ -182,7 +200,8 @@ export function createOffice(game) {
   function lit(key) {
     let g = grids.get(key);
     if (g) return g;
-    const src = [O.LIGHTS.monitor];
+    const src = O.DESKS.map(d => O.monitorSource(d));
+    for (let r = 0; r < O.STRIPS.z.length; r++) src.push(...O.stripSources(r));
     if (key & LIGHT_KEYS.lamp) src.push(O.LIGHTS.lamp);
     if (key & LIGHT_KEYS.window) src.push(...O.windowSources());
     const grid = O.officeLight(world, src);
@@ -192,7 +211,10 @@ export function createOffice(game) {
   }
   const split = O.splitShell(lit(1).shell);
   // what each panel carries with it when it peels
-  const ATTACHED = { front: O.buildClock, east: O.buildDoor, back: O.buildSill, ceiling: O.buildCeilingLight, west: O.buildCalendar };
+  const ATTACHED = {
+    front: O.buildClock, back: O.buildSill, east: b => { O.buildDoor(b); O.buildBoard(b); },
+    ceiling: b => { O.buildStripTrays(b); O.buildStripDiffusers(b, O.STRIPS.z.map(() => true)); },
+  };
   function panelData(key, k) {
     const g = lit(key), id = 'panel:' + k;
     if (!g.cache.has(id)) {
@@ -200,16 +222,24 @@ export function createOffice(game) {
       if (ATTACHED[k]) ATTACHED[k](b);
       // the shell's faces drawn at half a block (a room seen up close), and finer still to bend smoothly
       const sheet = O.subdivide(O.pickQuads(g.shell, split[k]), 2);
-      g.cache.set(id, O.concatMeshes([k === 'floor' ? sheet : O.tessellate(sheet, 4), b.finish()]));
+      g.cache.set(id, O.concatMeshes([k === 'floor' ? sheet : O.tessellate(sheet, 1, 4), b.finish()]));
     }
     return g.cache.get(id);
   }
   function furnitureData(key) {
     const g = lit(key);
     if (!g.cache.has('furniture')) {
+      // every desk is built round props.js HOME and stood on its own column; only yours has the lamp and the cup
+      const parts = O.DESKS.map(d => {
+        const b = O.createBuilder((x, y, z) => g.sample(x + d.dx, y, z + d.dz));
+        O.buildDesk(b); O.buildChair(b); O.buildComputer(b); O.buildPaper(b);
+        if (d.mine) { O.buildLamp(b, !!(key & LIGHT_KEYS.lamp)); O.buildCup(b); }
+        return O.translateMesh(b.finish(), d.dx, 0, d.dz);
+      });
       const b = O.createBuilder(g.sample);
-      O.buildDesk(b); O.buildChair(b); O.buildComputer(b); O.buildLamp(b, !!(key & LIGHT_KEYS.lamp)); O.buildCup(b); O.buildPaper(b);
-      g.cache.set('furniture', b.finish());
+      O.buildCooler(b); O.buildPrinter(b); O.buildShredder(b); O.buildPlant(b);
+      for (let k = 0; k < O.CABINETS.n; k++) O.buildCabinet(b, k);
+      g.cache.set('furniture', O.concatMeshes([...parts, b.finish()]));
     }
     return g.cache.get('furniture');
   }
@@ -232,12 +262,13 @@ export function createOffice(game) {
   { const b = O.createBuilder(); O.buildFlower(b); flower.set(b.finish()); }
   flower.mesh.position.set(O.CUP_RIM.x, O.CUP_RIM.y, O.CUP_RIM.z);
   flower.mesh.visible = false;
+  drips.mesh.position.set(O.MINE.dx, 0, O.MINE.dz);      // built round HOME, like the desk they run down
   // light from the blinds: bars on the wall in front of you and on the floor behind you
   const stripeWall = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.3), stripeMaterial(time));
   stripeWall.position.set(O.SEAT.x + 0.1, O.ROOM.y1 - 0.68, O.ROOM.z0 + 0.006);
-  const stripeFloor = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.1), stripeMaterial(time));
+  const stripeFloor = new THREE.Mesh(new THREE.PlaneGeometry(O.BLINDS.x1 - O.BLINDS.x0 + 0.4, 3.0), stripeMaterial(time));
   stripeFloor.rotation.x = -Math.PI / 2;
-  stripeFloor.position.set(O.SEAT.x, O.FLOOR_Y + 0.004, O.ROOM.z1 - 1.15);
+  stripeFloor.position.set(O.SPOTS.blinds.x, O.FLOOR_Y + 0.004, O.ROOM.z1 - 1.6);
   stripeFloor.material.uniforms.uSlant.value = -0.2; stripeFloor.material.uniforms.uBars.value = 6;
   for (const m of [stripeWall, stripeFloor]) { m.renderOrder = 4; m.frustumCulled = false; m.visible = false; root.add(m); }
   const tex = typeof document !== 'undefined' ? radialTexture() : null;
@@ -324,7 +355,7 @@ export function createOffice(game) {
   }
   function restingLeaf() {
     const l = newLeaf();
-    Object.assign(l, { x: 4.2 + rand() * 2.6, z: 5.2 + rand() * 1.5, y: O.FLOOR_Y + 0.004, landed: true });
+    Object.assign(l, { x: O.BLINDS.x0 + 0.4 + rand() * (O.BLINDS.x1 - O.BLINDS.x0 - 0.8), z: O.ROOM.z1 - 2.6 + rand() * 1.9, y: O.FLOOR_Y + 0.004, landed: true });
     return l;
   }
   function stepLeaves(dt) {
@@ -340,7 +371,7 @@ export function createOffice(game) {
       moving = true;
       l.t += dt;
       if (!l.x0) l.x0 = l.x;
-      l.y += l.vy * dt; l.z = Math.max(O.ROOM.z0 + 2.4, l.z + l.vz * dt);
+      l.y += l.vy * dt; l.z = Math.max(O.ROOM.z1 - 2.8, l.z + l.vz * dt);
       l.x = l.x0 + Math.sin(l.t * l.freq + l.ph) * l.amp;
       l.vy = -(0.08 + 0.1 * (0.5 + 0.5 * Math.cos(l.t * l.freq * 2 + l.ph)));   // it hangs at the top of each swing
       l.tilt = Math.sin(l.t * l.freq + l.ph) * 0.7; l.roll = 0; l.yaw += l.spin * dt;
@@ -384,7 +415,7 @@ export function createOffice(game) {
     O.buildDesk(b); O.buildChair(b); O.buildComputer(b, O.M, O.GLOW.screenOut); O.buildLamp(b, false); O.buildCup(b); O.buildPaper(b);
     O.buildDrips(b, S.drips, true);
     const s = new Slot(R.materials.solid, g, { shadow: true });
-    s.set(b.finish());
+    s.set(O.translateMesh(b.finish(), O.MINE.dx, 0, O.MINE.dz));
     if (S.flowerOn || S.flowerT > 0) {
       const bf = O.createBuilder(() => [255, 0]); O.buildFlower(bf, true);
       const f = new Slot(R.materials.solid, g, { shadow: true }); f.set(bf.finish());
@@ -563,18 +594,27 @@ export function createOffice(game) {
     rebuildDrips();
   }
 
-  const monitorRect = () => {
-    const c = W(O.SCREEN), n = place.dirToWorld({ x: 0, y: 0, z: 1 }), r = place.dirToWorld({ x: 1, y: 0, z: 0 });
-    const { w, h } = O.SCREEN, corner = (a, b) => ({ x: c.x + r.x * a * w / 2, y: c.y + b * h / 2, z: c.z + r.z * a * w / 2 });
+  // ---------------------------------------------------------------- what the other lanes read (island space)
+  const monitorRect = sc => {
+    const c = W(sc), n = place.dirToWorld({ x: 0, y: 0, z: 1 }), r = place.dirToWorld({ x: 1, y: 0, z: 0 });
+    const { w, h } = sc, corner = (a, b) => ({ x: c.x + r.x * a * w / 2, y: c.y + b * h / 2, z: c.z + r.z * a * w / 2 });
     return { x: c.x, y: c.y, z: c.z, w, h, normal: n, right: r, up: { x: 0, y: 1, z: 0 }, corners: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)] };
   };
-  const seatW = W(O.SEAT);
+  const seatIn = d => { const s = O.seatOf(d), w = W(s); return { x: w.x, y: w.y, z: w.z, yaw: place.yaw + s.yaw, pitch: s.pitch }; };
+  const boxW = q => O.boxToWorld(place, q);
+  const inside = boxW({ x0: O.ROOM.x0, y0: O.ROOM.y0, z0: O.ROOM.z0, x1: O.ROOM.x1, y1: O.ROOM.y1, z1: O.ROOM.z1 });
+  const standW = W(O.STAND);
   const office = {
     world, root, placement: place,
-    seat: { x: seatW.x, y: seatW.y, z: seatW.z, yaw: place.yaw + O.SEAT.yaw, pitch: O.SEAT.pitch },
-    monitor: monitorRect(),
+    seat: seatIn(O.MINE),
+    monitor: monitorRect(O.SCREEN),
     blinds: W(O.SPOTS.blinds),
-    spots: Object.fromEntries(Object.entries(O.SPOTS).map(([k, v]) => [k, W(v)])),
+    bounds: { x0: inside.x0, z0: inside.z0, x1: inside.x1, z1: inside.z1, floorY: inside.y0, ceilY: inside.y1 },
+    desks: O.DESKS.map(d => ({ i: d.i, row: d.row, col: d.col, mine: d.mine, seat: seatIn(d), monitor: monitorRect(O.screenOf(d)), top: W({ x: d.x, y: O.DESK_TOP, z: d.z }).y })),
+    spots: { ...Object.fromEntries(Object.entries(O.SPOTS).map(([k, v]) => [k, W(v)])), aisle: O.AISLE.map(p => W(p)) },
+    things: O.THINGS.map(boxW),
+    ground: O.groundFor(place),
+    stand: { x: standW.x, y: standW.y, z: standW.z, yaw: place.yaw + O.STAND.yaw },
     meadowDesk,
     setStage, update, placeMeadowDesk, hitMeadowDesk, playEnding,
     props: { blindsGlow, cupFlower, drips: setDrips, lamp, peel, dawn },
