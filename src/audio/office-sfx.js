@@ -8,6 +8,7 @@
 // hertz is close to a random walk, and a short burst of it can be four times louder one time than the next.
 //
 //   office:key, office:click   your own keyboard and mouse (phase 3)
+//   office:stamp               a rubber stamp landing on paper on the desk (phase 5's stamp chore)
 //   office:clack               a strip-light row's relay: heavy, close, with the big low room answering once
 //   office:flicker             a tube catching: the buzz stutters a few times, then holds (the lights coming on)
 //   office:step                a footstep on carpet
@@ -190,6 +191,19 @@ export const OFFICE_SOUNDS = {
     burst(v, v.out, { t, type: 'highpass', f: 3800 * r, q: 0.8, peak: 0.42, a: 0.0008, d: 0.007, buf: 'white' });
     tone(v, v.out, { f: 2100 * r, t, peak: 0.018, a: 0.0008, d: 0.01 });
     burst(v, v.out, { t: t + 0.055, type: 'highpass', f: 4300 * r, q: 0.8, peak: 0.16, a: 0.0008, d: 0.005, buf: 'white' });
+  },
+
+  // A rubber stamp landing on an invoice on the desk (the stamp chore: ctx.play('office:stamp'), like the
+  // click): a soft dull thunk of rubber on a pad of paper, the sheet slapped flat under it, one knock of the
+  // wooden handle, and nothing after. Under your hand, so not placed in the room.
+  'office:stamp'(E, o) {
+    const r = vary(0.05), v = begin(E, o, { bus: 'ui', peak: 0.16, dur: 0.25, wet: 0, jitter: 0.002 });
+    if (!v) return;
+    const t = v.t;
+    burst(v, v.out, { t, f: 230 * r, q: 1.1, peak: 0.55, a: 0.002, d: 0.06 });
+    tone(v, v.out, { f: 135 * r, f2: 92 * r, t, peak: 0.12, a: 0.002, d: 0.07 });
+    burst(v, v.out, { t: t + 0.003, f: 1700 * r, q: 0.7, peak: 0.22, a: 0.001, d: 0.03, buf: 'white' });
+    tone(v, v.out, { f: 410 * r, t: t + 0.002, peak: 0.03, a: 0.001, d: 0.025 });
   },
 
   // A row of strip lights switching: the contacts' tick, the armature's clack and its bounce, and the

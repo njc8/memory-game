@@ -368,8 +368,14 @@ test('the errand\'s sounds are in the office table: dry, and the job light the q
     for (const v of asked[n]) { assert.equal(v.wet, 0, n + ' is dry'); assert.ok(v.pos && v.pos.x === 1, n + ' is placed at the machine'); }
   }
   assert.equal(asked['office:whir'].length, 3, 'start, one page, stop');
+  // the stamp chore's rubber stamp: under your hand like the mouse's click (the ui bus, not placed), dry
+  current = 'office:stamp'; OFFICE_SOUNDS['office:stamp'](E, {});
+  assert.equal(asked['office:stamp'].length, 1);
+  assert.equal(asked['office:stamp'][0].bus, 'ui');
+  assert.equal(asked['office:stamp'][0].wet, 0);
+  assert.equal(asked['office:stamp'][0].pos, null, 'not placed in the room');
   const { SOUNDS } = await import('../src/audio/sfx.js').catch(() => ({ SOUNDS: null }));
-  if (SOUNDS) for (const n of ['office:job', 'office:whir', 'office:shred']) assert.equal(typeof SOUNDS[n], 'function', n + ' is a named sound game.audio.play can play');
+  if (SOUNDS) for (const n of ['office:stamp', 'office:job', 'office:whir', 'office:shred']) assert.equal(typeof SOUNDS[n], 'function', n + ' is a named sound game.audio.play can play');
   const peak = n => Math.max(...asked[n].map(v => v.peak));
   assert.ok(peak('office:job') < peak('office:shred') && peak('office:job') <= 0.03, 'the tick is barely there');
 });
