@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createInteraction, chooseTarget, needsTierFor, viewDirection } from '../src/player/interaction.js';
+import { createInteraction, chooseTarget, needsTierFor, raycastSketch, viewDirection } from '../src/player/interaction.js';
 import { createAuthority } from '../src/core/authority.js';
 import { items } from '../src/items/items.js';
 import { createInventory } from '../src/items/inventory.js';
@@ -51,6 +51,23 @@ function chestSetup({ open = true, ...opts } = {}) {
   return s;
 }
 const HOST = () => configFor(parseLaunch('?mode=host'));
+// Story mode's sketched cells: game.sketch as lane S provides it. `fill` keeps its calls and, like the story,
+// turns the cell into planks (unless `place` is false: then the cell stays sketched).
+function sketchSetup(cells, { place = true, ...opts } = {}) {
+  const s = setup(opts);
+  const key = (x, y, z) => x + ',' + y + ',' + z;
+  s.cells = new Set(cells.map(c => key(...c)));
+  s.fills = [];
+  s.game.sketch = {
+    has: (x, y, z) => s.cells.has(key(x, y, z)),
+    fill: (x, y, z, id) => {
+      s.fills.push([x, y, z, id]);
+      if (place) { s.cells.delete(key(x, y, z)); s.world.set(x, y, z, BLOCK.oak_planks.id, { by: id }); }
+    },
+  };
+  return s;
+}
+const lastHighlight = s => s.fx.calls.filter(c => c[0] === 'setHighlight').at(-1)[1];
 
 test('viewDirection matches the YXZ camera: yaw 0 looks along -z, pitch up looks up', () => {
   const d = viewDirection(0, 0);
@@ -72,6 +89,41 @@ test('chooseTarget: entities first, never through a closer block, always through
   assert.equal(chooseTarget(e, null), 'entity');
   assert.equal(chooseTarget(null, { dist: 3 }), 'block');
   assert.equal(chooseTarget(null, null), null);
+});
+
+test('chooseTarget: a sketched cell wins over the block behind it, but not over a creature in front', () => {
+  const sketch = { dist: 2 }, near = { entity: { id: 'e1' }, dist: 1 }, far = { entity: { id: 'e1' }, dist: 2.5 };
+  assert.equal(chooseTarget(null, { dist: 3 }, BLOCK.dirt, sketch), 'sketch');
+  assert.equal(chooseTarget(null, null, null, sketch), 'sketch', 'against the open sky');
+  assert.equal(chooseTarget(null, { dist: 1 }, BLOCK.tall_grass, sketch), 'sketch', 'grass in front does not hide it');
+  assert.equal(chooseTarget(near, { dist: 3 }, BLOCK.dirt, sketch), 'entity', 'a creature in front is hit');
+  assert.equal(chooseTarget(far, { dist: 3 }, BLOCK.dirt, sketch), 'sketch', 'a creature behind is not in the way');
+  assert.equal(chooseTarget({ entity: { id: 'e1' }, dist: 1.5 }, { dist: 1 }, BLOCK.torch, sketch), 'block', 'as without a sketch: the torch hides the creature');
+});
+
+test('raycastSketch: the first sketched cell before any solid block, within reach', () => {
+  const world = flatWorld();
+  for (let x = 0; x < 32; x++) for (let y = 10; y <= 13; y++) world.setRaw(x, y, 14, BLOCK.dirt.id);
+  const eye = { x: 16.5, y: 11.62, z: 16.5 }, north = { x: 0, y: 0, z: -1 };
+  const of = (...cells) => { const set = new Set(cells.map(c => c.join(','))); return { has: (x, y, z) => set.has(x + ',' + y + ',' + z) }; };
+  const hit = raycastSketch(world, of([16, 11, 15]), eye, north, 5.5);
+  assert.deepEqual([hit.x, hit.y, hit.z], [16, 11, 15]);
+  assert.ok(Math.abs(hit.dist - 0.5) < 1e-9, 'where the ray enters the cell: ' + hit.dist);
+  assert.equal(raycastSketch(world, of([16, 11, 13]), eye, north, 5.5), null, 'behind the wall');
+  assert.equal(raycastSketch(world, of([16, 11, 14]), eye, north, 5.5), null, 'a cell that holds a solid block is not sketched any more');
+  assert.equal(raycastSketch(world, of([15, 11, 15]), eye, north, 5.5), null, 'beside the ray');
+  assert.equal(raycastSketch(world, of([16, 11, 15]), eye, north, 0.4), null, 'out of reach');
+  assert.equal(raycastSketch(world, of(), eye, north, 5.5), null);
+  world.setRaw(16, 11, 15, BLOCK.tall_grass.id);
+  assert.ok(raycastSketch(world, of([16, 11, 15]), eye, north, 5.5), 'grass growing in the cell does not fill it');
+  world.setRaw(16, 11, 15, AIR); world.setRaw(16, 11, 16, BLOCK.torch.id);
+  assert.deepEqual(raycastSketch(world, of([16, 11, 15]), eye, north, 5.5).x, 16, 'a torch in front does not stop the ray');
+  // the cell the eye is in never counts, so the cells beyond it can be reached
+  const both = raycastSketch(world, of([16, 11, 16], [16, 11, 15]), eye, north, 5.5);
+  assert.deepEqual([both.x, both.y, both.z], [16, 11, 15]);
+  assert.equal(raycastSketch(world, of([16, 11, 16]), eye, north, 5.5), null);
+  const down = raycastSketch(world, of([16, 10, 16]), eye, { x: 0, y: -1, z: 0 }, 5.5);
+  assert.deepEqual([down.x, down.y, down.z], [16, 10, 16], 'the cell at your feet does count');
 });
 
 test('needsTierFor: the tier a block needs when the held tool cannot harvest it', () => {
@@ -481,6 +533,146 @@ test('a chest: the click has to end on the chest it began on', () => {
   on.inp.release('left');
   run(on.game, DT, { interaction: on.it });
   assert.deepEqual(on.opened, [], 'a press that began on the dirt is not a click on the chest');
+});
+
+test('sketched cells: one in front of a wall is the target, outlined like a block; one behind a wall is not', () => {
+  const s = sketchSetup([[16, 11, 15]]);
+  run(s.game, DT, { interaction: s.it });
+  const t = s.it.target;
+  assert.equal(t.kind, 'sketch');
+  assert.deepEqual([t.x, t.y, t.z], [16, 11, 15]);
+  assert.ok(Math.abs(t.dist - 0.5) < 1e-9);
+  assert.deepEqual(lastHighlight(s), { x: 16, y: 11, z: 15 });
+  const before = s.fx.calls.length;
+  run(s.game, 0.5, { interaction: s.it });
+  assert.equal(s.fx.calls.length, before, 'the highlight is not re-sent every frame');
+  assert.equal(s.it.target, t, 'and the target object is kept while it does not change');
+
+  const behind = sketchSetup([[16, 11, 13]]);
+  run(behind.game, DT, { interaction: behind.it });
+  assert.equal(behind.it.target.kind, 'block');
+  assert.deepEqual([behind.it.target.x, behind.it.target.y, behind.it.target.z], [16, 11, 14], 'the wall, as always');
+  behind.inp.click('left');
+  run(behind.game, 0.6, { interaction: behind.it });
+  assert.deepEqual(behind.fills, []);
+  assert.equal(behind.world.get(16, 11, 14), AIR, 'and the wall breaks as always');
+  run(behind.game, 0.3, { interaction: behind.it });
+  assert.equal(behind.it.target.kind, 'sketch', 'with the wall gone the cell behind it can be reached');
+
+  const none = sketchSetup([[16, 11, 15]]);
+  none.game.sketch = null;
+  run(none.game, DT, { interaction: none.it });
+  assert.equal(none.it.target.kind, 'block', 'no sketch, no sketched cells');
+});
+
+test('sketched cells: a press of either button fills the cell once, and does nothing else', () => {
+  for (const button of ['left', 'right']) {
+    for (const held of [null, 'wood_axe', 'cobblestone']) {
+      const s = sketchSetup([[16, 11, 15]], { held });
+      s.inp.click(button);
+      run(s.game, DT, { interaction: s.it });
+      assert.deepEqual(s.fills, [[16, 11, 15, 'local']], button + ' with ' + held);
+      assert.equal(s.swings.length, 1, 'the hand swings at it');
+      // Still holding: the cell is planks now, in the crosshair, and the wall stands behind it.
+      run(s.game, 2.5, { interaction: s.it });
+      assert.equal(s.it.target.kind, 'block');
+      assert.equal(s.fills.length, 1, 'no repeat while held');
+      assert.equal(s.world.get(16, 11, 15), BLOCK.oak_planks.id, 'the same hold does not break what it filled');
+      assert.equal(s.world.get(16, 11, 16), AIR, 'or build onto it');
+      assert.equal(s.it.breaking, null);
+      assert.equal(s.swings.length, 1);
+      assert.deepEqual(s.game.sounds, [], 'no tap, no swipe, no placing: the story makes the fill\'s own sound');
+      assert.ok(!s.fx.calls.some(c => c[0] === 'popBlock' || c[0] === 'burst' || (c[0] === 'setBreaking' && c[1])));
+      // Let go and press again: the button is its ordinary self.
+      s.inp.release(button);
+      run(s.game, DT, { interaction: s.it });
+      s.inp.click(button);
+      run(s.game, 2, { interaction: s.it });
+      if (button === 'left' && held !== 'cobblestone') assert.equal(s.world.get(16, 11, 15), AIR, 'a new hold breaks it');
+      else assert.equal(s.world.get(16, 11, 15), BLOCK.oak_planks.id);
+    }
+  }
+});
+
+test('sketched cells: at most one fill every 0.15 s, however the buttons are pressed', () => {
+  const s = sketchSetup([[16, 11, 15]], { place: false });   // the cell stays sketched, so it can be clicked again
+  s.inp.click('left'); s.inp.click('right');
+  run(s.game, DT, { interaction: s.it });
+  assert.equal(s.fills.length, 1, 'both buttons in one frame are one fill');
+  s.inp.release('left'); s.inp.release('right');
+  run(s.game, 0.08, { interaction: s.it });
+  s.inp.click('left');
+  run(s.game, DT, { interaction: s.it });
+  assert.equal(s.fills.length, 1, 'a second press 0.1 s later is too soon');
+  run(s.game, 0.5, { interaction: s.it });
+  assert.equal(s.fills.length, 1, 'and holding it does not fill later');
+  s.inp.release('left');
+  run(s.game, DT, { interaction: s.it });
+  s.inp.click('right');
+  run(s.game, DT, { interaction: s.it });
+  assert.equal(s.fills.length, 2);
+  assert.equal(s.it.target.kind, 'sketch');
+  assert.equal(s.it.breaking, null);
+  assert.equal(s.game.sounds.length, 0, 'none of those presses did anything else');
+});
+
+test('sketched cells: a held button that slides onto one does not fill it, and breaks nothing through it', () => {
+  const s = sketchSetup([[15, 11, 15]]);
+  holdLeft(s);                                           // on the wall, straight ahead
+  run(s.game, 0.2, { interaction: s.it });
+  assert.ok(s.it.breaking);
+  s.game.renderer.camera.rotation.set(0, 0.5, 0);        // the ray now crosses the sketched cell (15, 11, 15)
+  run(s.game, 1, { interaction: s.it });
+  assert.equal(s.it.target.kind, 'sketch');
+  assert.deepEqual(s.fills, []);
+  assert.equal(s.it.breaking, null);
+  assert.equal(s.world.get(15, 11, 14), BLOCK.dirt.id, 'the wall behind the outline is out of reach of the hold');
+});
+
+test('sketched cells: a creature in front is hit instead; grass never hides a cell', () => {
+  const s = sketchSetup([[16, 11, 15]], { held: 'wood_sword' });
+  const hits = [];
+  const blot = { id: 'blot-1', type: 'blot' };
+  let dist = 0.3;                                        // between the eye and the cell (0.5 m away)
+  s.game.entities = { raycast: () => ({ entity: blot, dist }), damage: (id, n) => { hits.push([id, n]); return true; }, occupies: () => false };
+  s.inp.click('left');
+  run(s.game, DT, { interaction: s.it });
+  assert.equal(s.it.target.kind, 'entity');
+  assert.deepEqual(hits, [['blot-1', 4]]);
+  assert.deepEqual(s.fills, []);
+  s.inp.release('left');
+  dist = 1.2;                                            // now it stands behind the cell
+  run(s.game, 0.5, { interaction: s.it });
+  assert.equal(s.it.target.kind, 'sketch');
+  s.inp.click('left');
+  run(s.game, DT, { interaction: s.it });
+  assert.equal(hits.length, 1, 'the click goes to the cell');
+  assert.equal(s.fills.length, 1);
+
+  const g = sketchSetup([[16, 11, 15]]);
+  g.world.setRaw(16, 11, 15, BLOCK.tall_grass.id);       // grass grew in the gap
+  run(g.game, DT, { interaction: g.it });
+  assert.equal(g.it.target.kind, 'sketch');
+  g.inp.click('left');
+  run(g.game, DT, { interaction: g.it });
+  assert.equal(g.fills.length, 1, 'the click fills the cell instead of plucking the grass');
+});
+
+test('sketched cells: a sketch that throws is reported once and ignored, and the game plays on', () => {
+  const s = sketchSetup([[16, 11, 15]]);
+  s.game.sketch = { has() { throw new Error('boom'); }, fill() { throw new Error('boom'); } };
+  const errors = [], was = console.error;
+  console.error = (...a) => errors.push(a);
+  try {
+    run(s.game, 0.2, { interaction: s.it });
+    assert.equal(s.it.target.kind, 'block');
+    assert.equal(errors.length, 1);
+    s.game.sketch = { has: (x, y, z) => x === 16 && y === 11 && z === 15, fill() { throw new Error('boom'); } };
+    s.inp.click('left');
+    assert.doesNotThrow(() => run(s.game, 0.2, { interaction: s.it }));
+    assert.equal(errors.length, 2);
+    assert.equal(s.it.breaking, null);
+  } finally { console.error = was; }
 });
 
 test('place: tall grass gives way; non-block items place nothing', () => {
