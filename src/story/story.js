@@ -28,7 +28,7 @@ import {
 } from './triggers.js';
 import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell } from './route.js';
 import { ARRIVALS } from './arrivals.js';
-import { lineFor } from './office-words.js';
+import { OPENING, lineFor } from './office-words.js';
 import { createOfficeUi } from '../ui/office-ui.js';
 
 export { ITEM_IDS } from './triggers.js';
@@ -335,6 +335,30 @@ export function createStory(game, places = game.places) {
       const c = CHAPTERS[3].time;
       if (T.t >= c.holdFrom && T.t < 0.9) T.speed = Math.max(0, Math.min(1, (c.holdAt - T.t) / (c.holdAt - c.holdFrom)));
     } else if (ch === 4 && dawn.reachedDawn && T.speed !== 1) T.speed = 1;
+  }
+
+  // ---------------------------------------------------------------- the opening
+  // A fresh story only: black, the two lines of exposition one after the other, then the strip lights
+  // stutter on over the floor, the computer wakes and the first stretch begins. You are held in the chair
+  // for it. It is chapter 0: a save from in here starts the story again, any later one skips it.
+  function startOpening() {
+    cancel();
+    state.chapter = 0;
+    state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
+    setStep('opening');
+    flip('office');
+    stage(0, true);
+    poke(cinema, 'seat');
+    run(async () => {
+      poke(walker, 'lock', true);
+      hold('chair', () => poke(walker, 'lock', false));
+      hold('opening', () => poke(ui, 'showOpening', []));       // cut off: the black lifts at once
+      await cue(ui, 'showOpening', [OPENING], STORY.opening.lines);
+      release('opening');
+      await cue(props, 'lightsOn', [STORY.opening.lights], STORY.opening.lights);
+      await wait(STORY.opening.after);
+      begin(1, false);
+    }, () => begin(1, false));
   }
 
   // ---------------------------------------------------------------- the office stretch
@@ -733,7 +757,7 @@ export function createStory(game, places = game.places) {
   // ---------------------------------------------------------------- boot
   // Story mode starts in the office (docs/PHASE3.md). A fresh story begins on the first frame of play;
   // a saved one (fromJSON) at the start of its chapter, or free after the ending.
-  let pendingBegin = null;
+  let pendingBegin = null, skipOpening = false;
   // (the player keeps the place main.js gave it: a fresh story puts you in the yard on the first way in)
   state.layer = 'office';
   game.layer = 'office';
@@ -753,7 +777,7 @@ export function createStory(game, places = game.places) {
       dt *= hurry;
       clock += dt;
       if (pendingBegin) { const b = pendingBegin; pendingBegin = null; begin(b.chapter, b.restored); }
-      else if (state.step === 'start') begin(1, false);
+      else if (state.step === 'start') { if (skipOpening) begin(1, false); else startOpening(); }
       tickTimers();
       tickTweens(dt);
       if (state.step === 'office') updateOffice(dt);
@@ -799,24 +823,29 @@ export function createStory(game, places = game.places) {
         free(true);
         return true;
       }
-      // the start of the chapter: its office stretch, with the office as the earlier chapters left it
-      const start = Math.max(1, ch);
-      state.chapter = start; state.step = 'office'; state.done = false;
+      state.done = false;
       state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
       flip('office');
-      pendingBegin = { chapter: start, restored: true };
+      // saved before the story began (during the opening): it begins as a fresh one does
+      if (ch < 1) { state.chapter = 0; state.step = 'start'; pendingBegin = null; return true; }
+      // the start of the chapter: its office stretch, with the office as the earlier arrivals left it
+      state.chapter = ch; state.step = 'office';
+      pendingBegin = { chapter: ch, restored: true };
       return true;
     },
 
     // Debug hooks (?debug, lane C's e2e): move the story along without playing it.
     debug: {
-      office() { forceOffice = true; },                       // end the office stretch now
+      // end the office stretch now (and the opening, if it is still playing)
+      office() { if (state.step === 'opening') begin(1, false); forceOffice = true; },
       play() { if (state.step === 'window') played = true; },  // as if Play was clicked on the game window
       goal() { if (state.step === 'play') forceGoal = true; }, // the chapter's goal is met
       hurry(k = 1) { hurry = Number(k) > 0 ? Number(k) : 1; }, // the story's own clock runs k times faster
       // whatever the story is waiting for, now
       skip() {
-        if (state.step === 'start' || state.step === 'office') forceOffice = true;
+        if (state.step === 'start') skipOpening = true;
+        else if (state.step === 'opening') begin(1, false);
+        else if (state.step === 'office') forceOffice = true;
         else if (state.step === 'window') played = true;
         else if (state.step === 'play') forceGoal = true;
         else for (const w of timers) w.at = clock;

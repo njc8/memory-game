@@ -154,6 +154,10 @@ async function until(s, pred, max = 120, dt = 1 / 20) {
   assert.fail('timed out waiting (' + max + ' s): chapter ' + s.story.state.chapter + ' step ' + s.story.state.step);
 }
 const step = s => s.story.state.step;
+// Through the opening (a fresh story) to the first frame of the office stretch.
+async function boot(s) {
+  await until(s, () => step(s) === 'office', 40);
+}
 // The player gets up (as a W keydown does through lane C's walker) and walks somewhere on the floor.
 function walkTo(s, at) {
   const w = s.game.walker;
@@ -173,35 +177,110 @@ async function outOfChapter(s, next) {
   await until(s, () => s.story.state.chapter === next && step(s) === 'office', 40);
 }
 
-test('the story starts in the office, seated, with the desktop open', async () => {
+test('a fresh story opens on black: the two lines, then the lights stutter on and the computer wakes', async () => {
   const s = setup();
   assert.equal(s.game.layer, 'office');
   assert.equal(s.story.state.chapter, 0);
   assert.ok('chapter' in s.story.state, 'the HUD hushes its own goal line when it sees a chapter');
   await run(s, 0.1);
+  assert.equal(step(s), 'opening');
+  assert.equal(s.story.state.chapter, 0, 'the story has not begun yet');
+  assert.deepEqual(calls(s, 'showOpening'), [['showOpening', ['It has been Tuesday for eleven years.', 'I don\'t remember what I was like before.']]]);
+  assert.deepEqual(calls(s, 'lock'), [['lock', true]], 'held in the chair');
+  assert.ok(!s.names().includes('desktop.open'), 'the computer is still asleep');
+  await boot(s);
   assert.equal(s.story.state.chapter, 1);
-  assert.equal(step(s), 'office');
-  assert.deepEqual(s.rec.calls.find(c => c[0] === 'setStage'), ['setStage', 0]);
-  assert.ok(s.names().includes('seat') && s.names().includes('desktop.open'));
+  assert.deepEqual(calls(s, 'lightsOn'), [['lightsOn', STORY.opening.lights]]);
+  assert.equal(STORY.opening.lights, 2.5);
+  assert.deepEqual(calls(s, 'lock'), [['lock', true], ['lock', false]], 'and let go when it is over');
+  const n = s.names(), at = name => n.indexOf(name);
+  assert.ok(at('showOpening') > at('lock') && at('lightsOn') > at('showOpening') && at('desktop.open') > at('lightsOn'), n.join(' '));
+  assert.ok(n.indexOf('lock', at('lock') + 1) < at('desktop.open'), 'free to stand up by the time the computer is on');
+  assert.deepEqual(calls(s, 'setStage')[0], ['setStage', 0]);
+  assert.ok(n.includes('seat'));
+  const told = s.events.filter(([nm]) => nm === 'story:step' || nm === 'story:chapter').map(([nm, e]) => nm + ' ' + (e.step || e.chapter));
+  assert.deepEqual(told.slice(0, 3), ['story:step opening', 'story:chapter 1', 'story:step office']);
   // the island waits in the yard, facing the tree
   assert.deepEqual([s.game.world.spawn.x, s.game.world.spawn.z], [70.5, 64.5]);
   const f = { x: -Math.sin(s.game.world.spawn.yaw), z: -Math.cos(s.game.world.spawn.yaw) };
   assert.ok(f.z < -0.9, 'looks north at the tree');
 });
 
+test('a restored save skips the opening; one from inside the opening plays it again', async () => {
+  const fresh = setup();
+  await run(fresh, 0.1);
+  const early = JSON.parse(JSON.stringify(fresh.story.toJSON()));
+  assert.equal(early.chapter, 0, 'the opening is before chapter 1');
+  await boot(fresh);
+  const later = JSON.parse(JSON.stringify(fresh.story.toJSON()));
+  assert.equal(later.chapter, 1);
+
+  const a = setup();
+  assert.equal(a.story.fromJSON(later), true);
+  await run(a, 0.2);
+  assert.equal(step(a), 'office');
+  assert.equal(calls(a, 'showOpening').length + calls(a, 'lightsOn').length + calls(a, 'lock').length, 0, 'straight to the desk');
+  assert.ok(a.events.some(([n, e]) => n === 'story:chapter' && e.chapter === 1 && e.restored));
+
+  const b = setup();
+  assert.equal(b.story.fromJSON(early), true);
+  await run(b, 0.2);
+  assert.equal(step(b), 'opening');
+  assert.equal(calls(b, 'showOpening').length, 1);
+});
+
+test('the opening never stalls: lines that never end, lights that never come on, no words at all', async () => {
+  const a = setup({ never: ['showOpening', 'lightsOn'] });
+  const took = await until(a, () => step(a) === 'office', 60);
+  assert.ok(took <= STORY.opening.lines + STORY.opening.lights + 2 * STORY.slack + STORY.opening.after + 0.5, 'let go after ' + took.toFixed(1) + ' s');
+  assert.deepEqual(calls(a, 'lock').pop(), ['lock', false]);
+
+  const b = setup({ ui: false, walker: false, haunt: false });
+  await until(b, () => step(b) === 'office', 5);
+  assert.deepEqual(calls(b, 'lightsOn'), [['lightsOn', 2.5]]);
+
+  const c = setup({ lanes: false });
+  await until(c, () => step(c) === 'office', 5);
+});
+
+test('the opening waits with the game, and the debug hooks cut it short', async () => {
+  const a = setup({ never: ['showOpening'] });
+  await run(a, 0.1);
+  a.game.mode = 'paused';
+  await run(a, 60);
+  assert.equal(step(a), 'opening', 'a pause holds it');
+  a.game.mode = 'play';
+  a.story.debug.skip();
+  assert.equal(step(a), 'office');
+  assert.deepEqual(calls(a, 'showOpening').pop(), ['showOpening', []], 'the black lifts at once');
+  assert.deepEqual(calls(a, 'lock').pop(), ['lock', false]);
+
+  const b = setup({ never: ['showOpening'] });
+  await run(b, 0.1);
+  b.story.debug.office();
+  await until(b, () => step(b) === 'window', 1);
+
+  const c = setup();
+  c.story.debug.skip();                       // before the first frame: no opening at all
+  await run(c, 0.1);
+  assert.equal(step(c), 'office');
+  assert.equal(calls(c, 'showOpening').length, 0);
+});
+
 test('the first window comes halfway through the inbox, or after 40 s of any work', async () => {
   const a = setup();
-  await run(a, 0.1);
+  await boot(a);
+  const a0 = a.story.debug.clock;
   a.bus.emit('desktop:task', { name: 'Inbox (12)', done: false });
   await until(a, () => step(a) === 'window', 30);
-  assert.ok(a.story.debug.clock >= CHAPTERS[1].office.min && a.story.debug.clock < CHAPTERS[1].office.max, 'early, in the inbox');
+  assert.ok(a.story.debug.clock - a0 >= CHAPTERS[1].office.min - 0.1 && a.story.debug.clock - a0 < CHAPTERS[1].office.max, 'early, in the inbox');
   await run(a, 0.2);
   assert.ok(a.rec.calls.some(c => c[0] === 'show' && c[1] === 'first'));
   assert.ok(a.events.some(([n, e]) => n === 'story:music' && e.name === 'first-colour' && e.full === false));
   assert.ok(a.rec.sounds.some(([n]) => n === 'story:first-colour'));
 
   const b = setup();
-  await run(b, 0.1);
+  await boot(b);
   b.bus.emit('desktop:task', { name: 'Archive the FINAL files', done: false });
   await run(b, CHAPTERS[1].office.max - 1);
   assert.equal(step(b), 'office', 'not while archiving');
@@ -211,7 +290,7 @@ test('the first window comes halfway through the inbox, or after 40 s of any wor
 
 test('before the spreadsheet paints itself, the spreadsheet is the task you are on', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(3);
   await run(s, 0.1);
   s.bus.emit('desktop:task', { name: 'files', done: false });
@@ -232,7 +311,7 @@ test('before the spreadsheet paints itself, the spreadsheet is the task you are 
 
 test('Play: into the monitor, flip to the island, paint in, and the goal is on screen', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   await intoChapter(s);
   const n = s.names(), i = n.indexOf('dolly');
   assert.ok(i >= 0 && n.indexOf('setLayer', i) > i && n.indexOf('wipe', i) > n.indexOf('setLayer', i), n.join(' '));
@@ -245,7 +324,7 @@ test('Play: into the monitor, flip to the island, paint in, and the goal is on s
 
 test('the painted path runs from the player toward the tree, a few blocks ahead', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   await intoChapter(s);
   await until(s, () => s.story.debug.route && s.story.debug.route.ready, 5);
   s.rec.stamps.length = 0;
@@ -265,7 +344,7 @@ test('the painted path runs from the player toward the tree, a few blocks ahead'
 
 test('chapter 1 ends on a log: the thought once, back to work, the next office stretch', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   await intoChapter(s);
   s.me.unlocked.add('oak_log');
   await until(s, () => s.story.state.thought === '...huh.', 5);
@@ -277,12 +356,12 @@ test('chapter 1 ends on a log: the thought once, back to work, the next office s
   assert.ok(a > 0 && n.lastIndexOf('setLayer') > a && n.lastIndexOf('pullOut') > n.lastIndexOf('setLayer'), 'close over the live game, flip, pull out');
   assert.equal(s.game.layer, 'office');
   assert.equal(s.story.state.goal, '');
-  assert.deepEqual(s.rec.calls.filter(c => c[0] === 'setStage').map(c => c[1]), [0, 1, 1]);
+  assert.deepEqual(s.rec.calls.filter(c => c[0] === 'setStage').map(c => c[1]), [0, 0, 1, 1], 'the opening, stretch 1, arrival 1, stretch 2');
 });
 
 test('interruption 2 turns your head to the glowing blinds and back to the window', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(2);
   await intoChapter(s);
   const n = s.names();
@@ -293,7 +372,7 @@ test('interruption 2 turns your head to the glowing blinds and back to the windo
 
 test('chapter 2 ends with the pickaxe in your hand, not just remembered', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(2);
   await intoChapter(s);
   s.me.unlocked.add('oak_planks'); s.me.unlocked.add('wood_pickaxe');
@@ -307,7 +386,7 @@ test('chapter 2 ends with the pickaxe in your hand, not just remembered', async 
 
 test('chapter 3: the afternoon holds at golden hour until the shelter is lit', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(3);
   await intoChapter(s);
   assert.ok(s.rec.calls.some(c => c[0] === 'cupFlower' && c[1] === true));
@@ -333,7 +412,7 @@ test('chapter 3: the afternoon holds at golden hour until the shelter is lit', a
 
 test('chapter 4: the lamp goes out, and the night lasts about a minute', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(4);
   await intoChapter(s);
   assert.ok(s.rec.calls.filter(c => c[0] === 'lamp').length >= 3, 'a flicker');
@@ -348,7 +427,7 @@ test('chapter 4: the lamp goes out, and the night lasts about a minute', async (
 
 test('chapter 4: losing the thread just before dawn, the chapter ends when you wake', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(4);
   await intoChapter(s);
   await until(s, () => s.game.time.t > 0.94, 120, 0.1);
@@ -365,7 +444,7 @@ test('chapter 4: losing the thread just before dawn, the chapter ends when you w
 
 test('chapter 5 and the ending: the chest, the window that will not close, the meadow at golden hour', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(5);
   await intoChapter(s);
   assert.ok(s.rec.calls.some(c => c[0] === 'show' && c[1] === 'final'));
@@ -407,7 +486,7 @@ test('chapter 5 and the ending: the chest, the window that will not close, the m
 
 test('the window\'s music: its tune the first time it appears, its first three notes each time after, once a window', async () => {
   const s = setup({ never: ['showGameWindow'] });      // a window that takes its time to open, as lane D's does
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.office();
   await until(s, () => step(s) === 'window');
   assert.ok(!s.rec.sounds.some(([n]) => n === 'story:first-colour'), 'not before the window appears');
@@ -430,7 +509,7 @@ test('the window\'s music: its tune the first time it appears, its first three n
 
 test('chapter 5 opens on the morning after the night: the light comes back through the blinds and the birds start', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(5);
   await run(s, 0.1);
   const birds = s.rec.sounds.filter(([n]) => n === 'story:birds').length;
@@ -443,7 +522,7 @@ test('chapter 5 opens on the morning after the night: the light comes back throu
 
 test('chapter 5\'s nudges lead to the kid\'s chest: the colour, the old torches, then the chest itself', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(5);
   await intoChapter(s);
   s.body.pos.x = 70.5; s.body.pos.z = 64.5;
@@ -463,7 +542,7 @@ test('coming back into the island for chapter 5 you face the way into the old mi
   for (let x = 70; x >= 40; x--) walk.push({ x, y: G + 1, z: 64 });
   for (let z = 65; z <= 89; z++) walk.push({ x: 40, y: G + 1, z });
   s.places.mine.route = walk;
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(5);
   s.me.yaw = 0;                                                  // looking north
   await intoChapter(s);
@@ -480,7 +559,7 @@ test('chapter 5 follows the walk lane W found into the mine, joining it from whe
   for (let x = 70; x >= 40; x--) walk.push({ x, y: G + 1, z: 64 });
   for (let z = 65; z <= 89; z++) walk.push({ x: 40, y: G + 1, z });
   s.places.mine.route = walk;
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(5);
   await intoChapter(s);
   await until(s, () => s.story.debug.route && s.story.debug.route.ready, 3);
@@ -500,7 +579,7 @@ test('chapter 5 follows the walk lane W found into the mine, joining it from whe
 
 test('a save mid-chapter resumes at the start of that chapter, where you were in the island', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(3);
   await intoChapter(s);
   s.body.pos.x = 80.5; s.body.pos.z = 40.5;
@@ -535,7 +614,7 @@ test('a save mid-chapter resumes at the start of that chapter, where you were in
 
 test('with no office, desktop or camera at all, the story still plays to the end', async () => {
   const s = setup({ lanes: false });
-  await run(s, 0.1);
+  await boot(s);
   for (let ch = 1; ch <= 5; ch++) {
     s.story.debug.office();
     await until(s, () => step(s) === 'play', 30);
@@ -549,7 +628,7 @@ test('with no office, desktop or camera at all, the story still plays to the end
 
 test('a lane promise that never settles, or a call that throws, never stalls the story', async () => {
   const s = setup({ never: ['dollyIntoMonitor', 'autoClose', 'pullOut'], throws: ['showGameWindow', 'setStage'] });
-  await run(s, 0.1);
+  await boot(s);
   await intoChapter(s);
   assert.equal(s.story.state.chapter, 1);
   s.story.debug.goal();
@@ -559,7 +638,7 @@ test('a lane promise that never settles, or a call that throws, never stalls the
 
 test('the story clock stops with the game: a pause holds a scene where it was', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(5);
   await intoChapter(s);
   s.story.debug.goal();
@@ -573,7 +652,7 @@ test('the story clock stops with the game: a pause holds a scene where it was', 
 
 test('Things to do keeps count all along: the log of chapter 1 is already ticked after the ending', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   await intoChapter(s);
   s.bus.emit('block:broken', { x: 70, y: G + 1, z: 52, id: ID('oak_log'), by: 'local', harvest: true });
   assert.equal(s.story.state.items.punch_tree.done, true);
@@ -582,7 +661,7 @@ test('Things to do keeps count all along: the log of chapter 1 is already ticked
 
 test('using a thing on the floor gets its one flat line, in the office\'s words', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   use(s, 'cooler');
   assert.deepEqual(calls(s, 'say').pop(), ['say', 'Lukewarm.', STORY.sayHold]);
   use(s, 'desk-2');
@@ -599,7 +678,7 @@ test('using a thing on the floor gets its one flat line, in the office\'s words'
 
 test('the two errands end at their machines: the printer finishes "print", the shredder "shred"', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   use(s, 'printer');
   assert.deepEqual(calls(s, 'finishTask'), [['finishTask', 'print']]);
   assert.equal(calls(s, 'say').pop()[1], 'Paper jam. There is no paper in it.');
@@ -609,7 +688,7 @@ test('the two errands end at their machines: the printer finishes "print", the s
 
 test('a stage reaches the haunt too, at once when a chapter starts there', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   s.story.debug.goto(3);
   assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', 2, { instant: true }]);
   assert.deepEqual(calls(s, 'setStage').pop(), ['setStage', 2]);
@@ -620,7 +699,7 @@ test('a stage reaches the haunt too, at once when a chapter starts there', async
 
 test('a chapter always starts in the chair, even if you were on your feet', async () => {
   const s = setup();
-  await run(s, 0.1);
+  await boot(s);
   walkTo(s, SPOTS.printer);
   s.story.debug.goto(2);
   assert.equal(s.game.walker.posture, 'seated');

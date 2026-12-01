@@ -118,6 +118,10 @@ export const STORY = {
   shelterCall: 12,
 
   // ---- story mode v3: the office floor (docs/STORY.md "The office", docs/PHASE4.md "S")
+  // the opening (a fresh story only): the two lines on black are waited for no longer than `lines` (the page
+  // takes about 3 s a line: src/ui/office-ui.js), then lane R's strip lights stutter on over `lights`, and
+  // the computer wakes `after` that
+  opening: { lines: 8, lights: 2.5, after: 0.6 },
   // the flat line a thing gets when you use it stays this long, then fades (src/ui/office-ui.js)
   sayHold: 2.5,
 };
