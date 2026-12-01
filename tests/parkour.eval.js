@@ -46,6 +46,7 @@ check('parkour: on the start pad facing the first stone', run.state === 'ready' 
   const menu = document.querySelector('#ui > .lh-menu');
   const labels = [...menu.querySelectorAll('.lh-actions button')].map(x => x.textContent.trim());
   check('title: Story, Multiplayer, then Parkour', JSON.stringify(labels) === JSON.stringify(['Story', 'Multiplayer', 'Parkour']), labels);
+  await sleep(700);                                        // the card fades in
   await shot('parkour-00-story-title');
   await click(btn(menu, 'Parkour'));
   check('title: the Parkour button loads ?mode=parkour', !!went && new URL(went).searchParams.get('mode') === 'parkour' && new URL(went).searchParams.has('debug'), went);
