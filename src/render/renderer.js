@@ -300,7 +300,7 @@ export function createRenderer(game, canvas) {
     gl.setSize(w, h, false);
     const pw = Math.max(1, Math.floor(w * dpr)), ph = Math.max(1, Math.floor(h * dpr));
     msaa.setSize(pw, ph);
-    post.uniforms.uRes.value.set(pw, ph);
+    post.setSize(gl, pw, ph);
     camera.aspect = handCamera.aspect = w / h;
     camera.updateProjectionMatrix();
     handCamera.updateProjectionMatrix();

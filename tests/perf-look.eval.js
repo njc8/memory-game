@@ -19,6 +19,9 @@
 //            into a three.js multisampled render target, resolved by three after each render (colour and
 //            depth), as the renderer did before; it is drawn over the renderer's frame in the same task.
 //            Speed: the whole frame offscreen (world, hand or office, resolve, post pass), shadows held.
+//   post     the post pass reads the paper's grain and its edge of vision from a float target worked out
+//            once per size (post.js); before = define PAPER_INLINE (worked out every frame, as before).
+//            Speed: the post pass alone, offscreen.
 const THREE = await import('three');
 const q = new URLSearchParams(location.search);
 const MODE = q.get('mode') || 'story';
@@ -145,9 +148,21 @@ function framePass(side) {
   if (!postOut || postOut.width !== w || postOut.height !== h) { if (postOut) postOut.dispose(); postOut = new THREE.WebGLRenderTarget(w, h); }
   (side === 'before' ? oldFrame : newFrame)(postOut);
 }
+function setPostInline(on) {
+  const m = postScene.children[0].material, has = !!(m.defines && 'PAPER_INLINE' in m.defines);
+  if (has === on) return;
+  m.defines = on ? { PAPER_INLINE: '' } : {};
+  m.needsUpdate = true;
+}
+function postPass() {
+  const w = ctx.drawingBufferWidth, h = ctx.drawingBufferHeight;
+  if (!postOut || postOut.width !== w || postOut.height !== h) { if (postOut) postOut.dispose(); postOut = new THREE.WebGLRenderTarget(w, h); }
+  gl.setRenderTarget(postOut); glRender(postScene, postCam); gl.setRenderTarget(null);
+}
 const CHANGES = {
   shader: { before: () => setShader(true), after: () => setShader(false) },
   resolve: { before: () => { redraw = () => oldFrame(null); }, after: () => { redraw = null; }, pass: framePass, sync: () => postOut },
+  post: { before: () => setPostInline(true), after: () => setPostInline(false), pass: postPass, sync: () => postOut },
 };
 const change = CHANGES[LOOK];
 if (!change) return { error: 'no change ' + LOOK };
