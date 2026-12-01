@@ -1,0 +1,201 @@
+// The step line's rules (story mode v3, docs/STORY.md "Help that is always there"). Lane J.
+// Pure JS (no DOM, no three.js, no world): the director (story.js, lane S) gathers a plain `facts` object
+// every frame, asks currentStep() which sentence is on screen, and hands the answer to the story UI as
+// state.step. Node tests walk every chapter through it (tests/story-steps.test.js).
+//
+// A chapter's steps are data, in order: {id, text, keys} plus the rule that says when the step is behind
+// you. currentStep() returns the FIRST step whose rule is not met, so the line always follows what is true
+// now: close the chest without taking the torch and it asks you to open it again.
+//
+// ---------------------------------------------------------------------------------------------------
+// facts (every field optional; a missing one reads as "not yet", a missing count as "nothing to count")
+//
+//   has(key) -> boolean   the player remembers this item key (player.unlocked.has(key))
+//   held          string | null   the item key in hand (inventory.held()), or null for an empty hand
+//   holdsBlock    boolean         the thing in hand is a block that a click would place (items.blockOf(held) != null)
+//   satchelOpen   boolean         the satchel is open on screen (not a chest)
+//   nearTree      boolean         chapter 1: within reach of the tree the painted path leads to
+//   sketchLeft    number          chapter 3: sketched cells still empty (triggers.js sketchLeft)
+//   sketchTotal   number          chapter 3: sketched cells there were to begin with (places.house.sketch.length)
+//   chestOpen     boolean         the chapter's own chest is open on screen (3: the house's, 5: the mine's)
+//   torchTaken    boolean         chapter 3: the torch has left the house chest (it is yours now)
+//   torchInside   boolean         chapter 3: a torch or lantern you placed is inside the house (triggers.js lightInside)
+//   swordHeld     boolean         chapter 4: a sword is in your hand
+//   tallies       [{type, n, of}] chapter 4: the four tallies (fight.js createTally().list())
+//   fightDone     boolean         chapter 4: every tally is full
+//   mineStage     'cave' | 'torches' | 'rubble' | 'chest'
+//                                 chapter 5, how far the way has brought you: 'cave' still above ground on the
+//                                 painted path; 'torches' inside the cave, where the kid's torches lead down;
+//                                 'rubble' at the fallen doorway; 'chest' past it, by the chest
+//   rubbleLeft    number          chapter 5: rubble blocks still in the doorway (0 once it is clear)
+//   diamondTaken  boolean         chapter 5: the diamond has left the mine's chest
+//
+// ---------------------------------------------------------------------------------------------------
+// currentStep(chapter, facts) -> {id, text, keys, n, of, index, total} | null
+//
+//   id       the step's name inside its chapter ('trunk', 'sketch', ...), or 'scroll' (see below)
+//   text     the sentence, exactly as docs/STORY.md has it. It never carries the count: the count is n and
+//            of, so the sentence stays the same while the number climbs (the UI ticks and slides only when
+//            the sentence changes). stepLine(step) weaves them: "... fill it in (3 of 9)."
+//   keys     the keycaps drawn before the sentence: 'W', 'E', 'click' (either button), 'left click', 'scroll'
+//   n, of    how far a counting step is (the sketched blocks), else null
+//   index    which step of the chapter this is, from 0; total is how many the chapter has
+//   null     every step is behind you (the chapter is ending), or there is no such chapter
+//
+// Breaking needs a tool or an empty hand (docs/STORY.md "Clicks"). When the step asks you to break
+// something (the trunk, the rubble) and facts.holdsBlock is true, the step returned is the extra one,
+// {id: 'scroll', text: 'Scroll to something that is not a block.', keys: ['scroll'], instead: <the step
+// it stands in for>}, with that step's index, so the UI slides it in without ticking anything off.
+import { LOGS } from './triggers.js';
+
+export const PLANKS = ['oak_planks', 'birch_planks', 'pine_planks'];
+export const MINE_STAGES = ['cave', 'torches', 'rubble', 'chest'];
+
+const has = (f, key) => typeof f.has === 'function' && !!f.has(key);
+const any = (f, keys) => keys.some(k => has(f, k));
+const holdsPickaxe = f => typeof f.held === 'string' && f.held.endsWith('_pickaxe');
+const torchYours = f => !!f.torchTaken || !!f.torchInside;
+const talliesFull = f => Array.isArray(f.tallies) && f.tallies.length > 0 && f.tallies.every(t => t && t.n >= t.of);
+const fightOver = f => !!f.fightDone || talliesFull(f);
+const stage = f => Math.max(0, MINE_STAGES.indexOf(f.mineStage));
+const none = v => Number.isFinite(v) && v <= 0;          // a count that has reached nothing (a missing one has not)
+
+// The extra step: a block is in hand and the next thing to do is break something.
+export const SCROLL = Object.freeze({ id: 'scroll', text: 'Scroll to something that is not a block.', keys: Object.freeze(['scroll']) });
+
+// [chapter] -> its steps in order. `met(facts)`: the step is behind you. `breaks`: it asks you to break a
+// block. `count(facts)` -> [n, of] for a step that counts.
+export const STEPS = [
+  null,
+  [
+    { id: 'walk', text: 'Walk to the tree.', keys: ['W'], met: f => !!f.nearTree || any(f, LOGS) },
+    { id: 'trunk', text: 'Hold left click on its trunk.', keys: ['left click'], breaks: true, met: f => any(f, LOGS) },
+  ],
+  [
+    { id: 'satchel', text: 'Press E.', keys: ['E'], met: f => !!f.satchelOpen || holdsPickaxe(f) },
+    { id: 'planks', text: 'Click the planks.', keys: ['click'], met: f => any(f, PLANKS) || holdsPickaxe(f) },
+    { id: 'pickaxe', text: 'Click the wooden pickaxe.', keys: ['click'], met: holdsPickaxe },
+  ],
+  [
+    {
+      id: 'sketch', text: 'Click each sketched block to fill it in.', keys: ['click'],
+      met: f => none(f.sketchLeft),
+      count: f => (f.sketchTotal > 0 && Number.isFinite(f.sketchLeft)
+        ? [Math.max(0, Math.min(f.sketchTotal, f.sketchTotal - f.sketchLeft)), f.sketchTotal] : null),
+    },
+    { id: 'chest', text: 'Open the old chest: click it.', keys: ['click'], met: f => !!f.chestOpen || torchYours(f) },
+    { id: 'take', text: 'Take the torch.', keys: ['click'], met: torchYours },
+    { id: 'place', text: 'Put the torch inside the house.', keys: ['left click'], met: f => !!f.torchInside },
+  ],
+  [
+    { id: 'sword', text: 'Press E, then click the wooden sword.', keys: ['E'], met: f => !!f.swordHeld || has(f, 'wood_sword') || fightOver(f) },
+    { id: 'fight', text: 'Hold the sword and left click the monsters.', keys: ['left click'], met: fightOver },
+  ],
+  [
+    { id: 'cave', text: 'Follow the colour to the cave.', keys: ['W'], met: f => stage(f) >= 1 || !!f.diamondTaken },
+    { id: 'torches', text: 'Follow the old torches down.', keys: ['W'], met: f => stage(f) >= 2 || !!f.diamondTaken },
+    {
+      // decided by the rubble itself, never by how near the chest is: the chest stands right behind it
+      id: 'rubble', text: 'The way is blocked: hold your pickaxe, then hold left click on the rubble.', keys: ['left click'], breaks: true,
+      met: f => none(f.rubbleLeft) || !!f.chestOpen || !!f.diamondTaken,
+    },
+    { id: 'chest', text: 'Open the old chest: click it.', keys: ['click'], met: f => !!f.chestOpen || !!f.diamondTaken },
+    { id: 'take', text: 'Take what is inside.', keys: ['click'], met: f => !!f.diamondTaken },
+  ],
+];
+
+// A chapter's steps as plain data, in order: [{id, text, keys}].
+export function stepsOf(chapter) {
+  const list = STEPS[chapter];
+  return list ? list.map(s => ({ id: s.id, text: s.text, keys: s.keys.slice() })) : [];
+}
+
+export function currentStep(chapter, facts) {
+  const list = STEPS[chapter];
+  if (!list) return null;
+  const f = facts || {};
+  for (let index = 0; index < list.length; index++) {
+    const s = list[index];
+    if (s.met(f)) continue;
+    const total = list.length;
+    if (s.breaks && f.holdsBlock) return { id: SCROLL.id, text: SCROLL.text, keys: SCROLL.keys.slice(), n: null, of: null, index, total, instead: s.id };
+    const c = s.count ? s.count(f) : null;
+    return { id: s.id, text: s.text, keys: s.keys.slice(), n: c ? c[0] : null, of: c ? c[1] : null, index, total };
+  }
+  return null;
+}
+
+// The sentence as it is read, with a counting step's count before the full stop:
+// "Click each sketched block to fill it in (3 of 9)."
+export function countText(n, of) {
+  return Number.isFinite(n) && Number.isFinite(of) && of > 0 ? '(' + n + ' of ' + of + ')' : '';
+}
+export function stepLine(step) {
+  if (!step || !step.text) return '';
+  const c = countText(step.n, step.of);
+  if (!c) return step.text;
+  const m = /^(.*?)([.!?]?)$/.exec(step.text);
+  return m[1] + ' ' + c + m[2];
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Where the crayon goes for a step. Pure conveniences for the director: where the ring really goes is
+// its call (it knows the world), these only say which thing each step is about.
+//
+// ringFor(chapter, step, at) -> state.ring ({x, y, z, kind, r}) or null. `step` is what currentStep()
+// returned (the extra 'scroll' step keeps the ring on the thing it wants broken). `at` holds what the
+// director has found, each part optional:
+//   tree     {x, y, z}    the trunk block the painted path leads to (chapter 1)
+//   sketch   [{x, y, z}]  the sketched cells still empty (chapter 3)
+//   chest    {x, y, z}    the chapter's chest block (3: the house's, 5: the mine's)
+//   inside   {x0, y0, z0, x1, y1, z1}  the house's inside box, whole cells (chapter 3: where the torch goes)
+//   cave     {x, y, z}    the cell where the way goes underground (chapter 5)
+//   rubble   [{x, y, z}]  the rubble blocks still there (chapter 5)
+//   from     {x, y, z}    where the player is, to pick the nearest of several
+// kind 'block' and 'cell' rings take a cell's whole-number corner; a 'point' ring takes metres.
+export function ringFor(chapter, step, at) {
+  if (!step || !at) return null;
+  const id = step.instead || step.id;
+  const cell = (c, kind) => (c && [c.x, c.y, c.z].every(Number.isFinite) ? { x: c.x, y: c.y, z: c.z, kind, r: 0 } : null);
+  const nearest = list => {
+    if (!Array.isArray(list) || !list.length) return null;
+    const p = at.from;
+    if (!p) return list[0];
+    let best = null, bd = Infinity;
+    for (const c of list) {
+      const d = (c.x + 0.5 - p.x) ** 2 + (c.y + 0.5 - p.y) ** 2 + (c.z + 0.5 - p.z) ** 2;
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
+  };
+  if (chapter === 1 && (id === 'walk' || id === 'trunk')) return cell(at.tree, 'block');
+  if (chapter === 3) {
+    if (id === 'sketch') return cell(nearest(at.sketch), 'cell');
+    if (id === 'chest') return cell(at.chest, 'block');
+    if (id === 'place' && at.inside) {
+      const b = at.inside;
+      return { x: (b.x0 + b.x1 + 1) / 2, y: b.y0 + 0.6, z: (b.z0 + b.z1 + 1) / 2, kind: 'point', r: 1.1 };
+    }
+  }
+  if (chapter === 5) {
+    if (id === 'cave' && at.cave) return { x: at.cave.x + 0.5, y: at.cave.y + 1, z: at.cave.z + 0.5, kind: 'point', r: 1.6 };
+    if (id === 'rubble') return cell(nearest(at.rubble), 'block');
+    if (id === 'chest') return cell(at.chest, 'block');
+  }
+  return null;
+}
+
+// The thing to circle on the satchel or chest screen for a step (state.satchelRing), or null.
+export function satchelRingFor(chapter, step, facts) {
+  if (!step) return null;
+  const f = facts || {};
+  if (chapter === 2 && step.id === 'planks') {
+    const log = LOGS.find(k => has(f, k));
+    return log ? log.replace(/_log$/, '_planks') : PLANKS[0];
+  }
+  if (chapter === 2 && step.id === 'pickaxe') return 'wood_pickaxe';
+  if (chapter === 3 && step.id === 'take') return 'torch';
+  if (chapter === 4 && step.id === 'sword') return 'wood_sword';
+  if (chapter === 5 && step.id === 'take') return 'diamond';
+  return null;
+}
