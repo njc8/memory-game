@@ -4,19 +4,23 @@
 //             play together with no server at all
 //
 // connect({ relay, role, room, key }, on) -> { kind, send(to, data), kick(peer, reason), close() }
-//   relay: a ws:// or wss:// URL, or 'loopback'. role: 'host' | 'client'. room: wanted (host) or joined (client).
+//   relay: a ws:// or wss:// URL, or 'loopback'. role: 'host' | 'client' | 'peer'. room: wanted (host), joined
+//   (client), or the peer room's name (peer: docs/MULTIPLAYER.md "Peer rooms", e.g. 'PARKOUR').
 //   key (host): a secret kept by this browser; bringing it back takes the room back under the same code.
 //   data: a string (text frame) or a Uint8Array (binary frame).
 //   to (host): '*' every client, '*!c3' every client but c3, 'c3' one client. A client's frames always go to the host.
+//   A peer's frames (text only, at most 2 KB) always go to every other peer in its room; pass '*'.
 //   kick (host): close that client's connection; it ends with reason `reason` ('replaced', 'version').
 //   on(type, info) is called with:
 //     'room'    {room}          host: the room is open under this code
-//     'joined'  {peer, room}    client: in the room, as this peer id
-//     'open'    {peer}          host: a client arrived
-//     'close'   {peer}          host: a client left
-//     'message' {from, data}    from: a peer id (host side) or 'h' (client side)
+//     'joined'  {peer, room, peers}   client or peer: in the room, as this peer id; a peer also gets the ids
+//                               of the peers already there
+//     'open'    {peer}          host: a client arrived; peer: another peer arrived
+//     'close'   {peer}          host: a client left; peer: another peer left
+//     'message' {from, data}    from: a peer id (host and peer side) or 'h' (client side)
 //     'closed'  {reason, code}  the transport is finished: 'no-room' | 'full' | 'bad-request' | 'replaced' |
-//                               'host-left' | 'lost' | 'unreachable'. Never called after close().
+//                               'host-left' | 'lost' | 'unreachable'. Never called after close(). A peer that
+//                               loses its connection is not put back: connect again.
 //                               A host is 'replaced' when the same host (same key) opened the room again.
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';           // same alphabet as relay/server.js
 export const isRoomCode = s => typeof s === 'string' && s.length === 4 && [...s].every(c => LETTERS.includes(c));
@@ -67,7 +71,8 @@ export async function hasOwnRelay(ms = 2000, loc = typeof location !== 'undefine
 }
 
 export function connect({ relay, role, room, key }, on) {
-  return relay === 'loopback' ? loopback(role, room, key, on) : websocket(relay, role, room, key, on);
+  if (relay === 'loopback') return role === 'peer' ? loopbackPeer(room, on) : loopback(role, room, key, on);
+  return websocket(relay, role, room, key, on);
 }
 
 // ------------------------------------------------------------------------------------------- relay
@@ -94,7 +99,7 @@ function websocket(url, role, room, key, on) {
     let n;
     try { n = JSON.parse(body); } catch (e) { return; }
     if (n.t === 'room') on('room', { room: n.room });
-    else if (n.t === 'joined') on('joined', { peer: n.peer, room: n.room });
+    else if (n.t === 'joined') on('joined', { peer: n.peer, room: n.room, ...(Array.isArray(n.peers) ? { peers: n.peers } : {}) });
     else if (n.t === 'open') on('open', { peer: n.peer });
     else if (n.t === 'close') on('close', { peer: n.peer });
     else if (n.t === 'error') reason = n.reason;
@@ -106,6 +111,7 @@ function websocket(url, role, room, key, on) {
     kind: 'relay',
     send(to, data) {
       if (done || ws.readyState !== 1) return false;
+      if (role === 'peer' && typeof data !== 'string') return false;          // a peer room carries text only
       if (typeof data === 'string') ws.send(to + '\n' + data);
       else {
         const frame = new Uint8Array(1 + to.length + data.length);
@@ -206,5 +212,45 @@ function loopback(role, room, key, on) {
       setTimeout(() => { if (!done) on('close', { peer }); }, 0);
     },
     close() { stop(); },
+  };
+}
+
+// A peer room on the loopback: every page with the same room name hears every other. Each says hello when
+// it arrives (the others answer, so it learns who is there), pings once a second, and one silent for 5 s is
+// gone. Frames over 2 KB are dropped, as the relay drops them.
+const PEER_FRAME = 2048;
+function loopbackPeer(room, on) {
+  if (typeof BroadcastChannel === 'undefined') { setTimeout(() => on('closed', { reason: 'unreachable', code: 0 }), 0); return { kind: 'loopback', send: () => false, kick() {}, close() {} }; }
+  const ch = new BroadcastChannel(CHANNEL + ':peer');
+  const name = String(room || '').toUpperCase();
+  const me = 'p' + Math.random().toString(36).slice(2, 8);
+  const others = new Map();                                // peer id -> last heard (ms)
+  let done = false, joined = false;
+  const post = m => { if (!done) ch.postMessage({ ...m, room: name, from: me }); };
+  const hear = id => { const fresh = !others.has(id); others.set(id, Date.now()); if (fresh && joined) on('open', { peer: id }); };
+  ch.onmessage = ev => {
+    const m = ev.data;
+    if (done || !m || m.room !== name || m.from === me) return;
+    if (m.kind === 'bye') { if (others.delete(m.from) && joined) on('close', { peer: m.from }); return; }
+    hear(m.from);
+    if (m.kind === 'hello') post({ kind: 'here', to: m.from });
+    else if (m.kind === 'data' && joined) on('message', { from: m.from, data: m.data });
+  };
+  const timer = setInterval(() => {
+    post({ kind: 'ping' });
+    const now = Date.now();
+    for (const [id, t] of others) if (now - t > ALIVE_MS) { others.delete(id); if (joined) on('close', { peer: id }); }
+  }, 1000);
+  post({ kind: 'hello' });
+  const wait = setTimeout(() => { if (done) return; joined = true; on('joined', { peer: me, room: name, peers: [...others.keys()] }); }, 120);
+  return {
+    kind: 'loopback',
+    send(to, data) {
+      if (done || !joined || typeof data !== 'string' || data.length > PEER_FRAME) return false;
+      post({ kind: 'data', data });
+      return true;
+    },
+    kick() {},
+    close() { if (done) return; post({ kind: 'bye' }); done = true; clearInterval(timer); clearTimeout(wait); ch.close(); },
   };
 }

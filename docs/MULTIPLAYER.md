@@ -77,3 +77,41 @@ Everyone's footsteps paint the same memory map, so by the end of the gallery the
 - Per-player `unlocked` and `inventory` live on the player object, not in globals.
 - Mobs keep their state as plain data and are simulated in one place.
 - The memory map serialises to bytes.
+
+## Peer rooms
+
+A peer room is the relay's second kind of room: every member is equal, nobody is host, and the relay runs no logic for it beyond passing frames on.
+Parkour uses one, `PARKOUR`, to show the other climbers as see-through ghosts (`src/net/presence.js`).
+
+**Connecting.** Open a WebSocket to `/relay?role=peer&room=<NAME>`.
+The name is 1 to 24 characters of `A-Z`, `0-9`, `_` and `-`, and is not case sensitive (`parkour` is `PARKOUR`).
+Peer rooms have their own namespace: a peer room named `NEST` and a host room with the code `NEST` are different rooms.
+A peer room opens with its first peer and is gone with its last.
+
+**Frames.** The wire format is the relay's own (`relay/server.js`, its header): a text frame is `"<route>\n<body>"`.
+
+| Direction | Route | Meaning |
+|---|---|---|
+| peer to relay | any (send `*`) | the body goes to every other peer in the room |
+| relay to peer | `p3` | the body came from peer `p3` |
+| relay to peer | `@` | a relay notice (JSON) |
+
+Notices on `@`:
+
+| Notice | When |
+|---|---|
+| `{t:'joined', room, peer, peers}` | to a new peer: its own id, and the ids of the peers already there |
+| `{t:'open', peer}` | to everyone else when a peer arrives |
+| `{t:'close', peer}` | to everyone else when a peer leaves |
+| `{t:'error', reason}` | `'full'` (close code 4003) or `'bad-request'` (close code 4400), then the socket closes |
+
+**Limits.** At most 64 peers in a room; the 65th is refused as full.
+Only text frames travel: a binary frame is dropped.
+A frame over 2 KB (2048 bytes, route included) is dropped.
+Each peer may send 30 frames a second on average and 60 at once; frames past that are dropped.
+Nothing is ever answered for a dropped frame, so send small, regular messages and treat every one as possibly lost.
+
+**From a page.** `src/net/transport.js` speaks it: `connect({relay, role: 'peer', room: 'PARKOUR'}, on)`.
+`on` hears `'joined' {peer, room, peers}`, `'open' {peer}`, `'close' {peer}`, `'message' {from, data}` and `'closed' {reason, code}`; `send('*', text)` sends.
+With `relay: 'loopback'` the same calls work between pages of one origin over a `BroadcastChannel`, for same-page tests.
+A peer whose connection drops is not put back by the transport: connect again.

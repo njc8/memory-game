@@ -11,6 +11,7 @@
 //   binary frame  [route length: 1 byte][route: ASCII][body bytes]
 // Connect as  /relay?role=host[&room=ABCD][&key=<secret>]
 //         or  /relay?role=client&room=ABCD
+//         or  /relay?role=peer&room=PARKOUR     (a peer room: see below)
 // A host gets the code it asks for when it is free, or when it brings the key the room was opened with:
 // that is the same host coming back (a reload, or a dropped socket the relay has not noticed yet), so the
 // old socket is closed as replaced and the room starts again under the same code; its clients reconnect.
@@ -26,6 +27,17 @@
 // Relay commands from the host: {t:'kick', peer, reason?} closes that client (code 4001).
 // Close codes: 4001 kicked (replaced by a newer tab), 4002 the host left, 4003 room full, 4005 a host replaced
 // by the same host on a new connection, 4400 bad request, 4404 no such room.
+//
+// Peer rooms (docs/MULTIPLAYER.md "Peer rooms"): every member is equal, nobody is host, and the relay runs no
+// logic for them beyond passing frames on. A peer room has a name (1 to 24 of A-Z, 0-9, _ and -, not case
+// sensitive; parkour's is PARKOUR), lives in its own namespace apart from host rooms, opens with its first
+// peer and goes with its last.
+//   peer -> relay     a text frame on any route; it goes to every other peer in the room
+//   relay -> peer     "p3" from peer p3, "@" a relay notice
+//   notices           {t:'joined', room, peer, peers: [ids already there]}  {t:'open', peer}  {t:'close', peer}
+//                     {t:'error', reason: 'full'|'bad-request'}
+// At most PEER_MAX peers in a room (close 4003 'full' after that). A binary frame, a frame over PEER_FRAME
+// bytes, or one past a peer's share (PEER_RATE a second, PEER_BURST at once) is dropped without a word.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -36,6 +48,10 @@ import { WebSocketServer } from 'ws';
 export const RELAY_PATH = '/relay';
 export const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';    // no I, L or O: easy to read aloud and to type
 export const CLOSE = { kicked: 4001, hostLeft: 4002, full: 4003, replaced: 4005, badRequest: 4400, noRoom: 4404 };
+export const PEER_MAX = 64;         // peers in one peer room
+export const PEER_FRAME = 2048;     // bytes: a bigger frame from a peer is dropped
+export const PEER_RATE = 30;        // frames a second a peer may send on average ...
+export const PEER_BURST = 60;       // ... and at most this many at once
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MIME = {
@@ -47,6 +63,7 @@ const MIME = {
 };
 
 export function isRoomCode(s) { return typeof s === 'string' && s.length === 4 && [...s].every(c => CODE_LETTERS.includes(c)); }
+export function isPeerRoom(s) { return typeof s === 'string' && /^[A-Z0-9_-]{1,24}$/.test(s); }
 
 // Splits a frame into its route and body. Text: the route ends at the first newline. Binary: length-prefixed.
 export function splitFrame(data, isBinary) {
@@ -78,9 +95,10 @@ export function lanAddresses(port, host = '0.0.0.0', ifaces = os.networkInterfac
 const fromThisComputer = req => /^(127\.|::1$|::ffff:127\.)/.test(String((req.socket && req.socket.remoteAddress) || ''));
 
 export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve(HERE, '..'), maxClients = 40, maxRooms = 500,
-  maxPayload = 16 * 1024 * 1024, heartbeatMs = 20000, log = console.log } = {}) {
+  maxPayload = 16 * 1024 * 1024, heartbeatMs = 20000, maxPeerRooms = 200, log = console.log } = {}) {
   root = path.resolve(root);
   const rooms = new Map();          // code -> { code, host: ws, peers: Map<peerId, ws>, next }
+  const peerRooms = new Map();      // name -> { name, peers: Map<peerId, ws>, next }
   const say = (...a) => { if (log) log('[relay]', ...a); };
 
   // ------------------------------------------------------------------ static files
@@ -89,11 +107,12 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
     let url;
     try { url = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (e) { res.writeHead(400); res.end(); return; }
     if (url === RELAY_PATH + '/health') {
-      let peers = 0;
+      let peers = 0, inPeerRooms = 0;
       for (const r of rooms.values()) peers += r.peers.size;
+      for (const r of peerRooms.values()) inPeerRooms += r.peers.size;
       // `lan` goes only to a browser on this computer (the host's page, to tell friends where to go), so a
       // relay on a public machine never lists its private addresses to strangers.
-      const body = JSON.stringify({ ok: true, rooms: rooms.size, peers, ...(fromThisComputer(req) ? { lan: lanAddresses(relay.port, host) } : {}) });
+      const body = JSON.stringify({ ok: true, rooms: rooms.size, peers, peerRooms: peerRooms.size, inPeerRooms, ...(fromThisComputer(req) ? { lan: lanAddresses(relay.port, host) } : {}) });
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(req.method === 'HEAD' ? undefined : body);
       return;
@@ -199,6 +218,44 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
     });
   }
 
+  // ------------------------------------------------------------------ peer rooms
+  function openPeer(ws, name) {
+    if (!isPeerRoom(name)) { notice(ws, { t: 'error', reason: 'bad-request' }); ws.close(CLOSE.badRequest, 'bad-request'); return; }
+    let room = peerRooms.get(name);
+    if (!room && peerRooms.size >= maxPeerRooms) { notice(ws, { t: 'error', reason: 'full' }); ws.close(CLOSE.full, 'full'); return; }
+    if (room && room.peers.size >= PEER_MAX) { notice(ws, { t: 'error', reason: 'full' }); ws.close(CLOSE.full, 'full'); return; }
+    if (!room) { room = { name, peers: new Map(), next: 1 }; peerRooms.set(name, room); say('peer room', name, 'opened'); }
+    const id = 'p' + room.next++;
+    notice(ws, { t: 'joined', room: name, peer: id, peers: [...room.peers.keys()] });
+    for (const other of room.peers.values()) notice(other, { t: 'open', peer: id });
+    room.peers.set(id, ws);
+    let bucket = PEER_BURST, at = Date.now();
+
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) return;
+      const size = Buffer.isBuffer(data) ? data.length : Buffer.byteLength(String(data));
+      if (size > PEER_FRAME) return;
+      const t = Date.now();
+      bucket = Math.min(PEER_BURST, bucket + (t - at) / 1000 * PEER_RATE); at = t;
+      if (bucket < 1) return;
+      bucket -= 1;
+      const f = splitFrame(data, false);
+      if (!f) return;
+      const out = joinFrame(id, f.body, false);
+      for (const [pid, other] of room.peers) {
+        if (pid === id || other.readyState !== 1) continue;
+        if (other.bufferedAmount > 1024 * 1024) { other.terminate(); continue; }      // a peer that stopped reading
+        other.send(out);
+      }
+    });
+    ws.on('close', () => {
+      if (room.peers.get(id) !== ws) return;
+      room.peers.delete(id);
+      for (const other of room.peers.values()) notice(other, { t: 'close', peer: id });
+      if (!room.peers.size && peerRooms.get(name) === room) { peerRooms.delete(name); say('peer room', name, 'closed'); }
+    });
+  }
+
   // ------------------------------------------------------------------ server
   const server = http.createServer(serveStatic);
   const wss = new WebSocketServer({ noServer: true, maxPayload, perMessageDeflate: false });
@@ -215,6 +272,7 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
       const key = String(url.searchParams.get('key') || '').slice(0, 64);
       if (role === 'host') openHost(ws, room, key);
       else if (role === 'client') openClient(ws, room);
+      else if (role === 'peer') openPeer(ws, room);
       else { notice(ws, { t: 'error', reason: 'bad-request' }); ws.close(CLOSE.badRequest, 'bad-request'); }
     });
   });
@@ -230,7 +288,7 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
   beat.unref();
 
   const relay = {
-    server, wss, rooms, root,
+    server, wss, rooms, peerRooms, root,
     get port() { const a = server.address(); return a && typeof a === 'object' ? a.port : port; },
     listen() {
       return new Promise((resolve, reject) => {
