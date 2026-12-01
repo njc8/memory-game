@@ -9,11 +9,16 @@ One extra job from the orchestrator: `erase(x, z, r)` on the island's memory map
 - `src/render/officePaint.js` (new, pure): the office's own memory map.
   `stamp(x, z, r, v, keep)`, `hold()` / `release()` (the path's layer), `clear()`, `update(dt)`, `at()`, `keptAt()`.
 - `src/render/renderer.js` (office layer only):
-  - `setOfficePaint(map)` binds a map to the office materials and returns its texture;
-  - `islandView {texture, camera, stats, width, height, on, set(on)}` draws the island from the island player's eye into a 640 x 400 target (4 samples, mipmapped) every other frame while it is on and the office layer shows;
+  - `setOfficePaint(map, {top})` binds a map to the office materials (and sets the top of its paint) and returns its texture;
+  - `islandView {texture, camera, stats, width, height, on, pose, set(on, pose)}` draws the island from the island player's eye, or from an eye it is given, into a 640 x 400 target (4 samples, mipmapped) every other frame while it is on and the office layer shows;
+  - `OFFICE_LOOK.memLit`, the office's value for `uMemLit`;
   - `stats.view`;
   - `memory.erase` (the orchestrator's job).
 - `src/render/memoryMap.js`, `tests/render-memory.test.js`: `erase(cx, cz, r)`, two tests.
+- `src/render/materials.js` (with the orchestrator's leave): two uniforms whose defaults leave the island bit for bit as it was.
+  `uMemTop` (vec2, default 1e9, 2e9): the heights between which the memory map's paint fades out on the way up.
+  `uMemLit` (float, default 0): how much of its colour a map-painted surface keeps out of every light's reach.
+- `tests/haunt-shader.test.js` (4): pins both defaults and the shader lines as written, and does the same arithmetic in 32-bit floats to show nothing changes at the defaults.
 - `src/office/haunt-room.js` (new, pure): `readRoom`, `findPath` (A* with a heap), polyline helpers, `STAGES`, and the plans (`bleedPlan`, `grassPlan`, `pagePlan`, `restingPages`, `sheepWalk` / `sheepBed` / `sheepExit` / `wanderSpot`).
 - `src/office/haunt-mesh.js` (new): `PaintBatch`, `SheetBatch`, `buildSheep`, the small shaders (screen, desk light, far wall, sun shafts, fireflies).
 - `src/office/haunt-art.js` (new): the three paintings and the night horizon, each drawn once on a canvas.
@@ -25,14 +30,20 @@ One extra job from the orchestrator: `erase(x, z, r)` on the island's memory map
 - `tests/haunt-proof.eval.js`: every effect, each stage at rest, the ending, with checks and costs.
 - `tests/haunt-story.eval.js`: the five arrivals as lane S's own director plays them (`story.debug.arrival(n)`), nothing held still.
 
-`src/render/materials.js` was not edited.
-
 ## Key decisions
 - **The office map is a torus, so no shader change was needed to bind it.**
   The shader reads `texture2D(uMem, vWorld.xz / uWorld)` with no origin.
   The office's texture wraps (RepeatWrapping) and `officeUniforms.uWorld` is its period in blocks, so island point x lands on texel `floor(x * 4) mod width`.
   One period holds the room, a block of margin (the walls' own blocks take paint) and two blank guard blocks, so nothing near the room reads the far side.
   For lane R's room that is 96 x 72 texels.
+- **The map's paint has a top.**
+  The map is flat, so by itself a stamp would paint the ceiling and the full height of the walls above it.
+  `uMemTop` fades it out between 0.3 and 0.8 m above the desk top (set in `haunt.js`, `PAINT_TOP`), with the shader's own slow noise for an uneven edge: the carpet, the desks and the lower walls take paint, the upper walls and the ceiling never do.
+  Things standing on the desk fade upward with it (the top of the monitor's bezel stays a sketch).
+- **What the map paints lights itself in the dark.**
+  With no block light the shader used to turn a painted surface to charcoal with a fifth of its pigment.
+  With `uMemLit` at 1 (the office) it keeps 85% of its own pigment and none of the dark's wash or chalk: a surface's colour, not a glow.
+  Where the room's light does reach, nothing is added.
 - **Stamps have a wet edge.**
   Every stamp's radius is pushed in and out by one slow noise of the place itself, so overlapping stamps run into one uneven shape instead of a row of discs.
 - **Three layers in the map:** kept (for good), passing (fades in 3.5 s), held (the path: stays until `clearPath()`).
@@ -45,6 +56,7 @@ One extra job from the orchestrator: `erase(x, z, r)` on the island's memory map
   A second camera at the island player's eye, the island scene into its own target, sky dome moved for the pass, its own "dark" value (the eye may stand in a cave while you sit in the open), shadows redrawn only when more of the island has been built and once a second.
   At the desk the island's columns are kept built round the island player (2 ms a frame, 4 while the view is on), so the first live frame and the first dive find it drawn.
   It also renders while the walls peel, because lane S keeps `live(true)` on through the ending.
+  `live(on, view)` takes an optional eye `{x, y, z, yaw, pitch}` in island coordinates and draws from there instead (the ending looks out from the desk while the island player still stands in the mine); it lasts until the next `live()` call.
   From stage 5 the view stays on whether or not `live` is, because lane R's other monitors show `haunt.texture` then.
 - **The texture holds finished display colours** (the island's materials tone-map and encode themselves).
   Draw it as it is: unlit, no `displayOut`. `haunt.screenMaterial()` gives such a material.
@@ -71,25 +83,24 @@ One extra job from the orchestrator: `erase(x, z, r)` on the island's memory map
 - A mark inside the moon on the far wall read as a face. It is a plain circle.
 
 ## Gotchas
-- **The map is flat, so paint reaches the ceiling and the full height of the walls above any stamp.**
-  The walls' and ceiling's pigment is pale, so it shows as a lighter, lineless wash (like smoke on the ceiling above the path).
-  Keeping paint to the lower walls needs a height term in the shared shader (`materials.js`): asked of the orchestrator, not worked around.
-- In the dark (no block light) the shader turns map-painted surfaces to charcoal with a fifth of their pigment, so from stage 4 the stain barely shows. Emitting things are unaffected.
+- `materials.js` cannot be imported in node (it needs three.js), so `haunt-shader.test.js` reads its source. Change either shader line and that test must change with it.
+- The office's pale things (the wall's clay, the keys, the paper stack) are the brightest painted surfaces in the dark room, because they keep 85% of a pale pigment.
 - three r159 `compile()` skips hidden objects: `createHaunt` shows everything for one `compileAsync`.
 - `haunt.update` reads `office.state` every frame (lane R's getter builds a small object).
 - The screen quad is 0.6% smaller than the monitor rectangle, so none of it shows round lane D's page.
 - `setStage` clears the map and stamps the stage again, so a held path goes with it (lane S paints it again).
-- At the ending the island player stands in the kid's mine, so the live screens show the mine while the walls peel, not the meadow.
+- At the ending the island player stands in the kid's mine, so `live(true)` by itself shows the mine while the walls peel. Lane S passes the desk's view of the lake as `live(true, view)`.
 - `memory.erase`: near the camera the shader paints by distance whatever the map says (`uPaint`, 9 to 23 blocks), and walking repaints the trail. An erased disc shows as pencil only beyond that, or once you have left.
 - The proof evals hold or drive the story themselves; `haunt-proof.eval.js` ends in the game layer with the office placed.
 
 ## Numbers (headless Chrome, 1280 x 800)
-- Boot 602 to 705 ms. 61 to 63 fps in every part of the proof; 60 fps through each arrival played by the story.
+- Boot 536 to 705 ms. 61 to 63 fps in every part of the proof; 60 fps through each arrival played by the story.
 - `haunt.update`: 0.002 to 0.034 ms on average. Worst single update: 0.6 to 0.9 ms with the pages, 0.7 to 1.4 ms with the grass and sheep, 0.3 ms or less at rest.
-- The live view, on the frames that render it: 0.37 to 0.74 ms of CPU on average (worst 2.2 ms), 100 to 126 draw calls, about 260k triangles.
-  GPU, whole-frame average with it against without: 3.74 against 2.98 ms, and 8.53 against 7.61 ms on a busier run, so about 1.5 to 1.8 ms on the frames that render it.
+- The live view, on the frames that render it: 0.37 to 0.74 ms of CPU on average (worst 2.2 ms), 100 to 126 draw calls, about 250k to 270k triangles.
+  GPU, whole-frame average with it against without: 3.74 against 2.98 ms, 5.32 against 4.99 ms, and 8.53 against 7.61 ms on a busier run, so about 0.7 to 1.8 ms on the frames that render it.
 - Arrival 2 takes 8.01 s for `pages(8)`; the sheep's walk takes 10.4 s and stops 1.96 m from the chair.
-- Unit tests: 21 of mine and the 9 memory map tests pass.
+- The proof eval's 15 checks all pass in the last full run (after the two shader uniforms and `live(on, view)`).
+- Unit tests: 25 of mine (paint 9, room 12, shader 4) and the 9 memory map tests pass.
 
 ## Useful for
 Future work on anything that puts colour into the office (`officePaint.js`, `haunt.paint`), anything shown on a screen from the island (`renderer.islandView`), props drawn in the island's look that must move every frame (`PaintBatch`), walking something round the furniture (`findPath`), and the ending's hand-over from the office to the meadow.
