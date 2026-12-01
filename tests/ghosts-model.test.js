@@ -132,12 +132,18 @@ test('your name: the URL\'s, else Multiplayer\'s, else a plain one', needsHook, 
   assert.equal(G.NAME_KEY, 'memory-game-name');
 });
 
-test('the relay: this server\'s own, else config.net.relay, else none (and never a throw)', needsHook, async () => {
+test('the relay: the URL\'s, else this server\'s own, else config.net.relay, else none (and never a throw)', needsHook, async () => {
   globalThis.location = { protocol: 'http:', host: 'localhost:8151', href: 'http://localhost:8151/?mode=parkour' };
   try {
     assert.equal(await G.findRelay({ config: { net: { relay: null } } }, async () => true), 'ws://localhost:8151/relay');
     assert.equal(await G.findRelay({ config: { net: { relay: null } } }, async () => false), null);
     assert.equal(await G.findRelay({ config: { net: { relay: 'wss://far.example/relay' } } }, async () => false), 'wss://far.example/relay');
     assert.equal(await G.findRelay({ config: {} }, async () => { throw new Error('offline'); }), null);
+    // the URL's &relay= wins, with no probe at all
+    let asked = 0;
+    const probe = async () => { asked++; return true; };
+    assert.equal(await G.findRelay({ launch: { relay: 'loopback' }, config: {} }, probe), 'loopback');
+    assert.equal(await G.findRelay({ launch: { relay: 'relay.example.org' }, config: {} }, probe), 'ws://relay.example.org/relay');
+    assert.equal(asked, 0);
   } finally { delete globalThis.location; }
 });

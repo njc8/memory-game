@@ -42,10 +42,13 @@ export function climberName(game, storage = typeof localStorage !== 'undefined' 
   return kept || NO_NAME;
 }
 
-// Where the relay is: this server's own /relay when it has one (relay/server.js), else config.net.relay (a
-// page on static hosting), else none: the course is climbed alone, quietly. Never throws.
+// Where the relay is: the URL's &relay= when it names one (as multiplayer reads it; 'loopback' for same-origin
+// tests), else this server's own /relay when it has one (relay/server.js), else config.net.relay (a page on
+// static hosting), else none: the course is climbed alone, quietly. Never throws.
 export async function findRelay(game, own = hasOwnRelay) {
   try {
+    const asked = game.launch && game.launch.relay;
+    if (asked) return relayUrl(asked);
     if (await own()) return relayUrl(null);
     const fallback = game.config && game.config.net && game.config.net.relay;
     return fallback ? relayUrl(fallback) : null;

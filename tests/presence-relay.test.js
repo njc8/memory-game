@@ -96,3 +96,15 @@ test('no relay listening: one quiet warning, no throw, nobody seen', { timeout: 
     assert.equal(p.peers.size, 0);
   } finally { stop(); p.close(); }
 });
+
+test('over the loopback (pages of one origin, no server) two climbers see each other too', { timeout: 10000 }, async () => {
+  const a = createPresence({ url: 'loopback', name: 'Ada', log: quiet() }), b = createPresence({ url: 'loopback', name: 'Bo', log: quiet() });
+  const stop = ticker([a, b]);
+  try {
+    a.send(climber('Ada', 1)); b.send(climber('Bo', 2));
+    assert.ok(await until(() => a.peers.size === 1 && b.peers.size === 1), a.status + ' ' + a.peers.size);
+    assert.equal([...a.peers.values()][0].name, 'Bo');
+    b.close();
+    assert.ok(await until(() => a.peers.size === 0, 3000), 'Bo goes when Bo closes');
+  } finally { stop(); a.close(); b.close(); }
+});
