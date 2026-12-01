@@ -53,9 +53,11 @@
 //                            story changed it since). A stage set during a blackout is set at once.
 //   props.dawn(v)            0..1 the morning after the night (chapter 5): the blinds glow in full again while
 //                            the lamp stays out. setStage(n < 5) clears it; stage 5 keeps it
-//   props.peel(t)            0..1 the walls and the ceiling roll up like paper, the floor sinks under the
-//                            meadow; the island shows around the office (renderer.setReveal). At 1 the
-//                            desk is left standing in the meadow (placeMeadowDesk)
+//   props.peel(t)            0..1 the walls and the ceiling roll up like paper with what hangs on them, the
+//                            floor sinks under the meadow from the walls inward, and the other desks and
+//                            every fixture go down with it; the island shows around the office
+//                            (renderer.setReveal). At 1 your desk is left standing in the meadow
+//                            (placeMeadowDesk): desk, chair, computer, lamp, cup
 //   playEnding(seconds)      the peel by itself, 0 to 1 (tests; the story drives props.peel); a Promise
 //   placeMeadowDesk()        your desk, chair and computer (with the lamp, the cup and whatever paint is on
 //                            them) join the island as a lit prop at places.meadowDesk; the office is gone.
@@ -65,7 +67,8 @@
 //   hitMeadowDesk(o, d, max) where a ray meets the meadow desk: {distance, part} or null (after placing it)
 //                            Once placed, the desk with its computer is a solid box in game.world.boxes.
 //   state                    {stage, glow, flower, lamp, drips, peel, placed, leaves, dawn, rows, rowsOf, blackout,
-//                            monitors: the eleven modes in desk order}
+//                            monitors: the eleven modes in desk order, hidden: island blocks still kept
+//                            out of the room}
 //   update(dt)               every frame (main.js), cheap: animations and, when something changed, a rebuild
 //
 // Light. Every switch in the room (your lamp, your screen, the window, each row of strip lights, each other
@@ -81,6 +84,7 @@
 // meadowDesk) is in island coordinates; the room is axis-aligned there, so a box in the room is a box there.
 import * as THREE from 'three';
 import { meshChunk } from '../render/mesher.js';
+import { BLOCKS } from '../world/blocks.js';
 import { displayOut, palette } from '../render/shared.js';
 import * as O from './props.js';
 import * as WORDS from './desktop-words.js';      // lane D's words, so every screen on the floor shows its inbox
@@ -137,6 +141,19 @@ class Slot {
     const a = this.mesh.geometry.attributes.alight, L = a.array;
     for (let i = 0; i < bytes.length; i++) if (mask[i]) L[i * 4 + 1] = bytes[i];
     a.needsUpdate = true;
+  }
+  // every vertex down by depth[i], as far as tau is through its own turn (th[i] - 0.07 .. th[i] + 0.07);
+  // lift raises the whole sheet
+  drop(th, depth, tau, lift) {
+    const b = this.base;
+    if (!b) return;
+    const a = this.mesh.geometry.attributes.position, P = a.array;
+    for (let i = 0; i < b.vertexCount; i++) {
+      const t = Math.min(1, Math.max(0, (tau - th[i] + 0.07) / 0.14));
+      P[i * 3 + 1] = b.position[i * 3 + 1] + lift - depth[i] * t * t * (3 - 2 * t);
+    }
+    a.needsUpdate = true;
+    this.bent = true;
   }
   // positions and normals from fn(p, n, outP, outN) over the base arrays
   bend(fn) {
@@ -436,6 +453,12 @@ export function createOffice(game) {
     // each: the mode shown, the mode it is changing to, how far along, how fast
     return { mesh, geo, base: pos.slice(), standIn, list: others.map(d => ({ d, from: MODES.inbox, to: MODES.inbox, k: 1, rate: 1 })), dirty: true };
   })();
+  // what goes down with the floor when the room peels: each other desk (its screen with it) and each fixture
+  const solidOf = what => O.SOLIDS.find(q => q.what === what);
+  const sinkers = [
+    ...desks.map(({ d, slot }, k) => ({ slot, box: solidOf('desk-' + d.i), screen: k, y: 0, sink: null })),
+    ...fixtures.map(f => ({ slot: f.slot, box: solidOf(f.what), screen: -1, y: 0, sink: null })),
+  ];
   // what switches: your lamp, your screen, the rows' diffusers (they ride the ceiling when it peels)
   const lampSlot = new Slot(mats.solid, root), screenSlot = new Slot(mats.solid, root), rowLights = new Slot(mats.solid, root);
   for (const sl of [lampSlot, screenSlot]) sl.mesh.position.set(O.MINE.dx, 0, O.MINE.dz);
@@ -477,7 +500,8 @@ export function createOffice(game) {
   let announced = false;
   let leafTimer = 0.3, leafN = 0, clock = 0;
   const leaves = [];
-  const hidden = [];            // island cells kept out of the room until the floor sinks there
+  const kept = [];              // the island's blocks inside the room: {x, y, z, band, out} (out: out of sight now)
+  let keptOut = 0;
   const rand = (() => { let a = 1234567; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
 
   // ---------------------------------------------------------------- props
@@ -727,8 +751,8 @@ export function createOffice(game) {
     if (w) { if (!Array.isArray(w.boxes)) w.boxes = []; if (!w.boxes.some(q => q.what === 'meadow desk')) w.boxes.push(deskBox()); }
     const isle = R.scene;
     root.visible = false;
-    for (const c of hidden) if (R.chunks) R.chunks.unhide(c.x, c.y, c.z);
-    hidden.length = 0;
+    for (const c of kept) if (c.out && R.chunks) R.chunks.unhide(c.x, c.y, c.z);
+    kept.length = 0; keptOut = 0;
     if (R.setReveal && R.layer === 'office') R.setReveal(1);
     if (R.prepareReveal) R.prepareReveal(false);
     if (!isle || !R.materials) return true;
@@ -769,25 +793,71 @@ export function createOffice(game) {
     return best;
   }
 
-  // ---------------------------------------------------------------- the reveal: island cells inside the room
+  // ---------------------------------------------------------------- the peel: the island under the room
+  // The island's ground under the room, column by column: how many blocks below the floor it lies (0 where
+  // it is level with the floor or higher). Read when the peel first needs it; with it, when and how far
+  // each square of the floor and each thing standing on it goes down.
+  const COLS_X = O.ROOM.x1 - O.ROOM.x0, COLS_Z = O.ROOM.z1 - O.ROOM.z0;
+  const colOf = (x, z) => Math.min(COLS_Z - 1, Math.max(0, Math.floor(z - O.ROOM.z0))) * COLS_X + Math.min(COLS_X - 1, Math.max(0, Math.floor(x - O.ROOM.x0)));
+  const open = id => !id || (BLOCKS[id] && BLOCKS[id].render === 'cross');      // air, or grass blades and flowers
+  const islandCol = (lx, lz) => { const c = W({ x: lx + 0.5, y: 0, z: lz + 0.5 }); return [Math.floor(c.x), Math.floor(c.z)]; };
+  let below = null, floorTh = null, floorDrop = null;
+  function readGround() {
+    if (below) return;
+    below = new Float32Array(COLS_X * COLS_Z);
+    const gw = game.world, fy = place.cell.y;
+    if (gw && typeof gw.get === 'function') {
+      for (let lz = O.ROOM.z0; lz < O.ROOM.z1; lz++) for (let lx = O.ROOM.x0; lx < O.ROOM.x1; lx++) {
+        const [x, z] = islandCol(lx, lz);
+        let y = fy - 1;
+        while (y > 0 && open(gw.get(x, y, z))) y--;
+        below[colOf(lx, lz)] = fy - 1 - y;
+      }
+    }
+    // the floor goes a small square at a time: each square whole, when its own spot's turn comes
+    const m = panels.floor.slot.base, n = m.vertexCount;
+    floorTh = new Float32Array(n); floorDrop = new Float32Array(n);
+    for (let q = 0; q < n; q += 4) {
+      let cx = 0, cz = 0;
+      for (let v = 0; v < 4; v++) { cx += m.position[(q + v) * 3] / 4; cz += m.position[(q + v) * 3 + 2] / 4; }
+      const th = O.floorThreshold(cx, cz), d = O.floorDepth(below[colOf(cx, cz)]);
+      for (let v = 0; v < 4; v++) { floorTh[q + v] = th; floorDrop[q + v] = d; }
+    }
+    // a desk or a fixture goes down as far as the lowest ground under it
+    for (const sk of sinkers) {
+      let b = 0;
+      for (let z = Math.floor(sk.box.z0); z < sk.box.z1; z++) for (let x = Math.floor(sk.box.x0); x < sk.box.x1; x++) b = Math.max(b, below[colOf(x, z)]);
+      sk.sink = O.sinkOf(sk.box, b);
+    }
+  }
+  // The island's own blocks inside the room (a hillside, a tree) are kept out of sight until the floor is
+  // about to go there. A column with anything inside the room is hidden all the way up: a hilltop or a
+  // crown left floating over the room once the ceiling has rolled away would give the island away.
   function hideIsland() {
     if (!R.chunks || !game.world) return;
-    const gw = game.world, y0 = place.cell.y;
+    const gw = game.world, y0 = place.cell.y, y1 = y0 + (O.ROOM.y1 - O.ROOM.y0);
     for (let lz = O.ROOM.z0; lz < O.ROOM.z1; lz++) for (let lx = O.ROOM.x0; lx < O.ROOM.x1; lx++) {
-      const c = W({ x: lx + 0.5, y: 0, z: lz + 0.5 }), x = Math.floor(c.x), z = Math.floor(c.z);
-      for (let y = y0; y < y0 + (O.ROOM.y1 - O.ROOM.y0); y++) {
+      const [x, z] = islandCol(lx, lz);
+      let inRoom = false;
+      for (let y = y0; y < y1 && !inRoom; y++) inRoom = !!gw.get(x, y, z);
+      if (!inRoom) continue;
+      const band = O.revealBand(lx + 0.5, lz + 0.5), top = Math.min(gw.sy - 1, gw.topY(x, z) + 1);
+      for (let y = y0; y <= top; y++) {
         if (!gw.get(x, y, z)) continue;
         R.chunks.hide(x, y, z);
-        hidden.push({ x, y, z, th: O.floorThreshold(lx + 0.5, lz + 0.5) });
+        kept.push({ x, y, z, band, out: true });
+        keptOut++;
       }
     }
   }
+  // each block is in sight once the floor's turn has begun and reached its band (and out again if the peel
+  // runs back): none of them before the floor starts to go
   function showIsland(tauFloor) {
-    for (let i = hidden.length - 1; i >= 0; i--) {
-      if (hidden[i].th + 0.07 > tauFloor) continue;
-      const c = hidden[i];
-      R.chunks.unhide(c.x, c.y, c.z);
-      hidden.splice(i, 1);
+    for (const c of kept) {
+      const out = !(tauFloor > 0 && c.band <= tauFloor + 1e-9);
+      if (out === c.out) continue;
+      c.out = out;
+      if (out) { R.chunks.hide(c.x, c.y, c.z); keptOut++; } else { R.chunks.unhide(c.x, c.y, c.z); keptOut--; }
     }
   }
 
@@ -843,7 +913,7 @@ export function createOffice(game) {
   function rebuildLeaves() {
     const b = O.createBuilder(); O.buildLeaves(b, leaves); leavesSlot.set(b.finish());
     leavesSlot.mesh.visible = !!leavesSlot.base && !S.blackout;
-    if (S.peel > 0) { const keep = panels.floor.tau; sinkFloor([leavesSlot], true); panels.floor.tau = keep; }
+    if (S.peel > 0) { readGround(); sinkLeaves(O.panelTime('floor', S.peel), 0.012); }
   }
 
   // Only what moved is bent again: a panel before its turn or already gone costs nothing.
@@ -858,20 +928,45 @@ export function createOffice(game) {
     }
     panels[k].back.visible = tau > 0 && tau < 1;
   }
-  function sinkFloor(list, force = false) {
+  function sinkLeaves(tau, lift) {
+    const sl = leavesSlot;
+    if (lift === 0) sl.unbend();
+    else if (tau < 1) sl.bend((p, n, op, on) => { op[0] = p[0]; op[2] = p[2]; op[1] = p[1] + lift - O.floorDepth(below[colOf(p[0], p[2])]) * O.floorSink(p[0], p[2], tau); on[0] = n[0]; on[1] = n[1]; on[2] = n[2]; });
+    sl.mesh.visible = tau < 1 && !!sl.base && !S.blackout;
+  }
+  // The floor, lifted a hair over the meadow while the room peels, then down a square at a time.
+  function sinkFloor(force = false) {
     const tau = O.panelTime('floor', S.peel), lift = S.peel > 0 ? 0.012 : 0, key = tau + ':' + lift;
     if (!force && panels.floor.tau === key) return tau;
     panels.floor.tau = key;
-    for (const s of list) {
-      if (lift === 0) s.unbend();
-      else if (tau < 1) s.bend((p, n, op, on) => { op[0] = p[0]; op[2] = p[2]; op[1] = p[1] + lift - 0.09 * O.floorSink(p[0], p[2], tau); on[0] = n[0]; on[1] = n[1]; on[2] = n[2]; });
-      s.mesh.visible = tau < 1 && !!s.base;
-    }
+    const fl = panels.floor.slot;
+    if (lift === 0) fl.unbend();
+    else if (tau < 1) fl.drop(floorTh, floorDrop, tau, lift);
+    fl.mesh.visible = tau < 1 && !!fl.base;
+    sinkLeaves(tau, lift);
     return tau;
   }
+  // The other desks and the fixtures, each down in one piece, and the screens with their desks.
+  function sinkThings(tau) {
+    let screensMoved = false;
+    for (const sk of sinkers) {
+      const y = sk.sink ? -O.sunk(sk.sink, tau) : 0;
+      if (y === sk.y) continue;
+      sk.y = y;
+      sk.slot.mesh.position.y = y;
+      sk.slot.mesh.visible = !!sk.slot.base && !(sk.sink && tau >= sk.sink.to);
+      if (sk.screen >= 0) screensMoved = true;
+    }
+    if (!screensMoved) return;
+    const a = screens.geo.attributes.position;
+    for (const sk of sinkers) if (sk.screen >= 0) for (let v = 0; v < 4; v++) a.array[(sk.screen * 4 + v) * 3 + 1] = screens.base[(sk.screen * 4 + v) * 3 + 1] + sk.y;
+    a.needsUpdate = true;
+  }
   function applyPeel() {
+    if (S.peel > 0) readGround();
     for (const k of O.PANEL_KEYS) if (k !== 'floor') bendPanel(k, k === 'back' ? [blinds] : k === 'ceiling' ? [rowLights] : []);
-    const tf = sinkFloor([panels.floor.slot, leavesSlot]);
+    const tf = sinkFloor();
+    sinkThings(tf);
     backdrop.mesh.visible = S.peel === 0 && !!backdrop.base;
     for (const m of [stripeWall, stripeFloor]) m.visible = m.visible && S.peel === 0;
     if (S.peel > 0 && !built.revealed) { built.revealed = true; hideIsland(); }
@@ -932,7 +1027,7 @@ export function createOffice(game) {
     // the halos: the lamp's while it is lit, the screen's stronger the darker the room
     const lit = S.blackout ? 0 : 1, dim = S.lampLit || S.rowShown[0] ? 0.16 : 0.3;
     lampHalo.material.color.setRGB(0.85, 0.82, 0.76).multiplyScalar(S.lampLit ? 0.5 * lit : 0);
-    screenHalo.material.color.setRGB(0.55, 0.57, 0.6).multiplyScalar(dim * lit);
+    screenHalo.material.color.setRGB(0.55, 0.57, 0.6).multiplyScalar(dim * lit * (1 - S.peel));
     windowHalo.material.color.setRGB(1.0, 0.72, 0.36).multiplyScalar(S.peel > 0 ? 0 : 0.32 * shownGlow());
     if (R.setReveal) R.setReveal(S.peel);
     if (S.peel !== built.peel) applyPeel();
@@ -978,7 +1073,7 @@ export function createOffice(game) {
     props: { blindsGlow, cupFlower, drips: setDrips, lamp, peel, dawn, lightsOut, lightsOn, blackout, monitors },
     get stage() { return S.stage; },
     get placed() { return S.placed; },
-    get state() { return { stage: S.stage, glow: S.glow, flower: S.flowerT, lamp: S.lampLit, drips: S.drips, peel: S.peel, placed: S.placed, leaves: leaves.length, dawn: S.dawn, rows: litRows(), rowsOf: ROWS, blackout: S.blackout, monitors: screens.list.map(sc => modeName(sc.to)) }; },
+    get state() { return { stage: S.stage, glow: S.glow, flower: S.flowerT, lamp: S.lampLit, drips: S.drips, peel: S.peel, placed: S.placed, leaves: leaves.length, dawn: S.dawn, rows: litRows(), rowsOf: ROWS, blackout: S.blackout, monitors: screens.list.map(sc => modeName(sc.to)), hidden: keptOut }; },
     get meadowGroup() { return meadow; },
   };
   return office;

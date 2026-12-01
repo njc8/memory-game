@@ -217,6 +217,10 @@ test('the peel leaves a sheet alone at 0, rolls it into the room as paper, and e
 test('the floor sinks from the walls inward, your own patch last', () => {
   assert.equal(O.floorSink(O.SEAT.x, O.SEAT.z, 0), 0);
   assert.equal(O.floorSink(O.SEAT.x, O.SEAT.z, 1), 1);
+  // nowhere has the floor moved before its turn starts, and everywhere it is down when the turn ends
+  for (let z = O.ROOM.z0 + 0.25; z < O.ROOM.z1; z += 0.5) for (let x = O.ROOM.x0 + 0.25; x < O.ROOM.x1; x += 0.5) {
+    assert.equal(O.floorSink(x, z, 0), 0, `still at ${x},${z}`); assert.equal(O.floorSink(x, z, 1), 1, `down at ${x},${z}`);
+  }
   const edge = O.floorThreshold(O.ROOM.x0 + 0.2, O.ROOM.z1 - 0.2), middle = O.floorThreshold(O.SEAT.x, 3.0);
   assert.ok(edge < middle);
   assert.ok(O.floorSink(O.ROOM.x0 + 0.2, O.ROOM.z1 - 0.2, 0.5) > O.floorSink(O.SEAT.x, 3.0, 0.5));
@@ -571,4 +575,40 @@ test('the other screens change one by one: the farthest from your desk first, or
   const a = O.screenOrder(list, 'random', rand); seed = 7; const b = O.screenOrder(list, 'random', rand);
   assert.deepEqual(a, b); assert.deepEqual([...a].sort((x, y) => x - y), list.map((d, k) => k));
   assert.notDeepEqual(a, far);
+});
+
+test('everything but your own desk goes down with the floor, as far as the ground under it, before the floor is gone', () => {
+  // the floor: tucked under the grass where the meadow is level, all the way down where it lies lower
+  assert.ok(O.floorDepth(0) > 0 && O.floorDepth(0) < 0.2);
+  for (const d of [1, 2, 3, 21]) assert.ok(O.floorDepth(d) > d && O.floorDepth(d) < d + 0.5);
+  assert.ok(O.floorDepth(-2) === O.floorDepth(0), 'higher ground needs no more than level ground');
+  const mine = O.SOLIDS.find(q => q.what === 'desk-' + O.MINE.i);
+  for (const q of O.SOLIDS) {
+    if (q === mine) continue;
+    for (const below of [0, 3]) {
+      const s = O.sinkOf(q, below);
+      assert.ok(s.from >= 0 && s.to > s.from && s.to <= 0.95, q.what + ' is down before the floor is: ' + s.to.toFixed(2));
+      assert.ok(s.depth >= q.y1 - q.y0 + below, q.what + ' goes under the ground');
+      assert.equal(O.sunk(s, 0), 0); close(O.sunk(s, 1), s.depth); close(O.sunk(s, s.to), s.depth);
+      let last = 0; for (let t = 0; t <= 1.0001; t += 0.02) { const v = O.sunk(s, t); assert.ok(v >= last - 1e-9); last = v; }
+      // it starts no later than the floor under its middle does
+      assert.ok(s.from <= O.floorThreshold((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2));
+    }
+  }
+  // the far corner's things go before your neighbours'
+  const of = what => O.sinkOf(O.SOLIDS.find(q => q.what === what));
+  assert.ok(of('printer').from < of('desk-0').from && of('cooler').from < of('desk-2').from);
+  // the island comes back in bands, each spot no later than its floor starts down and not long before
+  const bands = new Set();
+  for (let z = O.ROOM.z0 + 0.5; z < O.ROOM.z1; z++) for (let x = O.ROOM.x0 + 0.5; x < O.ROOM.x1; x++) {
+    const band = O.revealBand(x, z), th = O.floorThreshold(x, z);
+    bands.add(band);
+    assert.ok(band >= 0 && band <= th - 0.07 + 1e-9, `band ${band} at ${x},${z}`);
+    assert.ok(band > th - 0.07 - 1 / O.REVEAL_BANDS - 1e-9);
+    close(band * O.REVEAL_BANDS, Math.round(band * O.REVEAL_BANDS), 1e-9);
+    assert.ok(O.floorSink(x, z, band) < 1e-9, 'the floor there has not moved yet');
+  }
+  assert.ok(bands.size <= O.REVEAL_BANDS && bands.size >= 5);
+  // every wall rolls with the room's own size
+  assert.equal(O.PANELS.ceiling.W, 20); assert.equal(O.PANELS.ceiling.L, 14); assert.equal(O.PANELS.front.W, 20); assert.equal(O.PANELS.east.W, 14);
 });

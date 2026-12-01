@@ -1050,9 +1050,27 @@ const FLOOR_REACH = { x: 10, z: 11 };   // how far from your chair the floor is 
 export function floorThreshold(x, z) {
   const dx = (x - SEAT.x) / FLOOR_REACH.x, dz = (z - 3.0) / FLOOR_REACH.z, d = Math.min(1, Math.hypot(dx, dz));
   const jitter = hash2(Math.round(x * 2), Math.round(z * 2)) - 0.5;
-  return Math.min(0.93, Math.max(0.02, 0.95 - d * 0.85 + jitter * 0.18));
+  return Math.min(0.93, Math.max(0.07, 0.95 - d * 0.85 + jitter * 0.18));      // every spot's turn fits inside 0..1
 }
 export const floorSink = (x, z, tau) => smooth(floorThreshold(x, z) - 0.07, floorThreshold(x, z) + 0.07, tau);
+// How far the floor at a spot must sink to be out of sight. `below`: how many blocks under the floor the
+// island's ground lies there (0: level with the floor, or higher). Level ground only needs the floor tucked
+// under the grass; lower ground needs it all the way down.
+export const floorDepth = below => (below > 0 ? below + 0.2 : 0.09);
+// A whole thing standing on the floor (another desk, a cabinet, the cooler) goes down in one piece as the
+// floor under it goes: from when to when (of the floor's own 0..1) and how far (its height, and on down to
+// the ground under it). All of them are gone before the floor is; only your own desk is left.
+export const SINK_SPAN = 0.3, SINK_LATEST = 0.62;
+export function sinkOf(box, below = 0) {
+  const from = Math.max(0, Math.min(SINK_LATEST, floorThreshold((box.x0 + box.x1) / 2, (box.z0 + box.z1) / 2)) - 0.08);
+  return { from, to: from + SINK_SPAN, depth: box.y1 - box.y0 + 0.15 + Math.max(0, below) };
+}
+export const sunk = (sink, tau) => sink.depth * smooth(sink.from, sink.to, tau);
+// The island's own blocks inside the room come back a band at a time as the floor goes (each band remeshes
+// its chunks once): the band of the floor's 0..1 at which the blocks at x, z are back. Never later than the
+// floor there starts down, so no bare earth shows where a hillside is still to come.
+export const REVEAL_BANDS = 10;
+export const revealBand = (x, z) => Math.max(0, Math.floor((floorThreshold(x, z) - 0.07) * REVEAL_BANDS) / REVEAL_BANDS);
 function hash2(x, z) { let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 
 // ---------------------------------------------------------------- the five arrivals
