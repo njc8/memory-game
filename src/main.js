@@ -5,16 +5,24 @@
 //
 // The URL picks the launch mode (src/config.js), and each mode boots its own world:
 //   story  the island (generate mode 'story'), game.story + game.storyUi, the story save, and the office
-//          the story starts in: game.office (lane O), game.desktop (lane D), game.cinema (lane C)
+//          the story starts in: game.office (the room) with game.office.haunt (what crosses over from the
+//          island), game.desktop (the computer), game.cinema (the camera's director), game.walker (you, on
+//          your feet in the office) and game.officeUi (the office's words on screen)
 //   host   the flat creative world (generate mode 'flat'), game.net as host, the hosted-world save
 //   join   the same flat world from the fixed creative seed, game.net as client, no save; the loading
 //          screen stays up until net.ready (the host's edits have been applied)
 //
-// Layers (story mode): game.layer is 'office' (the grey room, seated at the computer, the real cursor) or
-// 'game' (the island on its screen). The story director (lane S) flips it; this file reacts: interaction,
-// creatures, health and game time run only in the game layer, the island player keeps its own place on
-// game.localPlayer while the cinema seats the camera in the office, and the pointer is locked only in the
-// game. Multiplayer is always the game layer.
+// Layers (story mode): game.layer is 'office' (the grey room) or 'game' (the island on its screen). The story
+// director (lane S) flips it; this file reacts: interaction, creatures, health and game time run only in the
+// game layer, and the island player keeps its own place on game.localPlayer while you are in the office.
+// Multiplayer is always the game layer.
+//
+// The office has two postures (game.walker.posture). Seated, the cinema has the camera and the real cursor
+// works the computer. Standing (a W, A, S, D or Space keydown gets you up), the walker has the camera,
+// W A S D walks and a left click uses the thing under the crosshair.
+//
+// The pointer is locked, and game.input read, wherever the mouse is the view's: the game layer, and the
+// office while you stand. Losing the lock there (Esc) pauses. Seated in the office it is let go.
 import { CONFIG } from './config.js';
 import { Events } from './core/events.js';
 import { World } from './world/world.js';
@@ -33,6 +41,17 @@ async function load(path, lane) {
   try { return await import(path); }
   catch (e) { console.error('[boot] lane ' + lane + ': ' + path + ' failed to load, using the stub.', e); return null; }
 }
+// Lanes H and S are still writing these two modules (phase 4, part 1). Until a file is there its no-op stands
+// in without a word: the server is asked first, and only a file that exists is imported.
+// TODO(integration): once both have landed, load them with load() like every other module, so a missing
+// file is an error again (and drop the matching leniency in tests/smoke.mjs).
+async function loadIfThere(path, lane) {
+  try {
+    const r = await fetch(new URL(path, import.meta.url), { method: 'HEAD', cache: 'no-store' });
+    if (r.status === 404) return null;
+  } catch (e) { /* no answer: let the import speak for itself */ }
+  return load(path, lane);
+}
 function make(lane, factory, stub, ...args) {
   if (typeof factory !== 'function') return stub(...args);
   try { return factory(...args); }
@@ -43,20 +62,38 @@ function make(lane, factory, stub, ...args) {
 const noStory = () => ({ isStub: true, state: null, update() {}, toJSON: () => null, fromJSON: () => false });
 const noStoryUi = () => ({ isStub: true, update() {} });
 const noNet = (game, { role, room }) => ({ isStub: true, role, room: room || null, players: new Map(), status: 'offline', update() {}, ready: Promise.resolve() });
-// ... and for the phase 3 office modules (lanes O, D, C): the story still runs, there is just less to see.
+// ... and for the office modules (phase 3 and 4: the room, its haunt, the computer, the camera, the walker,
+// the office's words): the story still runs, there is just less to see. Every method of each contract
+// (docs/PHASE4.md) is here as a no-op; the ones that take time return a settled Promise.
 const done = () => Promise.resolve();
+const noHaunt = () => ({
+  isStub: true, texture: null, paint: { stamp() {}, clear() {} },
+  bleed: done, pathTo: done, clearPath() {}, live() {}, leaves() {}, pages: done, grass: done, sheep: done,
+  fireflies() {}, wallGlow() {}, sunlight() {}, rush: done, setStage() {}, update() {},
+});
 const noOffice = () => ({
   isStub: true, world: null, seat: null, monitor: null, blinds: null, setStage() {}, update() {},
-  props: { blindsGlow() {}, cupFlower() {}, drips() {}, lamp() {}, peel() {}, dawn() {} },
+  bounds: null, desks: [], spots: {}, things: [], ground: null, stand: null,
+  props: {
+    blindsGlow() {}, cupFlower() {}, drips() {}, lamp() {}, peel() {}, dawn() {},
+    lightsOut: done, lightsOn: done, blackout() {}, monitors: done,
+  },
+  haunt: noHaunt(),
 });
 const noDesktop = () => ({
   isStub: true, isOpen: false, open() {}, close() {}, nextTask() {}, showGameWindow() {}, hideGameWindow() {},
   autoClose: done, refuseClose: done, openFree() {}, update() {},
+  dot() {}, blackout() {}, showBreak() {}, hideBreak() {}, finishTask() {},
 });
 const noCinema = () => ({
-  isStub: true, active: false, drivesCamera: false, seat: done, stand: done, look: done, lookAt: done,
-  dollyIntoMonitor: done, pullOut: done, wipe: done, update() {},
+  isStub: true, active: false, drivesCamera: false, afoot: false, diving: false, seat: done, stand: done,
+  rise: done, settle: done, look: done, lookAt: done, dollyIntoMonitor: done, pullOut: done, wipe: done, update() {},
 });
+const noWalker = () => ({
+  isStub: true, posture: 'seated', locked: false, standUp: done, sitDown: done, lock() {},
+  pos: null, eye: null, yaw: 0, pitch: 0, target: null, update() {},
+});
+const noOfficeUi = () => ({ isStub: true, update() {}, showOpening: done, say() {}, dispose() {} });
 const OVERLAYS = new Set(['inventory', 'note', 'name']);
 // A client never loads or writes a save: its world lives with the host.
 const noSave = () => ({ load: () => null, write: () => false, clear() {} });
@@ -84,7 +121,7 @@ async function boot() {
   const seed = multi ? CONFIG.creative.seed : saved ? saved.seed : (Math.random() * 2147483647) | 0;
   let clockSec = 0;
 
-  const [genM, lightM, renderM, inputM, ctrlM, interM, handM, itemsM, memM, invM, iconM, invScreenM, hudM, menuM, notesM, entM, audioM, storyM, storyUiM, netM, officeM, deskM, cinemaM] = await Promise.all([
+  const [genM, lightM, renderM, inputM, ctrlM, interM, handM, itemsM, memM, invM, iconM, invScreenM, hudM, menuM, notesM, entM, audioM, storyM, storyUiM, netM, officeM, deskM, cinemaM, walkerM, hauntM, officeUiM] = await Promise.all([
     load('./world/gen.js', 'G'), load('./world/light.js', 'L'), load('./render/renderer.js', 'R'),
     load('./player/input.js', 'P'), load('./player/controller.js', 'P'), load('./player/interaction.js', 'P'), load('./player/hand.js', 'P'),
     load('./items/items.js', 'I'), load('./items/memories.js', 'I'), load('./items/inventory.js', 'I'), load('./items/icons.js', 'I'), load('./ui/inventoryScreen.js', 'I'),
@@ -93,12 +130,14 @@ async function boot() {
     story ? load('./story/story.js', 'S') : null, story ? load('./ui/story-ui.js', 'J') : null,
     multi ? load('./net/net.js', 'M1') : null,
     story ? load('./office/officeWorld.js', 'O') : null, story ? load('./office/desktop.js', 'D') : null, story ? load('./office/cinema.js', 'C') : null,
+    story ? load('./office/walker.js', 'C') : null,
+    story ? loadIfThere('./office/haunt.js', 'H') : null, story ? loadIfThere('./ui/office-ui.js', 'S') : null,
   ]);
 
   const game = {
     config: CONFIG, bus, seed, launch, mode: 'boot', players: new Map(), localPlayer: null, save,
     clock: () => clockSec,
-    office: null, desktop: null, cinema: null,
+    office: null, desktop: null, cinema: null, walker: null, officeUi: null,
   };
   if (CONFIG.debug) window.__game = game;
 
@@ -214,16 +253,22 @@ async function boot() {
   game.inventoryScreen = make('I', invScreenM && invScreenM.createInventoryScreen, stubs.createInventoryScreen, game);
   game.menus = make('U', menuM && menuM.createMenus, stubs.createMenus, game);
 
-  // ---- story mode: the office (the room, its computer, the camera in the chair), then the engine, then its
-  // pages, then the saved progress (so the pages hear it come back). The story reads the office modules.
+  // ---- story mode: the office (the room and what haunts it, its computer, the camera in the chair, you on
+  // your feet, the office's words), then the engine, then its pages, then the saved progress (so the pages
+  // hear it come back). The story reads the office modules.
   game.story = null; game.storyUi = null; game.net = null;
   if (story) {
     game.office = make('O', officeM && officeM.createOffice, noOffice, game);
+    // what crosses over from the island belongs to the room: everyone finds it at game.office.haunt
+    try { game.office.haunt = make('H', hauntM && hauntM.createHaunt, noHaunt, game, game.office); }
+    catch (e) { console.error('[boot] lane H: the office would not take its haunt', e); }
     game.desktop = make('D', deskM && deskM.createDesktop, noDesktop, game);
     game.cinema = make('C', cinemaM && cinemaM.createCinema, noCinema, game);
+    game.walker = make('C', walkerM && walkerM.createWalker, noWalker, game);
     try { if (game.renderer.setLayer) game.renderer.setLayer(layer); } catch (e) { console.error('[boot] lane O: renderer.setLayer threw', e); }
     if (game.renderer.handScene) game.renderer.handScene.visible = layer === 'game';
     try { game.cinema.seat(null, 0); } catch (e) { console.error('[boot] lane C: seat() threw', e); }
+    game.officeUi = make('S', officeUiM && officeUiM.createOfficeUi, noOfficeUi, game);
     game.story = make('S', storyM && storyM.createStory, noStory, game, game.places);
     game.storyUi = make('J', storyUiM && storyUiM.createStoryUi, noStoryUi, game);
     if (saved && saved.story) {
@@ -246,16 +291,19 @@ async function boot() {
   }
 
   // ---- modes: title -> play <-> paused | inventory | note | name | dead
-  // The game's controls read input only in the game layer; the office works the desktop with the real cursor.
+  // Where the mouse is the view's: the game layer, and the office while you are on your feet. There the
+  // input is read and the pointer locked. Seated in the office the real cursor works the computer.
+  const standing = () => layer === 'office' && !!game.walker && game.walker.posture === 'standing';
+  const wantsPointer = () => layer === 'game' || standing();
   function setMode(m) {
     const prev = game.mode;
     game.mode = m;
-    game.input.enabled = m === 'play' && layer === 'game';
+    game.input.enabled = m === 'play' && wantsPointer();
     bus.emit('mode', { mode: m, prev });
   }
   function enterPlay() {
-    // The office never locks the pointer: its cursor is the real mouse (drag the room to look around).
-    if (layer === 'office') {
+    // Seated in the office the pointer is never locked: its cursor is the real mouse (drag the room to look around).
+    if (!wantsPointer()) {
       waitingForLock = false; clearTimeout(lockTimer);
       game.menus.hideAll();
       setMode('play');
@@ -273,12 +321,49 @@ async function boot() {
       waitingForLock = false;
       game.menus.hideAll();
       setMode('play');
-    } else if (game.mode === 'play' && layer === 'game') {   // the office lets the pointer go on purpose
+    } else if (game.mode === 'play' && wantsPointer()) {     // seated, the office lets the pointer go on purpose
       setMode('paused');
       game.menus.showPause();
       game.save.write(game);
     }
   });
+
+  // Getting up and sitting down in the office (game.walker says which, on office:posture).
+  // On your feet the pointer is the view's. The keydown that stood you up is the gesture a browser wants for
+  // the lock; with no gesture (the story stood you up), or when the lock does not come, the "click to
+  // continue" card asks for a click, as in the island.
+  function lockForFeet() {
+    if (game.input.locked) return;
+    const ua = typeof navigator !== 'undefined' && navigator.userActivation;
+    clearTimeout(lockTimer);
+    waitingForLock = true;
+    if (game.input.needsGesture && ua && !ua.isActive) { setMode('resuming'); game.menus.showResume(); return; }
+    game.input.requestLock();
+    lockTimer = setTimeout(() => {
+      if (waitingForLock && !game.input.locked && game.mode === 'play' && standing()) { setMode('resuming'); game.menus.showResume(); }
+    }, 700);
+  }
+  bus.on('office:posture', ({ posture }) => {
+    if (layer !== 'office') return;              // put back in the chair by a flip to the game: its own rules hold there
+    if (posture === 'standing') {
+      if (game.mode !== 'play') return;          // behind a card: coming back to play asks for the lock (enterPlay)
+      game.input.enabled = true;
+      lockForFeet();
+    } else {
+      game.input.enabled = false;                // the lock itself is let go by syncPointer, on the next frame
+      if (game.mode === 'resuming') { waitingForLock = false; clearTimeout(lockTimer); game.menus.hideAll(); setMode('play'); }
+    }
+  });
+  // Seated in the office, a pointer that is still locked is let go: you sat down, or a lock asked for on
+  // your feet arrived late. It runs at the top of a frame, so whatever the story did the moment you sat down
+  // has happened: a lock is kept through a dive (the Play click asked for it, or the story sat you down to
+  // dive), because the game on the other side wants it.
+  function syncPointer() {
+    if (layer !== 'office' || game.mode !== 'play' || !game.input.locked || standing()) return;
+    if (game.cinema && game.cinema.diving) return;
+    waitingForLock = false; clearTimeout(lockTimer);
+    game.input.releaseLock();
+  }
   game.start = ({ fresh = false } = {}) => {
     if (fresh && saved) { save.clear(); location.reload(); return; }
     game.audio.unlock();
@@ -336,11 +421,20 @@ async function boot() {
     game.menus.showDeath();
   });
 
+  const standsYouUp = walkerM && typeof walkerM.standsYouUp === 'function' ? walkerM.standsYouUp : null;
   document.addEventListener('keydown', e => {
     if (e.repeat) return;
     if (layer === 'office') {
-      // no satchel at the desk; Esc pauses (there is no pointer lock to let go of)
-      if (game.mode === 'play' && e.code === 'Escape') { e.preventDefault(); setMode('paused'); game.menus.showPause(); game.save.write(game); }
+      // no satchel in the office; Esc pauses (seated there is no pointer lock to let go of; standing, losing it pauses too)
+      if (game.mode === 'play' && e.code === 'Escape') { e.preventDefault(); setMode('paused'); game.menus.showPause(); game.save.write(game); return; }
+      // W, A, S, D or Space gets you out of the chair (the rule is the walker's: walker.js mayStandUp). This
+      // keydown is the user gesture: standUp() says office:posture at once, and the lock is asked for inside it.
+      if (standsYouUp && standsYouUp(game, e, document.activeElement)) {
+        e.preventDefault();
+        game.walker.standUp();
+        // a W, A, S or D that is still held when you are up walks on (the input was off when it went down)
+        if (game.input.enabled && e.code !== 'Space' && game.input.keys) game.input.keys[e.code] = true;
+      }
       return;
     }
     if (game.mode === 'play' && e.code === 'KeyE') { e.preventDefault(); game.openInventory('satchel'); }
@@ -404,13 +498,16 @@ async function boot() {
     last = now;
     clockSec += dt;
     try {
+      syncPointer();
       simulate(dt);
-      // the office's props, then the cinema (its moves, its wipes, and the camera in the office or a chair),
-      // then the player's own controls in the game layer (held still while a cinema move or wipe runs)
-      if (game.office) step('O', game.office, dt);
+      // the office's props and what haunts them, then the cinema (its moves, its wipes, and the camera in
+      // the chair), then the walker (you on your feet in the office: it places the camera there), then the
+      // player's own controls in the game layer (held still while a cinema move or wipe runs)
+      if (game.office) { step('O', game.office, dt); if (game.office.haunt) step('H', game.office.haunt, dt); }
       const cin = game.cinema;
       if (cin) step('C', cin, dt);
-      if (!(cin && cin.drivesCamera)) {
+      if (game.walker && layer === 'office') step('C (walker)', game.walker, dt);
+      if (!(cin && cin.drivesCamera) && !standing()) {
         if (game.mode === 'play' && layer === 'game') {
           game.controller.update(dt, cin && cin.active ? HOLD : undefined);
           game.interaction.update(dt);
@@ -424,6 +521,7 @@ async function boot() {
       game.hud.update(dt);
       game.notes.update(dt);
       if (game.storyUi) step('J', game.storyUi, dt);
+      if (game.officeUi) step('S (office words)', game.officeUi, dt);
       game.audio.update(dt);
     } catch (e) {
       if (frameErrors++ < 8) console.error('[loop] frame failed', e);
