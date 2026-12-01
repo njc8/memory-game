@@ -4,8 +4,8 @@
 //   chapters   the five goals of docs/STORY.md: a log remembered, a pickaxe in your hand, a light inside
 //              a roofed space you built (`sheltered`), alive at dawn (`createDawnWatch`), something that
 //              shines remembered
-//   old house  story v3, chapter 3: sketched cells left to fill (`sketchLeft`), a place inside a box of
-//              whole cells (`insideBox`), a light you placed inside it (`lightInside`)
+//   your house chapter 3: a house-sized build of placed blocks (`houseClusterBox`) and its middle
+//              (`placedCentre`), and a light of yours that is `sheltered`
 //   notebook  the twelve things you used to do as a kid ("Things to do" after the ending): the v1 play list
 //
 // "Placed by a player" means the cell is in world.edits with the block that is there now (every gameplay
@@ -88,41 +88,6 @@ export function placedLights(world) {
     out.push({ x: r % world.sx, y, z: Math.floor(r / world.sx) });
   }
   return out;
-}
-
-// ---------------------------------------------------------------- the old house (story v3, chapter 3)
-// What the step line and the chapter's end ask about the kid's house (places.house, lane W). Lane J.
-
-// How many of the sketched cells ([{x, y, z}], places.house.sketch) are still air: the pencil outlines
-// left to fill. A cell holding anything at all counts as filled (the player may use any block).
-export function sketchLeft(world, sketch) {
-  if (!Array.isArray(sketch)) return 0;
-  let n = 0;
-  for (const c of sketch) if (c && world.get(c.x, c.y, c.z) === AIR) n++;
-  return n;
-}
-
-// Is this place (feet, a point, or a cell) inside the box? A box is whole cells, inclusive at both ends,
-// like every box the generator hands out (places.house.inside): inside while x0 <= floor(x) <= x1, and
-// the same for y and z. A box without y0 / y1 (a footprint) is as tall as the world.
-export function insideBox(pos, box) {
-  if (!pos || !box) return false;
-  const x = Math.floor(pos.x), y = Math.floor(pos.y + 0.01), z = Math.floor(pos.z);
-  if (!(x >= box.x0 && x <= box.x1 && z >= box.z0 && z <= box.z1)) return false;
-  return (box.y0 === undefined || y >= box.y0) && (box.y1 === undefined || y <= box.y1);
-}
-
-// Chapter 3's "lit": is there a torch or lantern inside the box? With placedOnly (the default, and what
-// the story asks) only a light a player placed counts, never one the world was generated with.
-export function lightInside(world, box, placedOnly = true) {
-  if (!box) return false;
-  if (placedOnly) return placedLights(world).some(L => insideBox(L, box));
-  const ids = lightIds();
-  const y0 = box.y0 === undefined ? 0 : box.y0, y1 = box.y1 === undefined ? world.sy - 1 : box.y1;
-  for (let y = y0; y <= y1; y++) for (let z = box.z0; z <= box.z1; z++) for (let x = box.x0; x <= box.x1; x++) {
-    if (ids.includes(world.get(x, y, z))) return true;
-  }
-  return false;
 }
 
 // Chapter 4: alive at dawn after the night. Once the night has been seen and the morning comes, the
@@ -246,12 +211,13 @@ export function houseClusterBox(world, x, y, z, { blocks = RULES.house.blocks, s
   return best;
 }
 
-// The middle of the placed blocks in a box of whole cells ({x0, y0, z0, x1, y1, z1}, inclusive), in
-// metres: where "your house" is. Null when nothing in it was placed.
+// The middle of the solid blocks placed in a box of whole cells ({x0, y0, z0, x1, y1, z1}, inclusive), in
+// metres: where "your house" is (a torch or a flower put down in it does not move it). Null when nothing
+// solid in it was placed.
 export function placedCentre(world, box) {
   let n = 0, sx = 0, sy = 0, sz = 0;
   for (let y = box.y0; y <= box.y1; y++) for (let z = box.z0; z <= box.z1; z++) for (let x = box.x0; x <= box.x1; x++) {
-    if (!isPlaced(world, x, y, z)) continue;
+    if (!isPlaced(world, x, y, z) || !solidAt(world, x, y, z)) continue;
     n++; sx += x + 0.5; sy += y + 0.5; sz += z + 0.5;
   }
   return n ? { x: sx / n, y: sy / n, z: sz / n } : null;
