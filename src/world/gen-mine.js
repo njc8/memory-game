@@ -4,6 +4,8 @@
 // uneven ceiling where they over-dug, a dead end where they changed their mind, torches stuck in notches
 // in the walls in a wobbly line, iron showing in the walls on the way, and at the end a little room: a
 // chest, a sign that says DONT TELL ANYONE, and one diamond in the wall that needs an iron pickaxe.
+// Eleven years on its doorway has fallen in: two blocks of cobblestone fill it (mine.rubble), which the
+// wooden pickaxe from chapter 2 breaks. The way in (mine.route) still runs through them.
 //
 // Runs after the ores (the tunnel cuts through their veins, and its one diamond stays the only one in
 // view) and before the plants. The whole mine is planned first and checked, then dug: it hangs off a
@@ -392,6 +394,9 @@ function dig(ctx, plan, m, walk) {
   data[at(plan.diamond)] = B.diamond_ore;
   data[at(plan.chest)] = B.chest;
   data[at(plan.sign)] = B.sign;
+  // the doorway has fallen in: its two cells (the doorway is level, one wide and two high) hold rubble
+  const door = plan.cells[0], rubble = [{ x: door.x, y: door.y, z: door.z }, { x: door.x, y: door.y + 1, z: door.z }];
+  for (const o of rubble) data[at(o)] = B.cobblestone;
   // one diamond, and only one, shows in the mine: any other the veins left in its walls goes back to stone
   const mineDiamond = at(plan.diamond);
   for (const k of plan.carve) for (const [dx, dy, dz] of N6) {
@@ -416,6 +421,7 @@ function dig(ctx, plan, m, walk) {
   return {
     mouth: { x: m.x, y: m.y, z: m.z },
     entrance: xyz(plan.cells[0]),
+    rubble,
     chest: xyz(plan.chest),
     sign: xyz(plan.sign),
     diamond: xyz(plan.diamond),

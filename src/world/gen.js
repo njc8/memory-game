@@ -13,7 +13,7 @@
 //   ores     veins by depth, cliff-face coal and iron, diamonds in cave walls
 //   places   the cabin as the kid built it, garden, path, boulders with ore, the yard point
 //   story    the cabin's room: the kid's chest under the window, a crafting table
-//   mine     the kid's old mine off the cave mouth nearest the meadow (chapter 5)
+//   mine     the kid's old mine off the cave mouth nearest the meadow (chapter 5), its doorway fallen in
 //   meadow   the ending's desk spot: flat meadow grass with the lake in view
 //   ruin     eleven years of weather on the cabin: the old house chapter 3 repairs
 //   plants   trees, pumpkins, flowers, tall grass
@@ -91,6 +91,8 @@ function createContext(world, seed) {
 //     yard    {x, y, z, yaw} a wake point on the yard, looking at the cabin
 //     mine    the kid's old mine (gen-mine.js), every position a block cell:
 //               entrance {x, y, z}  the doorway cut in the cave wall, at feet height (y is the floor + 1)
+//               rubble [{x, y, z}]  the two cobblestone blocks that fill the doorway (the entrance cell
+//                                   and the one above); a wooden pickaxe breaks them
 //               chest {x, y, z}     the chest in the room at the end
 //               sign {x, y, z}      the sign beside the chest; world.notes holds its words
 //               diamond {x, y, z}   the one diamond ore in the room's back wall (needs an iron pickaxe)
@@ -99,7 +101,8 @@ function createContext(world, seed) {
 //               mouth {x, y, z}     the cave mouth it hangs off (y: the ground there)
 //               route [{x, y, z}]   a walk on foot, cell by cell (feet cells): from the yard point
 //                                   across the meadow, in at the mouth, through the doorway, to the
-//                                   cell in front of the chest; every step is walkable both ways
+//                                   cell in front of the chest; every step is walkable both ways once
+//                                   the rubble is out of the doorway
 //               tunnel              the tunnel's length in cells
 //     meadowDesk {x, y, z, yaw} the ending's desk: the cell it stands in (grass at y - 1, a flat pad
 //             around it); forward = (-sin yaw, 0, -cos yaw) looks at the lake

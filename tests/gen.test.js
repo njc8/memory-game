@@ -8,7 +8,7 @@ import { BLOCKS, BLOCK, AIR, WATER } from '../src/world/blocks.js';
 import { generate } from '../src/world/gen.js';
 
 const SEED = 12345;
-// Twelve islands for the first view of the house.
+// Twelve islands for what story mode leans on: the same world every time, and the first view of the house.
 const SEEDS = [SEED, 777, 31337, 1, 42, 321, 463, 5481, 5740, 7516, 9000, 20260];
 const cache = new Map();
 function gen(seed = SEED) {
@@ -32,6 +32,17 @@ test('the same seed gives the same bytes, a different seed a different island', 
   generate(b, SEED);
   assert.equal(fnv(a.data), fnv(b.data));
   assert.notEqual(fnv(gen(777).world.data), fnv(a.data));
+});
+
+test('twelve islands: the same seed gives the same bytes, the same old house, chests and rubble', () => {
+  for (const seed of SEEDS) {
+    const a = gen(seed), b = new World(CONFIG.world, seed), rb = generate(b, seed);
+    assert.equal(fnv(b.data), fnv(a.world.data), 'seed ' + seed);
+    assert.deepEqual(rb.house, a.res.house, 'seed ' + seed + ': the house');
+    assert.deepEqual(rb.chests, a.res.chests, 'seed ' + seed + ': the chests');
+    assert.deepEqual(rb.mine, a.res.mine, 'seed ' + seed + ': the mine and its rubble');
+    assert.equal(rb.mine.rubble.length, 2);
+  }
 });
 
 test('generation fits the 2.5 s budget', () => {
