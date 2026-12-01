@@ -15,8 +15,8 @@
 //   story    the cabin's room: the kid's chest under the window, a crafting table
 //   mine     the kid's old mine off the cave mouth nearest the meadow (chapter 5), its doorway fallen in
 //   meadow   the ending's desk spot: flat meadow grass with the lake in view
-//   ruin     eleven years of weather on the cabin: the old house chapter 3 repairs
 //   plants   trees, pumpkins, flowers, tall grass
+//   ruin     eleven years of weather on the cabin and its yard: the old house chapter 3 repairs
 // The flat world (gen-flat.js) has its own phases: layers, pond, plants.
 import { BLOCK } from './blocks.js';
 import { makeNoise, mixSeed, rng } from './noise.js';
@@ -84,7 +84,8 @@ function createContext(world, seed) {
 //               door {x, y, z}      the doorway's lower cell
 //               chest {x, y, z}     the kid's chest
 //               sketch [{x, y, z, id}]  the missing cells (air) and the block each one had; filled in,
-//                                   the four walls and the roof's lowest layer are whole
+//                                   the room is closed: four whole walls and the roof's lowest layer
+//                                   whole over the room and the walls
 //               inside {x0, y0, z0, x1, y1, z1}  the room's air, inclusive block coordinates
 //     chests  [{x, y, z, items: [item keys], once: true}] what the story's chests hold: the house's
 //             the kid's torch, the mine's the kid's diamond (main.js loads them into world.chests)
@@ -144,8 +145,8 @@ export function generate(world, seed, { mode = 'story' } = {}) {
   phase('story', furnishCabin);
   phase('mine', digMine);
   phase('meadow', placeMeadowDesk);
-  phase('ruin', ruinHouse);
   phase('plants', growPlants);
+  phase('ruin', ruinHouse);
   phase('tops', () => world.recomputeTops());
   const yard = placeYard(ctx);
   const spawn = { ...yard, pitch: 0 };

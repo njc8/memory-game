@@ -87,6 +87,7 @@ function buildGarden(ctx, cab) {
 }
 
 // A single oak log lying just outside the door. It used to hold a torch; nothing burns near the house now.
+// (Story mode's ruin, gen-story.js, moves it to the fallen corner's foot, off the walk to the door.)
 function doorLog(ctx, cab) {
   const { B } = ctx, x = cab.cx1 + 2, z = cab.z + 2;
   set(ctx, x, cab.y + 1, z, B.oak_log);

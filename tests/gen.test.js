@@ -215,12 +215,13 @@ test('the yard point is standable and looks straight at the cabin', () => {
       if (solid(world, px, py, pz)) hit = { px, py, pz };
     }
     assert.ok(hit, 'the ray reaches the cabin');
-    assert.ok(Math.abs(hit.px - c.x) <= 2 && Math.abs(hit.pz - c.z) <= 2, 'first thing seen is the cabin: ' + JSON.stringify(hit));
+    // the house itself, or what has fallen or grown against its walls (one block out)
+    assert.ok(Math.abs(hit.px - c.x) <= 3 && Math.abs(hit.pz - c.z) <= 3, 'first thing seen is the cabin: ' + JSON.stringify(hit));
   }
 });
 
 // The cabin is the kid's old house, eleven years on (its repair list and reach are in tests/gen-story.test.js).
-test('the old house holds a crafting table and a chest under what is left of a stepped brick roof, and no torch', () => {
+test('the old house holds a crafting table and a chest under what is left of a brick roof, and no torch', () => {
   const { world, res } = gen();
   const c = res.info.cabin;
   const inside = key => {
@@ -230,8 +231,12 @@ test('the old house holds a crafting table and a chest under what is left of a s
     return false;
   };
   assert.ok(inside('crafting_table') && inside('chest') && !inside('torch'));
-  // the roof still steps up on the side that stands; its top fell in with the south-east of it
-  for (let k = 0; k < 3; k++) assert.equal(world.get(c.x - 3 + k, c.y + 4 + k, c.z - 1), BLOCK.bricks.id);
+  // the roof's lowest layer still covers the side that stands; the steps above it are down to stray bricks
+  for (const [dx, dz] of [[-2, -2], [-1, -1], [0, 0], [-2, 0], [0, -2]]) assert.equal(world.get(c.x + dx, c.y + 4, c.z + dz), BLOCK.bricks.id);
+  assert.equal(world.get(c.x + 1, c.y + 4, c.z + 1), AIR, 'the roof has fallen in at the south-east');
+  let above = 0;
+  for (let y = c.y + 5; y <= c.y + 8; y++) for (let z = c.z - 3; z <= c.z + 3; z++) for (let x = c.x - 3; x <= c.x + 3; x++) if (world.get(x, y, z) === BLOCK.bricks.id) above++;
+  assert.ok(above >= 4 && above <= 6, 'stray bricks above the lowest roof layer: ' + above);
   assert.equal(world.get(c.x, c.y + 7, c.z), AIR, 'the roof\'s top block is gone');
   assert.equal(world.get(c.x + 2, c.y + 1, c.z), AIR, 'door gap');
   assert.equal(world.get(c.x + 2, c.y + 2, c.z), AIR, 'door gap');
@@ -239,7 +244,7 @@ test('the old house holds a crafting table and a chest under what is left of a s
   for (const [dx, dz] of [[2, -2], [-2, 2], [-2, -2]]) for (let h = 1; h <= 3; h++) assert.equal(world.get(c.x + dx, c.y + h, c.z + dz), BLOCK.oak_log.id, 'log corner');
   assert.equal(world.get(c.x + 2, c.y + 1, c.z + 2), BLOCK.oak_log.id, 'the stump');
   assert.equal(world.get(c.x + 2, c.y + 2, c.z + 2), AIR, 'the fallen corner');
-  // a single oak log by the door, with nothing burning on it
+  // a single fallen oak log by the door and the corner, with nothing burning on it
   const t = c.log;
   assert.ok(Math.hypot(t.x - c.door.x, t.z - c.door.z) <= 4, 'the log near the door');
   assert.equal(world.get(t.x, t.y, t.z), BLOCK.oak_log.id);
@@ -302,7 +307,7 @@ test('stone outcrops near spawn show coal and iron to the sky', () => {
 test('trees grow by region, on soil, clear of the cabin and spawn', () => {
   for (const seed of [SEED, 777]) {
     const { world, res } = gen(seed);
-    const c = res.info.cabin, s = res.spawn, t = c.log;
+    const c = res.info.cabin, s = res.spawn, t = c.log, ivy = new Set(c.ivy.map(k => k.x + ',' + k.y + ',' + k.z));
     const LOGS = new Set([BLOCK.oak_log.id, BLOCK.birch_log.id, BLOCK.pine_log.id]);
     const LEAVES = new Set([BLOCK.oak_leaves.id, BLOCK.birch_leaves.id, BLOCK.pine_leaves.id]);
     const fromCabin = (x, z) => Math.max(Math.abs(x - c.x) - 2, Math.abs(z - c.z) - 2, 0);
@@ -310,7 +315,8 @@ test('trees grow by region, on soil, clear of the cabin and spawn', () => {
     for (let z = 0; z < world.sz; z++) for (let x = 0; x < world.sx; x++) {
       for (let y = world.sea; y < world.sy; y++) {
         const id = world.get(x, y, z);
-        if (LEAVES.has(id)) assert.ok(fromCabin(x, z) >= 8, 'leaves ' + fromCabin(x, z) + ' from the cabin');
+        // (the ivy on the old house is leaves with no trunk: tests/gen-story.test.js)
+        if (LEAVES.has(id) && !ivy.has(x + ',' + y + ',' + z)) assert.ok(fromCabin(x, z) >= 8, 'leaves ' + fromCabin(x, z) + ' from the cabin');
         if (!LOGS.has(id) || LOGS.has(world.get(x, y - 1, z))) continue;
         if (fromCabin(x, z) === 0 || (x === t.x && z === t.z)) continue;   // the house's corners and the log by its door
         const below = world.get(x, y - 1, z);

@@ -1,16 +1,24 @@
 // Story mode's places in the island (docs/STORY.md, v3). The story begins in a grey office, not in the
 // island. The cabin by the yard is the house the kid built, eleven years on (chapter 3 repairs it):
 //   furnishCabin  the kid's chest under the west window and a crafting table beside it
-//   ruinHouse     the weather: a corner down, part of the roof fallen in, rubble, grass through the floor,
-//                 and no torch anywhere near; what has to be put back is listed as the house's sketch
+//   ruinHouse     the weather: a corner down, a wide stretch of the roof fallen in, the upper roof down to
+//                 a few stray bricks, a ragged eave, ivy, a yard grown up to the walls, fallen bricks and
+//                 planks, grass through the floor, and no torch anywhere near; what has to be put back is
+//                 listed as the house's sketch
 // The island's spawn is the yard point outside it (gen-places.js placeYard), where the story first puts
 // you, looking at the broken corner.
 // The ending's desk spot in the meadow (placeMeadowDesk) is chosen here too.
-// furnishCabin runs after the places phase (the cabin shell exists); ruinHouse after the mine and the meadow
-// desk (they are worked out on the whole cabin, so neither moves) and before the plants.
+// furnishCabin runs after the places phase (the cabin shell exists); ruinHouse runs last, after the mine
+// and the meadow desk (they are worked out on the whole cabin, so neither moves) and after the plants (it
+// grows the yard over them, and nothing it does reshuffles the island's own trees and flowers).
 import { BLOCK } from './blocks.js';
+import { hash2 } from './noise.js';
+import { YARD_FROM_CABIN } from './gen-places.js';
 
 const set = (ctx, x, y, z, id) => ctx.world.setRaw(x, y, z, id);
+// By block id: solid things, and the small plants the yard grows (flowers, tall grass).
+const BLOCK_SOLID = new Uint8Array(256), PLANT = new Uint8Array(256);
+for (const key in BLOCK) { const b = BLOCK[key]; if (b.solid) BLOCK_SOLID[b.id] = 1; if (b.render === 'cross') PLANT[b.id] = 1; }
 
 export function furnishCabin(ctx) {
   const { B } = ctx, c = ctx.info.cabin, X = c.x, Z = c.z, y = c.y + 1;
@@ -26,40 +34,66 @@ export function furnishCabin(ctx) {
 
 // ---------------------------------------------------------------- the old house
 
-// The ruin's shape, as [dx, h, dz]: blocks east and south of the cabin's middle, and above the yard (the
-// floor is h 0, the walls h 1 to 3, the roof's lowest layer h 4). The damage is at the south-east: the
-// corner the yard point looks at, beside the door, so the house is broken from the first minute and still
-// a house (the other three corners, most of every wall and most of the roof stand).
+// The ruin, as [dx, h, dz] (or [dx, dz]): blocks east and south of the cabin's middle, and above the yard
+// (the floor is h 0, the walls h 1 to 3, the roof's lowest layer h 4). The worst of it is at the
+// south-east: the corner the yard point looks at, beside the door.
 //
-// RUIN_SKETCH is what has to be put back, lower cells first: the corner post down to a stump, the top
-// plank of the wall on either side of it, the eave's corner block over the post, and the roof's lowest
-// layer where it fell in over the south-east quarter of the room. Nine cells, each at h 2 or more: above
-// the ground and the floor, so no rubble or grass is ever in one and nobody walks into one (only someone
-// who climbs onto the stump stands in the cell over it). Each can be clicked whatever order the others
-// are filled in: the wall cells and the eave from the yard, the roof cells from the floor under them.
-// The roof cells over the walls stay: closed in by the wall under them and the roof beside them, they
-// could not be reached once those were back.
+// The room's shell is its walls and the roof's lowest layer over the room and over the walls (five by
+// five). RUIN_SKETCH is every cell of the shell that is missing, lower cells first, and so what has to be
+// put back: the corner post down to a stump, the top plank of the wall on either side of it, the lintel
+// of the south window (the window is two cells tall) and of the door, and six cells of roof in a ragged
+// bite from the corner in over the room. Each is at h 2 or more: above the ground and the floor, so no
+// rubble or grass is ever in one and nobody walks into one (only someone who climbs onto the stump
+// stands in the cell over it). Each can be clicked whatever order the others are filled in: the wall
+// cells from the yard, the roof over the room from the floor under it, and the roof over the walls from
+// the yard, up through the gap in the eave beside it (EAVE_GONE: a roof cell over a wall is closed in
+// by the wall under it and the roof beside it, unless the eave beyond it is gone for good).
 const RUIN_SKETCH = [
   [2, 2, 2], [2, 3, 2],
   [1, 3, 2], [2, 3, 1],
-  [3, 4, 3],
-  [0, 4, 0], [1, 4, 0], [0, 4, 1], [1, 4, 1],
+  [0, 3, 2], [2, 3, 0],
+  [1, 4, 2], [2, 4, 1], [2, 4, 2],
+  [0, 4, 1], [1, 4, 1], [1, 4, 0],
 ];
-// Gone for good, and not on the list: the upper roof layers over the hole (worked out from the list: the
-// hole is open to the sky), and the second layer's rim over the fallen corner, so the roof is plainly
-// broken from the yard, not only from inside.
-const RUIN_RIM = [[2, 5, 2], [1, 5, 2], [2, 5, 1]];
-const ROOF_TOP = 7;
-// What fell still lies about, one block high. On the floor under the hole a roof brick: never in the
-// doorway's row (the way from the door to the chest stays clear).
-const RUBBLE_FLOOR = [[1, 1], [0, 1]];
-// At the foot of the fallen corner a plank, and sometimes a second brick. The log by the door
-// (gen-places.js) is the post's top. Never on the doorstep or the cell beside it.
-const RUBBLE_PLANK = [[3, 3], [2, 3], [1, 3]];
-const RUBBLE_BRICK = [[3, 2], [2, 4], [4, 3]];
+// The eave is the lowest layer's overhang, one block out all round. It is not the room's shell: what is
+// gone from it stays gone when the house is mended, and none of it is on the list.
+// Always gone: the run of three along the east side down to the corner and the two round the corner on
+// the south, beside the fallen roof (so every listed roof cell over a wall has open air beyond it), and
+// the cell the ivy climbs through. The seed takes one more on the east and sometimes one at the back.
+const EAVE_GONE = [[3, 1], [3, 2], [3, 3], [2, 3], [1, 3]];
+const EAVE_IVY = [-1, 3];
+const EAVE_EAST = [[3, -2], [3, -1]];
+const EAVE_BACK = [[-3, -1], [-1, -3], [1, -3]];
+// Of the three upper roof layers a few stray bricks of the second are left, lying on the lowest layer
+// (so none is over the hole): one at the south edge and one at the east edge, where the yard sees them,
+// and the rest wherever the seed drops them, none beside another and never three in a line.
+const STRAY_SOUTH = [[-2, 2], [-1, 2]];
+const STRAY_EAST = [[2, -2], [2, -1], [2, 0]];
+// Ivy (oak leaves, no log). The big patch climbs the south wall west of the window, goes up through the
+// gap in the eave and lies on the roof's edge; the small one is on the east wall north of the door.
+// `sure` cells always grow, each `maybe` cell on a toss of the seed (the small patch gets one of its two
+// at most, so it stays the smaller). Never in front of a window or the door, never in a listed cell,
+// never between a listed cell and where you stand to click it.
+const IVY_WALL = { sure: [[-1, 1, 3], [-1, 2, 3], [-1, 3, 3], [-2, 1, 3]], maybe: [[-2, 2, 3]] };
+const IVY_ROOF = { sure: [[-1, 4, 3], [-1, 5, 3], [0, 5, 2]], maybe: [[0, 5, 3], [-1, 5, 1]] };
+const IVY_EAST = { sure: [[3, 1, -1], [3, 2, -1]], maybe: [[3, 3, -1], [3, 1, -2]] };
+// What fell lies where it landed. Under the hole inside, two roof bricks one on the other, and sometimes
+// a third beside them: never in the doorway's row (the way from the door to the chest stays clear).
+const DEBRIS_FLOOR_STACK = [1, 1], DEBRIS_FLOOR = [0, 1];
+// At the foot of the fallen corner: a plank with a brick on it, the post's log lying beside it, and
+// sometimes one more plank. The cell east of the stump never holds the stack (you click the corner
+// across it from the walk).
+const DEBRIS_FOOT_STACK = [[3, 3], [2, 3]], DEBRIS_FOOT_LOG = [3, 2], DEBRIS_PLANK = [[1, 3], [2, 4], [3, 4]];
+// A brick or two a few blocks out in the yard's grass, off to the sides: never on the line from the yard
+// point to the house, where one would stand in front of the first view like a thing put there.
+const DEBRIS_YARD = [[6, 4], [6, 6], [-3, 5], [7, 2]];
 // Floor boards that may have rotted to turf with tall grass on it: any but the doorway's row (a tuft
-// there would be what you click when you mean the chest) and the table's cell.
-const GRASS_FLOOR = [[-1, -1], [0, -1], [1, -1], [0, 1], [1, 1]];
+// there would be what you click when you mean the chest), the table's cell and where the bricks lie.
+const GRASS_FLOOR = [[-1, -1], [0, -1], [1, -1], [0, 1]];
+// The yard has grown up to the walls: how much of the open grass holds tall grass or a flower, by how
+// many blocks out from the walls (1, 2, 3). About one in ten of them is a flower: three at least and
+// eight at most, counting the flowers the meadow already grew there.
+const YARD_GROWTH = [0.95, 0.85, 0.7], YARD_FLOWERS = 0.1, YARD_FLOWERS_MIN = 3, YARD_FLOWERS_MAX = 8;
 
 // Ages the cabin eleven years (docs/STORY.md, "The old house"). Sets world.genInfo.story.house:
 //   x0, z0, x1, z1   the footprint, walls included, inclusive block coordinates (the same as story.cabin)
@@ -67,41 +101,142 @@ const GRASS_FLOOR = [[-1, -1], [0, -1], [1, -1], [0, 1], [1, 1]];
 //   door {x, y, z}   the doorway's lower cell, in the east wall
 //   chest {x, y, z}  the kid's chest (it holds the torch; see storyChests)
 //   sketch [{x, y, z, id}]  the missing cells, each air now, with the block it holds in the whole house
-//                    (planks, a log, roof bricks); filled in, the four walls and the roof's lowest layer are whole
+//                    (planks, a log, roof bricks); filled in, the room is closed: four whole walls and
+//                    the roof's lowest layer whole over the room and the walls
 //   inside {x0, y0, z0, x1, y1, z1}  the room's air as inclusive block coordinates: within the walls, from
 //                    the floor's top to under the roof (a torch placed in one of these cells is inside)
-// The shape is the same on every island; the seed only moves the rubble and the grass.
+// and, on world.genInfo.cabin, what else it did (the tests and the smoke run read these):
+//   rubble [{x, y, z, id}]  the fallen blocks; log {x, y, z}  the one log among them
+//   ivy [{x, y, z}], strays [{x, y, z}]  the leaves, and the bricks left above the lowest roof layer
+//   eave [{x, y, z}]  the overhang cells with no brick; grass [{x, y, z}]  the tufts on the floor
+//   walk [{x, z}]     the columns kept clear from the yard point to the door
+// The shape of the damage is the same on every island; the seed moves the stray bricks, the eave's
+// other gaps, the ivy's edges, the fallen blocks and the grass.
 export function ruinHouse(ctx) {
-  const { B, world } = ctx, c = ctx.info.cabin, X = c.x, Z = c.z, hb = c.y, rand = ctx.rand(72);
+  const { B, world } = ctx, c = ctx.info.cabin, X = c.x, Z = c.z, hb = c.y;
+  const rand = ctx.rand(72), hs = ctx.hashSeed(72);
   const at = (dx, h, dz) => ({ x: X + dx, y: hb + h, z: Z + dz });
+  const get = (dx, h, dz) => world.get(X + dx, hb + h, Z + dz);
+  const put = (dx, h, dz, id) => set(ctx, X + dx, hb + h, Z + dz, id);
+  const pick = list => list[rand.int(list.length)];
+  const toss = (o, p = 0.5) => o.sure.concat(o.maybe.filter(() => rand() < p));
+  // the walk into the kid's mine stays a walk: nothing solid is dropped where it crosses the yard
+  const mine = ctx.info.story && ctx.info.story.mine, route = new Set();
+  if (mine) for (const r of mine.route) if (r.y >= hb && r.y <= hb + 3) route.add(r.x + ',' + r.y + ',' + r.z);
+  const onRoute = (dx, h, dz) => route.has((X + dx) + ',' + (hb + h) + ',' + (Z + dz)) || route.has((X + dx) + ',' + (hb + h - 1) + ',' + (Z + dz));
+
   // the list first, read off the whole house, then the blocks go
-  const sketch = RUIN_SKETCH.map(([dx, h, dz]) => { const p = at(dx, h, dz); return { ...p, id: world.get(p.x, p.y, p.z) }; });
-  for (const p of sketch) {
-    set(ctx, p.x, p.y, p.z, 0);
-    if (p.y === hb + 4) for (let y = p.y + 1; y <= hb + ROOF_TOP; y++) set(ctx, p.x, y, p.z, 0);   // open to the sky
-  }
-  for (const [dx, h, dz] of RUIN_RIM) set(ctx, X + dx, hb + h, Z + dz, 0);
-  // rubble
-  const rubble = c.log ? [{ ...c.log, id: B.oak_log }] : [];
-  const drop = (spots, id) => {
-    const [dx, dz] = spots[rand.int(spots.length)], p = at(dx, 1, dz);
-    set(ctx, p.x, p.y, p.z, id);
+  const sketch = RUIN_SKETCH.map(([dx, h, dz]) => ({ ...at(dx, h, dz), id: get(dx, h, dz) }));
+  for (const p of sketch) set(ctx, p.x, p.y, p.z, 0);
+  // the roof's upper layers come down; the stray bricks go back on once the ivy has its place
+  for (let h = 5; h <= 7; h++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) put(dx, h, dz, 0);
+  // the ragged eave
+  const gaps = [...EAVE_GONE, EAVE_IVY, pick(EAVE_EAST)];
+  if (rand() < 0.5) gaps.push(pick(EAVE_BACK));
+  for (const [dx, dz] of gaps) put(dx, 4, dz, 0);
+  const eave = gaps.map(([dx, dz]) => at(dx, 4, dz));
+
+  // fallen things
+  const rubble = [];
+  const drop = (dx, h, dz, id) => {
+    if (onRoute(dx, h, dz) || world.get(X + dx, hb + h - 1, Z + dz) === 0) return null;
+    const p = at(dx, h, dz);
+    set(ctx, p.x, p.y, p.z, id);       // onto the grass, the floor or the block under it (and whatever grew there)
     rubble.push({ ...p, id });
     return p;
   };
-  const brick = drop(RUBBLE_FLOOR, B.bricks);
-  drop(RUBBLE_PLANK, B.oak_planks);
-  if (rand() < 0.5) drop(RUBBLE_BRICK, B.bricks);
-  // two or three floor boards rotted through, tall grass growing in the turf
-  const spots = GRASS_FLOOR.map(([dx, dz]) => at(dx, 0, dz)).filter(p => p.x !== brick.x || p.z !== brick.z);
-  const grass = [];
-  for (let n = 2 + rand.int(2); n > 0; n--) {
-    const p = spots.splice(rand.int(spots.length), 1)[0];
-    set(ctx, p.x, p.y, p.z, B.grass);
-    set(ctx, p.x, p.y + 1, p.z, B.tall_grass);
-    grass.push({ x: p.x, y: p.y + 1, z: p.z });
+  const more = [0, 1, 2].filter(() => rand() < 0.5).slice(0, 2);    // up to two of the three extras
+  drop(DEBRIS_FLOOR_STACK[0], 1, DEBRIS_FLOOR_STACK[1], B.bricks);
+  drop(DEBRIS_FLOOR_STACK[0], 2, DEBRIS_FLOOR_STACK[1], B.bricks);
+  if (more.includes(0)) drop(DEBRIS_FLOOR[0], 1, DEBRIS_FLOOR[1], B.bricks);
+  const foot = pick(DEBRIS_FOOT_STACK);
+  drop(foot[0], 1, foot[1], B.oak_planks);
+  drop(foot[0], 2, foot[1], B.bricks);
+  // the log by the door (gen-places.js) is the post's top: it lies at the corner's foot now, off the walk
+  // (it stays where it was only if the way into the mine steps over it, which no island has asked for)
+  let log = c.log;
+  const moved = log && !route.has(log.x + ',' + (log.y + 1) + ',' + log.z) ? drop(DEBRIS_FOOT_LOG[0], 1, DEBRIS_FOOT_LOG[1], B.oak_log) : null;
+  if (moved) { set(ctx, log.x, log.y, log.z, 0); log = moved; } else if (log) rubble.push({ ...log, id: B.oak_log });
+  if (more.includes(1)) { const [dx, dz] = pick(DEBRIS_PLANK); drop(dx, 1, dz, B.oak_planks); }
+  const out = DEBRIS_YARD.slice();
+  for (let n = more.includes(2) ? 2 : 1; n > 0; n--) {
+    const [dx, dz] = out.splice(rand.int(out.length), 1)[0];
+    if (get(dx, 0, dz) === B.grass && !BLOCK_SOLID[get(dx, 1, dz)]) drop(dx, 1, dz, B.bricks);
   }
-  Object.assign(c, { rubble, grass });
+
+  // ivy. The story's nearest-tree search (src/story/route.js) takes a log for a tree when leaves are
+  // within three cells above its top, or beside it at its top three heights: no leaf goes there, so a
+  // corner post is never "the nearest tree".
+  const crowns = (dx, h, dz) => {
+    for (const [ox, oz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      let top = 0;
+      for (let k = 1; k <= 3; k++) if (get(dx + ox, k, dz + oz) === B.oak_log) top = k;
+      if (!top) continue;
+      if (ox || oz ? h >= top && h <= top + 2 : h > top && h <= top + 3) return true;
+    }
+    return false;
+  };
+  const ivy = [];
+  const east = IVY_EAST.sure.concat(rand() < 0.6 ? [pick(IVY_EAST.maybe)] : []);
+  for (const [dx, h, dz] of [...toss(IVY_WALL), ...toss(IVY_ROOF), ...east]) {
+    if (get(dx, h, dz) !== 0 || crowns(dx, h, dz) || onRoute(dx, h, dz)) continue;
+    put(dx, h, dz, B.oak_leaves);
+    ivy.push(at(dx, h, dz));
+  }
+
+  // the stray bricks: on the lowest layer, not under ivy, none beside another, never three in a line
+  const strays = [];
+  const stray = ([dx, dz]) => {
+    if (get(dx, 4, dz) !== B.bricks || get(dx, 5, dz) !== 0) return;
+    if (strays.some(s => Math.abs(s[0] - dx) + Math.abs(s[1] - dz) === 1)) return;
+    if (strays.filter(s => s[0] === dx).length >= 2 || strays.filter(s => s[1] === dz).length >= 2) return;
+    put(dx, 5, dz, B.bricks);
+    strays.push([dx, dz]);
+  };
+  stray(pick(STRAY_SOUTH));
+  stray(pick(STRAY_EAST));
+  const want = 4 + rand.int(3);
+  for (let tries = 0; tries < 60 && strays.length < want; tries++) stray([rand.int(5) - 2, rand.int(5) - 2]);
+
+  // two or three floor boards rotted through, tall grass growing in the turf
+  const spots = GRASS_FLOOR.filter(([dx, dz]) => get(dx, 1, dz) === 0);
+  const grass = [];
+  for (let n = 2 + rand.int(2); n > 0 && spots.length; n--) {
+    const [dx, dz] = spots.splice(rand.int(spots.length), 1)[0];
+    put(dx, 0, dz, B.grass);
+    put(dx, 1, dz, B.tall_grass);
+    grass.push(at(dx, 1, dz));
+  }
+
+  // the yard: a walk one block wide stays clear from the yard point north to the path and in at the
+  // door; everywhere else within three blocks of the walls the grass has grown up, thickest against them
+  const walk = [];
+  for (let dz = YARD_FROM_CABIN.dz; dz >= 0; dz--) walk.push([YARD_FROM_CABIN.dx, dz]);
+  for (let dx = YARD_FROM_CABIN.dx - 1; dx >= 2; dx--) walk.push([dx, 0]);
+  const onWalk = new Set(walk.map(([dx, dz]) => dx + ',' + dz));
+  for (const [dx, dz] of walk) if (PLANT[get(dx, 1, dz)]) put(dx, 1, dz, 0);
+  const FLOWERS = [B.flower_red, B.flower_yellow, B.flower_blue, B.flower_white];
+  const grown = [];
+  let wild = 0;
+  for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) {
+    const ring = Math.max(Math.abs(dx), Math.abs(dz)), on = get(dx, 1, dz);
+    if (ring >= 3 && PLANT[on] && on !== B.tall_grass) wild++;
+    if (ring < 3 || onWalk.has(dx + ',' + dz) || get(dx, 0, dz) !== B.grass || on !== 0) continue;
+    const p = YARD_GROWTH[ring - 3], r = hash2(X + dx, Z + dz, hs);
+    if (r < p) grown.push({ dx, dz, q: r / p });
+  }
+  // the lowest rolls flower (each cell's roll is its own, so the order the yard is walked in does not matter)
+  const flowering = grown.slice().sort((a, b) => a.q - b.q || a.dz - b.dz || a.dx - b.dx);
+  const rolled = flowering.filter(g => g.q < YARD_FLOWERS).length;
+  const nFlowers = Math.max(0, Math.min(YARD_FLOWERS_MAX - wild, Math.max(YARD_FLOWERS_MIN - wild, rolled)));
+  flowering.forEach((g, i) => put(g.dx, 1, g.dz, i < nFlowers ? FLOWERS[Math.floor(hash2(X + g.dx, Z + g.dz, hs + 1) * 4)] : B.tall_grass));
+
+  Object.assign(c, {
+    log, rubble, grass, ivy, eave,
+    strays: strays.map(([dx, dz]) => at(dx, 5, dz)),
+    walk: walk.map(([dx, dz]) => ({ x: X + dx, z: Z + dz })),
+    grown: grown.length,
+  });
   const house = {
     x0: X - 2, z0: Z - 2, x1: X + 2, z1: Z + 2,
     floorY: hb + 1,

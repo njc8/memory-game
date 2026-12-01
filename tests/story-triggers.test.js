@@ -343,11 +343,11 @@ test('lightInside: any light inside a footprint, floor to sky', () => {
 
 // The same checks on the house the island really has (lane W's places.house): its sketch is all air to
 // begin with, the room is where the chest stands, and only a light you put inside lights it.
-test('the generated old house: nine or so cells to fill, dark until you place a torch in the room', () => {
+test('the generated old house: eleven to fourteen cells to fill, dark until you place a torch in the room', () => {
   const world = new World(CONFIG.world, 12345);
   const { house } = generate(world, 12345, { mode: 'story' });
   const total = house.sketch.length;
-  assert.ok(total >= 8 && total <= 10, 'sketched cells: ' + total);
+  assert.ok(total >= 11 && total <= 14, 'sketched cells: ' + total);
   assert.equal(sketchLeft(world, house.sketch), total, 'every sketched cell starts empty');
   assert.equal(lightInside(world, house.inside), false, 'no torch you placed');
   assert.equal(lightInside(world, house.inside, false), false, 'and none the world left burning');

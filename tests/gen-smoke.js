@@ -1,15 +1,16 @@
 // Generation smoke script: the story island's old house as you find it (the ruin from the yard point, the
 // fallen corner, the room from the doorway, the sky through the roof, the roof from above), the same house
-// with every sketched cell filled in, then the same world regenerated as the flat multiplayer lawn (the
-// smoke page always boots story), plus the in-browser generation times.
-//   node tests/smoke.mjs --lane W4 --port 8416 --out /private/tmp/claude-501/gallery-W4/smoke --eval tests/gen-smoke.js
+// with every sketched cell filled in (the ivy, the ragged eave and the fallen bricks stay), then the same
+// world regenerated as the flat multiplayer lawn (the smoke page always boots story), plus the in-browser
+// generation times.
+//   node tests/smoke.mjs --lane W4 --port 8416 --out /private/tmp/claude-501/gallery-W4/rough --eval tests/gen-smoke.js
 // Body of an async function receiving game, sleep and shot (see tests/smoke.mjs). Story mode boots into the
 // office; this goes straight to free play on the island (story.debug.goto(6)) and holds the camera at each spot.
 const w = game.world, info = w.genInfo, p = game.localPlayer, s = w.spawn, st = info.story, c = info.cabin, house = st.house;
 const out = {
   seed: game.seed, mode: info.mode, genMs: info.ms, phases: info.phases, spawn: s,
   house: house && { door: house.door, chest: house.chest, sketch: house.sketch.length, inside: house.inside },
-  cabin: c && { table: c.table, rubble: c.rubble, grass: c.grass },
+  cabin: c && { table: c.table, rubble: c.rubble, grass: c.grass, ivy: c.ivy && c.ivy.length, eave: c.eave && c.eave.length, strays: c.strays && c.strays.length, grown: c.grown },
   chests: game.places && game.places.chests,
 };
 const story = game.story;
@@ -51,7 +52,7 @@ const houseShots = async tag => {
   at({ x: d.x + 0.5, y: d.y, z: d.z + 0.5 }, { x: ch.x + 0.5, y: ch.y + 0.7, z: ch.z + 0.5 });
   await snap('12-house-doorway' + tag);
   // on the floor in the room's far corner, looking up through the roof
-  at({ x: c.x - 0.35, y: floor, z: c.z - 0.35 }, { x: c.x + 1.1, y: floor + 3.9, z: c.z + 1.1 });
+  at({ x: c.x - 0.35, y: floor, z: c.z - 0.35 }, { x: c.x + 2.1, y: floor + 3.5, z: c.z + 2.1 });
   await snap('13-house-hole' + tag);
   // the roof from above the yard
   pose = { x: mid.x + 7, y: floor + 11, z: mid.z + 10, yaw: yawTo(mid.x + 7, mid.z + 10, mid.x, mid.z), pitch: -0.72 };
