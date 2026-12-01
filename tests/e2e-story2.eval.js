@@ -787,7 +787,7 @@ if (left() > 0) {
       const again = g2 && g2.story ? g2.story.toJSON() : null;
       reload = {
         key: key3, wrote, v: saved && saved.story && saved.story.v, chapter: saved && saved.story && saved.story.chapter, savedTally: saved && saved.story && saved.story.track && saved.story.track.tally,
-        older: ['memory-game-save-v2', 'memory-game-save-v1'].filter(k => localStorage.getItem(k) !== null),
+        older: ['memory-game-save-v3', 'memory-game-save-v2', 'memory-game-save-v1'].filter(k => localStorage.getItem(k) !== null),
         booted: !!g2, restoredChapter: g2 && g2.story && g2.story.state.chapter, restoredTally: again && again.track && again.track.tally, wanted: JSON.parse(want),
         chests: g2 ? (game.places.chests || []).map(c => { const s = g2.world.chestAt(c.x, c.y, c.z); return s ? s.items : null; }) : null,
       };
@@ -814,8 +814,8 @@ if (left() > 0) {
     await sleep(110);
   }
   check('ch4: lose the thread in the middle of the fight, wake up from the card, and the tally stands', !!died && died.dead && died.awake && died.same && died.step === 'play' && died.chapter === 4, died);
-  check('ch4: the save is v 3 under memory-game-save-v3 (no older key written), and a page booted from it is at chapter 4 with the same tally',
-    !!reload && reload.key === 'memory-game-save-v3' && reload.wrote && reload.v === 3 && reload.chapter === 4 && reload.older.length === 0 && reload.booted && reload.restoredChapter === 4
+  check('ch4: the save is v 3 under memory-game-save-v4 (no older key written), and a page booted from it is at chapter 4 with the same tally',
+    !!reload && reload.key === 'memory-game-save-v4' && reload.wrote && reload.v === 3 && reload.chapter === 4 && reload.older.length === 0 && reload.booted && reload.restoredChapter === 4
     && JSON.stringify(reload.restoredTally) === JSON.stringify(reload.wanted) && JSON.stringify(reload.savedTally) === JSON.stringify(reload.wanted), reload);
   if (reload) hook('a second page in an iframe stands in for the reload', 'reloading the page itself would end the eval; the iframe boots the same URL from the same save');
   check('ch4: the night holds at its height until the last stroke (the sky does not move while a tally is open)', !!hold && hold.held === true && hold.line === 'fight', hold);

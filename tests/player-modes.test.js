@@ -18,7 +18,7 @@ test('story rules: survival, night monsters, the story save', () => {
   assert.equal(c.creative, null);
   assert.equal(c.mobs.hostileCap, 10);
   assert.equal(c.mobs.passiveCap, 24);
-  assert.equal(c.save.key, 'memory-game-save-v3');
+  assert.equal(c.save.key, 'memory-game-save-v4');
   assert.equal(CONFIG.launch.mode, 'story', 'node has no URL, so CONFIG is story');
   assert.equal(CONFIG.creative, null);
 });

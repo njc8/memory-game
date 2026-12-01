@@ -260,7 +260,7 @@ check('save loads with edits, unlocks and the sign', !!loaded && loaded.edits.id
   const key = game.config.save.key, raw = localStorage.getItem(key);
   let saved = null; try { saved = JSON.parse(raw); } catch (e) { saved = null; }
   const c = game.places.house && game.places.house.chest;
-  check('the save is written under memory-game-save-v3, with the story at v 3 and the chests', key === 'memory-game-save-v3' && !!saved && !!saved.story && saved.story.v === 3 && saved.story.done === true && !!saved.chests
+  check('the save is written under memory-game-save-v4, with the story at v 3 and the chests', key === 'memory-game-save-v4' && !!saved && !!saved.story && saved.story.v === 3 && saved.story.done === true && !!saved.chests
     && ['memory-game-save-v2', 'memory-game-save-v1'].every(k => localStorage.getItem(k) === null),
     { key, story: saved && saved.story && { v: saved.story.v, done: saved.story.done }, chests: saved && JSON.stringify(saved.chests).slice(0, 160), houseChest: c });
   check('the saved chests no longer hold the kid\'s torch', !!saved && !!saved.chests && !/torch/.test(JSON.stringify(saved.chests)), { chests: saved && JSON.stringify(saved.chests).slice(0, 160) });
