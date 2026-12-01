@@ -564,7 +564,8 @@ export function createStory(game, places = game.places) {
   // and you are standing, the way back to the chair is painted; after STORY.autoPlay seconds the window
   // pulls you in anyway.
   async function waitForPlay() {
-    const wantClick = !!desktop() && typeof desktop().showGameWindow === 'function';
+    // a stand-in desktop (lane D failed to load) has the method but nothing to click: do not wait on it
+    const wantClick = !!desktop() && !desktop().isStub && typeof desktop().showGameWindow === 'function';
     followPath();
     await wait(wantClick ? STORY.autoPlay : STORY.autoPlayAlone, () => played);
   }
