@@ -1,9 +1,12 @@
-/* Story mode v2 (lane S): the chapter's goal line, its nudge, the character's one thought, and after the
-   ending the crayon notebook as "Things to do". The mode picker, join form, room code, name card and the
-   names floating above creatures (lane J, phase 2) follow below.
+/* Story mode (lanes S and J): the chapter's goal line, the step line under it with its keycaps, the four
+   tallies of the fight, the crayon ring and edge arrow that point at the thing to act on, the nudge, the
+   character's one thought, and after the ending the crayon notebook as "Things to do". The mode picker,
+   join form, room code, name card and the names floating above creatures (lane J, phase 2) follow below.
    Paper and ink come only from the base.css tokens, so everything follows the time of day.
    Crayon colours live in the doodle canvases (src/ui/story-crayon.js), like --hurt and --glow.
-   Stacking inside #ui: goal, nudge and notebook 0 (with the HUD), floating names 1, thought 3, menus 10.
+   Stacking inside #ui: the ring 0 (first in the layer, so under everything), goal, steps, tallies, nudge
+   and notebook 0 (with the HUD), floating names 1, thought 3, the step line over an open satchel or chest
+   7, menus 10.
    No coloured strip on one edge of anything: colour is carried by fills, dots and glyphs. */
 
 /* ================================================================ the goal line (where the HUD's goal sits) */
@@ -33,6 +36,82 @@
 }
 .st-nudge.is-in { animation: st-nudge-in 1.2s ease-out both; }
 @keyframes st-nudge-in { from { opacity: 0; } }
+
+/* ================================================================ the step line: what to do now, right under the goal
+   A small paper tag: the keys to press drawn as paper keycaps (or a little mouse), then one plain sentence
+   in the handwriting face. story-ui.js slides the old one out and the new one in by hand (transform and
+   opacity on .st-step), so the tag itself is free to breathe when a step has dragged on. */
+.st-steps { display: grid; justify-items: center; align-items: start; max-width: 100%; margin-top: 2px; }
+.st-step { grid-area: 1 / 1; max-width: 100%; will-change: transform, opacity; }
+.st-step-tag, .st-tallies {
+  box-sizing: border-box; background: rgba(var(--paper-rgb), 0.9); color: var(--ink);
+  border: 1.5px solid rgba(var(--ink-rgb), 0.62); border-radius: 15px 11px 16px 12px / 12px 16px 11px 15px;
+  box-shadow: 0 5px 16px rgba(20, 14, 8, 0.14);
+}
+.st-step-tag {
+  position: relative; display: flex; align-items: center; gap: 10px;
+  max-width: min(720px, calc(100vw - 32px)); padding: 5px 16px 6px 11px;
+}
+.st-keys { display: flex; align-items: center; gap: 4px; flex: none; }
+.st-keys:empty { display: none; }
+.st-key {
+  display: inline-grid; place-items: center; box-sizing: border-box; min-width: 27px; height: 27px; padding: 1px 7px 0;
+  font: 700 14.5px/1 var(--font-body); color: var(--ink); white-space: nowrap;
+  background: var(--paper); border: 1.7px solid var(--ink); border-radius: 8px 6px 8px 7px / 7px 8px 6px 8px;
+  box-shadow: 0 1.5px 3px rgba(var(--ink-rgb), 0.4);
+}
+.st-mouse { display: block; width: auto; height: 29px; flex: none; overflow: visible; filter: drop-shadow(0 1.5px 1.5px rgba(var(--ink-rgb), 0.35)); }
+.st-mouse-body { fill: var(--paper); stroke: var(--ink); stroke-width: 1.7; }
+.st-mouse-on { fill: var(--ink); }
+.st-mouse-line { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; }
+.st-mouse-wheel { fill: var(--paper); stroke: var(--ink); stroke-width: 1.2; }
+.st-mouse-wheel.is-on { fill: var(--ink); }
+.st-mouse-turn { fill: none; stroke: var(--ink); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.st-step-words { min-width: 0; font: 700 23px/1.12 var(--font-hand); text-wrap: balance; }
+.st-step-count { display: inline-block; white-space: pre; }
+.st-step-count.is-bump { animation: st-count-bump 0.4s ease-out; }
+@keyframes st-count-bump { 30% { transform: scale(1.28) rotate(-3deg); } }
+.st-step-tick { position: absolute; left: -11px; top: 50%; margin-top: -25px; }
+.st-step-tag.is-pulse { animation: st-step-breathe 1.7s ease-in-out infinite; }
+@keyframes st-step-breathe {
+  50% { transform: scale(1.05); box-shadow: 0 5px 16px rgba(20, 14, 8, 0.14), 0 0 0 5px color-mix(in srgb, var(--glow) 60%, transparent); }
+}
+/* the satchel or a chest is open: the step line goes above the card, the goal and tallies wait under it */
+#ui > .st-goalbox.is-over { z-index: 7; top: max(18px, env(safe-area-inset-top, 0px)); }
+
+/* ================================================================ the four tallies of the fight */
+.st-tallies { display: flex; align-items: center; gap: 19px; padding: 5px 15px 5px 10px; margin-top: 1px; }
+.st-tally { position: relative; display: flex; align-items: center; gap: 5px; }
+.st-tally-face { position: relative; width: 28px; height: 28px; flex: none; transition: opacity 0.4s ease; }
+.st-tally-face canvas { position: absolute; left: 0; top: 0; }
+.st-tally-ink {
+  position: absolute; inset: 0; background: var(--ink);
+  -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+}
+.st-tally-gates { display: block; flex: none; overflow: visible; }
+.st-tally-stroke { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; opacity: 0.15; }
+.st-tally-stroke.is-on { opacity: 0.95; }
+.st-tally-stroke.is-new { stroke-dasharray: 1; stroke-dashoffset: 1; animation: st-stroke-in 0.3s ease-out forwards; }
+@keyframes st-stroke-in { to { stroke-dashoffset: 0; } }
+.st-tally-tick { position: absolute; left: -8px; top: -9px; }
+.st-tally.is-full .st-tally-face { opacity: 0.5; }
+.st-tally.is-hit { animation: st-tally-hit 0.3s ease-out; }
+@keyframes st-tally-hit { 35% { transform: scale(1.12); } }
+
+/* ================================================================ the crayon ring in the world, and the arrow at the edge
+   One full-view SVG. story-ui.js moves the ring's group every frame (translate and scale): the strokes
+   keep their width whatever the scale. Paper under the crayon, so it reads on grass, bark and night. */
+#ui > .st-ring { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; overflow: hidden; }
+.st-ring path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.st-ring-under { stroke: rgba(var(--paper-rgb), 0.8); stroke-width: 9; }
+.st-ring-main { stroke: var(--st-crayon, #ee4c36); stroke-width: 4.6; }
+.st-ring-second { stroke: var(--st-crayon, #ee4c36); stroke-width: 2.4; opacity: 0.55; }
+.st-ring.is-loud .st-ring-under { stroke-width: 11; }
+.st-ring.is-loud .st-ring-main { stroke-width: 5.6; }
+/* the arrow is small on a big view: drawn bolder than the ring */
+.st-ring-arrow .st-ring-under { stroke-width: 12.5; }
+.st-ring-arrow .st-ring-main { stroke-width: 6.2; }
+.st-ring-arrow .st-ring-second { stroke-width: 3.2; }
 
 /* ================================================================ the thought: once, in the middle, quiet */
 #ui > .st-thought {
@@ -77,10 +156,18 @@
 @media (min-height: 1000px) { #ui > .st-book { transform: rotate(1.3deg) scale(1.15); top: 106px; } #ui > .st-thought { font-size: 46px; } }
 @media (max-height: 720px) { #ui > .st-book { transform: rotate(1.3deg) scale(0.88); top: 98px; } }
 @media (max-height: 600px) { #ui > .st-book { transform: rotate(1.3deg) scale(0.74); top: 92px; } #ui > .st-thought { font-size: 32px; } }
-@media (max-width: 560px) { .st-goal { font-size: 20px; } .st-goal-text { white-space: normal; text-align: center; } }
+@media (max-width: 560px) {
+  .st-goal { font-size: 20px; } .st-goal-text { white-space: normal; text-align: center; }
+  .st-step-words { font-size: 20px; } .st-step-tag { gap: 8px; padding: 4px 12px 5px 9px; }
+  .st-tallies { gap: 9px; padding: 4px 9px 4px 6px; flex-wrap: wrap; justify-content: center; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .st-goal.is-in, .st-nudge.is-in, #ui > .st-thought.is-in, #ui > .st-book.is-in, .st-item.is-ticked { animation: none !important; }
+  .st-goal.is-in, .st-nudge.is-in, #ui > .st-thought.is-in, #ui > .st-book.is-in, .st-item.is-ticked,
+  .st-step-count.is-bump, .st-tally.is-hit, .st-tally-stroke.is-new { animation: none !important; }
+  .st-tally-stroke.is-new { stroke-dashoffset: 0; }
   .st-goal.is-out, .st-nudge.is-out, #ui > .st-thought.is-out { transition: none; }
+  /* a step that has dragged on still stands out, without moving */
+  .st-step-tag.is-pulse { animation: none; box-shadow: 0 5px 16px rgba(20, 14, 8, 0.14), 0 0 0 4px color-mix(in srgb, var(--glow) 60%, transparent); }
 }
 
 /* ================================================================ title: mode picker, join form, launch cards */
