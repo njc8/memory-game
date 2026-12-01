@@ -11,10 +11,11 @@
 //   terrain  heightmap, regions, the cabin yard, soil, stone, water
 //   caves    spaghetti tunnels, caverns, entrance tunnels near spawn
 //   ores     veins by depth, cliff-face coal and iron, diamonds in cave walls
-//   places   the cabin, garden, path, boulders with ore, the yard point
-//   story    the cabin's room: a torch, a chest under the window, a crafting table
+//   places   the cabin as the kid built it, garden, path, boulders with ore, the yard point
+//   story    the cabin's room: the kid's chest under the window, a crafting table
 //   mine     the kid's old mine off the cave mouth nearest the meadow (chapter 5)
 //   meadow   the ending's desk spot: flat meadow grass with the lake in view
+//   ruin     eleven years of weather on the cabin: the old house chapter 3 repairs
 //   plants   trees, pumpkins, flowers, tall grass
 // The flat world (gen-flat.js) has its own phases: layers, pond, plants.
 import { BLOCK } from './blocks.js';
@@ -23,7 +24,7 @@ import { shapeTerrain, fillTerrain } from './gen-terrain.js';
 import { carveCaves } from './gen-caves.js';
 import { placeOres } from './gen-ores.js';
 import { buildPlaces, placeYard } from './gen-places.js';
-import { furnishCabin, placeMeadowDesk } from './gen-story.js';
+import { furnishCabin, ruinHouse, placeMeadowDesk } from './gen-story.js';
 import { digMine, mineNote } from './gen-mine.js';
 import { growPlants } from './gen-plants.js';
 import { FLAT, fillFlat, digPond, plantFlat, placeFlatSpawn } from './gen-flat.js';
@@ -72,11 +73,19 @@ function createContext(world, seed) {
 
 // generate(world, seed, { mode }) builds the world for a launch mode:
 //   'story' (default): the island; story mode itself begins in the office (src/office), not here.
-//     -> { spawn, notes, cabin: {x0, z0, x1, z1}, yard, mine, meadowDesk, info }
+//     -> { spawn, notes, cabin: {x0, z0, x1, z1}, house, yard, mine, meadowDesk, info }
 //     spawn   {x, y, z, yaw, pitch} the yard point, looking at the cabin (also world.spawn)
 //     notes   [{x, y, z, text, by}]: one, the words on the sign in the kid's mine (main.js writes it
 //             into world.notes)
 //     cabin   the footprint, walls included, inclusive block coordinates
+//     house   the cabin as the story finds it, the kid's old house in ruins (gen-story.js ruinHouse):
+//               x0, z0, x1, z1      the same footprint
+//               floorY              the height your feet are at on its floor
+//               door {x, y, z}      the doorway's lower cell
+//               chest {x, y, z}     the kid's chest
+//               sketch [{x, y, z, id}]  the missing cells (air) and the block each one had; filled in,
+//                                   the four walls and the roof's lowest layer are whole
+//               inside {x0, y0, z0, x1, y1, z1}  the room's air, inclusive block coordinates
 //     yard    {x, y, z, yaw} a wake point on the yard, looking at the cabin
 //     mine    the kid's old mine (gen-mine.js), every position a block cell:
 //               entrance {x, y, z}  the doorway cut in the cave wall, at feet height (y is the floor + 1)
@@ -130,12 +139,13 @@ export function generate(world, seed, { mode = 'story' } = {}) {
   phase('story', furnishCabin);
   phase('mine', digMine);
   phase('meadow', placeMeadowDesk);
+  phase('ruin', ruinHouse);
   phase('plants', growPlants);
   phase('tops', () => world.recomputeTops());
   const yard = placeYard(ctx);
   const spawn = { ...yard, pitch: 0 };
   finish(spawn, 'island');
-  const { cabin, mine, meadowDesk } = ctx.info.story;
+  const { cabin, house, mine, meadowDesk } = ctx.info.story;
   const notes = mine ? [mineNote(mine)] : [];
-  return { spawn, notes, cabin, yard, mine, meadowDesk, info: ctx.info };
+  return { spawn, notes, cabin, house, yard, mine, meadowDesk, info: ctx.info };
 }

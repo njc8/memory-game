@@ -1,24 +1,116 @@
-// Story mode's places in the island (docs/STORY.md, v2). The story begins in a grey office, not in the
-// island, so the cabin is simply lived in: a torch in the corner, a chest under the west window and a crafting
-// table beside it (the cabin as it was before the phase 2 prologue). The island's spawn is the yard point
-// outside it (gen-places.js placeYard), where the story first puts you, facing a tree.
+// Story mode's places in the island (docs/STORY.md, v3). The story begins in a grey office, not in the
+// island. The cabin by the yard is the house the kid built, eleven years on (chapter 3 repairs it):
+//   furnishCabin  the kid's chest under the west window and a crafting table beside it
+//   ruinHouse     the weather: a corner down, part of the roof fallen in, rubble, grass through the floor,
+//                 and no torch anywhere near; what has to be put back is listed as the house's sketch
+// The island's spawn is the yard point outside it (gen-places.js placeYard), where the story first puts
+// you, looking at the broken corner.
 // The ending's desk spot in the meadow (placeMeadowDesk) is chosen here too.
-// Runs after the places phase (the cabin shell exists) and before plants.
+// furnishCabin runs after the places phase (the cabin shell exists); ruinHouse after the mine and the meadow
+// desk (they are worked out on the whole cabin, so neither moves) and before the plants.
 import { BLOCK } from './blocks.js';
 
 const set = (ctx, x, y, z, id) => ctx.world.setRaw(x, y, z, id);
 
 export function furnishCabin(ctx) {
   const { B } = ctx, c = ctx.info.cabin, X = c.x, Z = c.z, y = c.y + 1;
-  // inside: a torch on the floor in the corner, a chest under the west window, the crafting table beside it
-  set(ctx, X - 1, y, Z - 1, B.torch);
+  // inside: the kid's chest under the west window, straight ahead of the doorway, the crafting table beside it
   set(ctx, X - 1, y, Z, B.chest);
   set(ctx, X - 1, y, Z + 1, B.crafting_table);
-  Object.assign(c, { torch: { x: X - 1, y, z: Z - 1 }, chest: { x: X - 1, y, z: Z }, table: { x: X - 1, y, z: Z + 1 } });
+  Object.assign(c, { chest: { x: X - 1, y, z: Z }, table: { x: X - 1, y, z: Z + 1 } });
   // the cabin footprint, walls included, as inclusive block coordinates: you are inside while
   // x0 <= floor(x) <= x1 and z0 <= floor(z) <= z1
   const cabin = { x0: c.x - 2, z0: c.z - 2, x1: c.x + 2, z1: c.z + 2 };
   ctx.info.story = { ...(ctx.info.story || {}), cabin };
+}
+
+// ---------------------------------------------------------------- the old house
+
+// The ruin's shape, as [dx, h, dz]: blocks east and south of the cabin's middle, and above the yard (the
+// floor is h 0, the walls h 1 to 3, the roof's lowest layer h 4). The damage is at the south-east: the
+// corner the yard point looks at, beside the door, so the house is broken from the first minute and still
+// a house (the other three corners, most of every wall and most of the roof stand).
+//
+// RUIN_SKETCH is what has to be put back, lower cells first: the corner post down to a stump, the top
+// plank of the wall on either side of it, the eave's corner block over the post, and the roof's lowest
+// layer where it fell in over the south-east quarter of the room. Nine cells, each at h 2 or more: above
+// the ground and the floor, so no rubble or grass is ever in one and nobody walks into one (only someone
+// who climbs onto the stump stands in the cell over it). Each can be clicked whatever order the others
+// are filled in: the wall cells and the eave from the yard, the roof cells from the floor under them.
+// The roof cells over the walls stay: closed in by the wall under them and the roof beside them, they
+// could not be reached once those were back.
+const RUIN_SKETCH = [
+  [2, 2, 2], [2, 3, 2],
+  [1, 3, 2], [2, 3, 1],
+  [3, 4, 3],
+  [0, 4, 0], [1, 4, 0], [0, 4, 1], [1, 4, 1],
+];
+// Gone for good, and not on the list: the upper roof layers over the hole (worked out from the list: the
+// hole is open to the sky), and the second layer's rim over the fallen corner, so the roof is plainly
+// broken from the yard, not only from inside.
+const RUIN_RIM = [[2, 5, 2], [1, 5, 2], [2, 5, 1]];
+const ROOF_TOP = 7;
+// What fell still lies about, one block high. On the floor under the hole a roof brick: never in the
+// doorway's row (the way from the door to the chest stays clear).
+const RUBBLE_FLOOR = [[1, 1], [0, 1]];
+// At the foot of the fallen corner a plank, and sometimes a second brick. The log by the door
+// (gen-places.js) is the post's top. Never on the doorstep or the cell beside it.
+const RUBBLE_PLANK = [[3, 3], [2, 3], [1, 3]];
+const RUBBLE_BRICK = [[3, 2], [2, 4], [4, 3]];
+// Floor boards that may have rotted to turf with tall grass on it: any but the doorway's row (a tuft
+// there would be what you click when you mean the chest) and the table's cell.
+const GRASS_FLOOR = [[-1, -1], [0, -1], [1, -1], [0, 1], [1, 1]];
+
+// Ages the cabin eleven years (docs/STORY.md, "The old house"). Sets world.genInfo.story.house:
+//   x0, z0, x1, z1   the footprint, walls included, inclusive block coordinates (the same as story.cabin)
+//   floorY           the height your feet are at on the floor (the floor's blocks are one below)
+//   door {x, y, z}   the doorway's lower cell, in the east wall
+//   chest {x, y, z}  the kid's chest
+//   sketch [{x, y, z, id}]  the missing cells, each air now, with the block it holds in the whole house
+//                    (planks, a log, roof bricks); filled in, the four walls and the roof's lowest layer are whole
+//   inside {x0, y0, z0, x1, y1, z1}  the room's air as inclusive block coordinates: within the walls, from
+//                    the floor's top to under the roof (a torch placed in one of these cells is inside)
+// The shape is the same on every island; the seed only moves the rubble and the grass.
+export function ruinHouse(ctx) {
+  const { B, world } = ctx, c = ctx.info.cabin, X = c.x, Z = c.z, hb = c.y, rand = ctx.rand(72);
+  const at = (dx, h, dz) => ({ x: X + dx, y: hb + h, z: Z + dz });
+  // the list first, read off the whole house, then the blocks go
+  const sketch = RUIN_SKETCH.map(([dx, h, dz]) => { const p = at(dx, h, dz); return { ...p, id: world.get(p.x, p.y, p.z) }; });
+  for (const p of sketch) {
+    set(ctx, p.x, p.y, p.z, 0);
+    if (p.y === hb + 4) for (let y = p.y + 1; y <= hb + ROOF_TOP; y++) set(ctx, p.x, y, p.z, 0);   // open to the sky
+  }
+  for (const [dx, h, dz] of RUIN_RIM) set(ctx, X + dx, hb + h, Z + dz, 0);
+  // rubble
+  const rubble = c.log ? [{ ...c.log, id: B.oak_log }] : [];
+  const drop = (spots, id) => {
+    const [dx, dz] = spots[rand.int(spots.length)], p = at(dx, 1, dz);
+    set(ctx, p.x, p.y, p.z, id);
+    rubble.push({ ...p, id });
+    return p;
+  };
+  const brick = drop(RUBBLE_FLOOR, B.bricks);
+  drop(RUBBLE_PLANK, B.oak_planks);
+  if (rand() < 0.5) drop(RUBBLE_BRICK, B.bricks);
+  // two or three floor boards rotted through, tall grass growing in the turf
+  const spots = GRASS_FLOOR.map(([dx, dz]) => at(dx, 0, dz)).filter(p => p.x !== brick.x || p.z !== brick.z);
+  const grass = [];
+  for (let n = 2 + rand.int(2); n > 0; n--) {
+    const p = spots.splice(rand.int(spots.length), 1)[0];
+    set(ctx, p.x, p.y, p.z, B.grass);
+    set(ctx, p.x, p.y + 1, p.z, B.tall_grass);
+    grass.push({ x: p.x, y: p.y + 1, z: p.z });
+  }
+  Object.assign(c, { rubble, grass });
+  const house = {
+    x0: X - 2, z0: Z - 2, x1: X + 2, z1: Z + 2,
+    floorY: hb + 1,
+    door: { ...c.door },
+    chest: { ...c.chest },
+    sketch,
+    inside: { x0: X - 1, y0: hb + 1, z0: Z - 1, x1: X + 1, y1: hb + 3, z1: Z + 1 },
+  };
+  (ctx.info.story || (ctx.info.story = {})).house = house;
 }
 
 // ---------------------------------------------------------------- the ending

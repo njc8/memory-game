@@ -1,11 +1,14 @@
-// Places: the cabin from the first night (rebuilt from prototypes/memory-walk.html), its garden and
-// the worn path to the lake, stone outcrops with ore near the yard, and the yard point looking at the
-// cabin (where phase 1 spawned you; the story now wakes you at the desk inside, see gen-story.js).
-// The generated world holds no lanterns and no written words; light comes from torches.
+// Places: the cabin as the kid built it (rebuilt from prototypes/memory-walk.html), its garden and the worn
+// path to the lake, stone outcrops with ore near the yard, and the yard point looking at the cabin (the
+// island's spawn, where the story first puts you).
+// The cabin is built whole here; gen-story.js furnishes it and then ages it eleven years into the ruin the
+// story finds (ruinHouse, a later phase, so the walk to the mine and the meadow desk are worked out on the
+// same island as before).
+// The generated world holds no lanterns and no written words but the kid's sign, and no torch near the house.
 import { clamp } from './noise.js';
 
 // The yard point, as an offset from the cabin centre: 9 blocks south, 4 east, so the view from it takes in
-// the south wall, the door side and the torch by the door.
+// the south wall, the door side and the corner between them.
 export const YARD_FROM_CABIN = { dx: 4, dz: 9 };
 
 const set = (ctx, x, y, z, id) => ctx.world.setRaw(x, y, z, id);
@@ -33,7 +36,7 @@ export function buildPlaces(ctx) {
   const cabin = buildCabin(ctx);
   reserve(ctx, cabin.x + YARD_FROM_CABIN.dx, cabin.z + YARD_FROM_CABIN.dz, 1);
   buildGarden(ctx, cabin);
-  doorTorch(ctx, cabin);
+  doorLog(ctx, cabin);
   layPath(ctx, cabin);
   placeBoulders(ctx, cabin);
 }
@@ -62,7 +65,7 @@ function buildCabin(ctx) {
     const r = 3 - k;
     for (let z = Z - r; z <= Z + r; z++) for (let x = X - r; x <= X + r; x++) set(ctx, x, hb + 4 + k, z, B.bricks);
   }
-  // the room inside is furnished by the story prologue (gen-story.js)
+  // the room inside is furnished by gen-story.js, which then lets the weather at all of it (ruinHouse)
   reserve(ctx, X, Z, 4);
   const cabin = { x: X, z: Z, y: hb, cx0, cx1, cz0, cz1, door: { x: cx1, y: hb + 1, z: Z } };
   ctx.info.cabin.door = cabin.door;
@@ -83,12 +86,11 @@ function buildGarden(ctx, cab) {
   reserve(ctx, px, cab.z - 1, 2);
 }
 
-// A single oak log topped by a torch, just outside the door.
-function doorTorch(ctx, cab) {
+// A single oak log lying just outside the door. It used to hold a torch; nothing burns near the house now.
+function doorLog(ctx, cab) {
   const { B } = ctx, x = cab.cx1 + 2, z = cab.z + 2;
   set(ctx, x, cab.y + 1, z, B.oak_log);
-  set(ctx, x, cab.y + 2, z, B.torch);
-  ctx.info.cabin.doorTorch = { x, y: cab.y + 2, z };
+  ctx.info.cabin.log = { x, y: cab.y + 1, z };
 }
 
 // A worn path from the door down to the lake shore (the prototype's walk).
@@ -157,7 +159,7 @@ function placeBoulders(ctx, cab) {
 }
 
 // The yard point: on the cabin yard south of the cabin, two clear blocks for the body, looking at the
-// cabin. Phase 1 spawned you here; now it is a wake point the story can use once the prologue is over.
+// cabin. It is the island's spawn and the place the story first puts you (and wakes you).
 export function placeYard(ctx) {
   const c = ctx.info.cabin, x = c.x + YARD_FROM_CABIN.dx, z = c.z + YARD_FROM_CABIN.dz;
   const g = ctx.world.topY(x, z);
