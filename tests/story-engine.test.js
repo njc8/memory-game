@@ -769,7 +769,9 @@ test('chapter 5 opens on the morning after the night: the light comes back throu
   const birds = s.rec.sounds.filter(([n]) => n === 'story:birds').length;
   s.story.debug.office();
   await until(s, () => s.rec.calls.some(c => c[0] === 'show' && c[1] === 'final'), 15);
-  assert.equal(s.rec.dawn, 1, 'the blinds glow in full before the window opens');
+  assert.ok(s.rec.dawn > 0.5 && s.rec.sunlight === s.rec.dawn, 'the light is well up, sun and blinds together, as the window starts to open');
+  await until(s, () => s.story.debug.arrived, 15);
+  assert.equal(s.rec.dawn, 1, 'the blinds glow in full by the time Play is there');
   assert.equal(s.rec.sunlight, 1, 'and real sunlight lies across the floor');
   assert.deepEqual(calls(s, 'sheep'), [['sheep', 'sleep']]);
   assert.deepEqual(calls(s, 'monitors'), [['monitors', 'island', { seconds: STORY.morning.monitors }]]);
@@ -1057,7 +1059,7 @@ test('the whole office, in order: five stretches and five arrivals for a player 
   inOrder(p[2].names, ['nextTask', 'finishTask', 'live', 'pages', 'show', 'pathTo', 'clearPath', 'dolly', 'live', 'haunt.setStage'], 'office 2:');
   assert.deepEqual(p[2].calls.filter(c => c[0] === 'nextTask' || c[0] === 'finishTask'), [['nextTask', 'print'], ['finishTask', 'print']]);
   // 3: the shredding, the spreadsheet, the sheep
-  inOrder(p[3].names, ['nextTask', 'nextTask', 'live', 'show', 'grass', 'cupFlower', 'sheep', 'dolly', 'haunt.setStage'], 'office 3:');
+  inOrder(p[3].names, ['nextTask', 'nextTask', 'live', 'show', 'sheep', 'grass', 'cupFlower', 'dolly', 'haunt.setStage'], 'office 3:');
   assert.deepEqual(p[3].calls.filter(c => c[0] === 'nextTask'), [['nextTask', 'shred'], ['nextTask', 'sheet']]);
   // 4: the shredding, Sync, the dark
   inOrder(p[4].names, ['nextTask', 'nextTask', 'live', 'show', 'blackout', 'desktop.blackout', 'setStage', 'blackout', 'desktop.blackout', 'dolly', 'haunt.setStage'], 'office 4:');
@@ -1143,6 +1145,7 @@ test('a Promise that never settles in any of the new calls never stalls the offi
   for (let ch = 1; ch <= 5; ch++) assert.ok(p[ch].took < 150, 'office ' + ch + ' took ' + p[ch].took.toFixed(1) + ' s');
   // and one at a time, where each is used: the arrival is over within its own length plus the slack
   const cases = [[1, 'lightsOut'], [1, 'monitors'], [1, 'bleed'], [1, 'pathTo'], [2, 'pages'], [3, 'grass'], [3, 'sheep'], [5, 'sheep'], [5, 'monitors']];
+  assert.ok(cases.every(([, name]) => NEW.includes(name)));
   for (const [ch, name] of cases) {
     const k = setup({ never: [name] });
     await boot(k);

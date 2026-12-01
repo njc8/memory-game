@@ -128,16 +128,15 @@ export const STORY = {
     glow: 4,           // ... the glow rising over this long
     soak: 5,           // the longest lane D's page soaking into the window is waited for
   },
-  // arrival 3, the sheep (seconds, in order, from the moment the cells start to paint themselves):
+  // arrival 3, the sheep (seconds, in order, from the moment the cells start to paint themselves; lane D's
+  // cells and window take about 9.7 s, lane H's sheep about 10.6 s to cross the floor from behind the cabinets):
   sheep: {
-    bleatAfter: 1.6,   // a bleat from under the desk (lane D's cells have been colouring for a second)
+    walkAfter: 0.3,    // the sheep sets out, still hidden, so it stops and looks at you as the window finishes
+    bleatAfter: 1.3,   // a bleat from under the desk (the cells have been colouring for a second)
     grassAfter: 0.6,   // then grass and small flowers start through the carpet round your chair ...
     grass: 5,          // ... spreading down the aisle over this long (lane H)
     flowerAfter: 1.0,  // a flower grows out of the pencil cup
-    walkAfter: 0.3,    // the sheep steps out from behind the filing cabinets (it walks about 6 s, so it stops and
-                       // looks at you as the window finishes growing out of the grid) ...
-    walk: 9,           // ... and its walk to your chair is waited for no longer than this
-    grow: 10,          // the longest lane D's cells and the window growing out of them are waited for (about 9.7 s)
+    grow: 10,          // the longest lane D's cells and the window growing out of them are waited for
   },
   // arrival 4, the dark (seconds):
   dark: {
@@ -147,12 +146,13 @@ export const STORY = {
     drips: 4,          // then paint drips from the bottom of your screen onto the keys over this long
     open: 12,          // the longest lane D's window is waited for, from the bar's first step backwards
   },
-  // arrival 5, the morning (seconds):
+  // arrival 5, the morning (seconds; the whole part is about 15 s, so its steps overlap):
   morning: {
     rise: 3,           // sunlight through the blinds and across the floor, rising with the room's own dawn
-    monitorsAfter: 1.5, // this far into it the other monitors start to show the island ...
+    monitorsAfter: 1.2, // this far into it the other monitors start to show the island ...
     monitors: 3,       // ... one after another, over this long (lane R)
-    hold: 0.8,         // every screen on the floor shows the island this long before the window opens on yours
+    windowAfter: 1.2,  // and this long after they started, the window begins to open on yours (lane D takes
+                       // about 5 s over it, so yours is the last screen on the floor to become the island)
     open: 8,           // the longest lane D's window is waited for
   },
   // coming back into the island for chapters 1 (resumed), 3 and 5: turned toward the way, looking a little down

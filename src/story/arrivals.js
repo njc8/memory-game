@@ -83,12 +83,17 @@ export async function printer(c, variant) {
 // a tree and a sheep; a bleat from under the desk; grass and small flowers push up through the carpet round
 // your chair and spread down the aisle, and a flower grows out of the pencil cup; a sheep in full colour walks
 // out from behind the filing cabinets, crosses the floor, stops and looks at you; and the window grows out
-// of the grid. (Lane D paints the cells and grows the window in one call, so the room's part runs beside
-// it; the arrival is over when both the window and the sheep are there.)
+// of the grid.
+// Lane D paints the cells and grows the window in one call (about 10 s), and the sheep's walk across the
+// floor takes as long. So the sheep sets out at once, unseen behind the cabinets, and stops to look at you
+// about as the window finishes; the bleat, the grass and the flower come while it is on its way. The
+// arrival is over when the window is open: a click on Play never waits for a sheep.
 export async function sheep(c, variant) {
   const A = c.STORY.sheep, O = c.office();
   live(c);
   const shown = c.cue(c.desktop, 'showGameWindow', [variant], A.grow);
+  await c.wait(A.walkAfter);
+  c.poke(c.haunt, 'sheep', 'walk');
   await c.wait(A.bleatAfter);
   const seat = O && O.seat;
   if (seat && finite(seat.x, seat.y, seat.z)) {
@@ -99,10 +104,7 @@ export async function sheep(c, variant) {
   c.poke(c.haunt, 'grass', A.grass);
   await c.wait(A.flowerAfter);
   c.poke(c.props, 'cupFlower', true);
-  await c.wait(A.walkAfter);
-  const walk = c.cue(c.haunt, 'sheep', ['walk'], A.walk);
   await shown;
-  await walk;
 }
 
 // 4. The dark. The Sync bar runs backwards to zero and keeps going. Every light in the building goes out,
@@ -138,8 +140,8 @@ export async function dark(c, variant) {
 
 // 5. The morning. It is the morning after the night, in the office too: real sunlight comes through the
 // blinds and across the floor, the first warm light the room has had; birds; the sheep is asleep beside your
-// chair; every monitor on the floor shows the island, one after another, and the window opens on yours by
-// itself.
+// chair; every monitor on the floor shows the island, one after another, and as the last of them turn the
+// window opens on yours by itself.
 export async function morning(c, variant) {
   const A = c.STORY.morning;
   live(c);
@@ -147,10 +149,12 @@ export async function morning(c, variant) {
   c.poke(c.haunt, 'sheep', 'sleep');
   const rise = c.tween(v => { c.poke(c.props, 'dawn', v); c.poke(c.haunt, 'sunlight', v); }, 0, 1, A.rise);
   await c.wait(A.monitorsAfter);
-  await c.cue(c.props, 'monitors', ['island', { seconds: A.monitors }], A.monitors);
+  const turned = c.cue(c.props, 'monitors', ['island', { seconds: A.monitors }], A.monitors);
+  await c.wait(A.windowAfter);
+  const shown = c.cue(c.desktop, 'showGameWindow', [variant], A.open);
   await rise;
-  await c.wait(A.hold);
-  await c.cue(c.desktop, 'showGameWindow', [variant], A.open);
+  await turned;
+  await shown;
 }
 
 // By chapter: ARRIVALS[n] opens chapter n's window.

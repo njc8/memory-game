@@ -160,33 +160,39 @@ test('arrival 2 waits for the last page before the window, however long the page
   before(k, 'haunt.pages', 'desktop.showGameWindow');
 });
 
-test('arrival 3, the sheep: the cells, a bleat under the desk, grass, a flower in the cup, the sheep walks out', async () => {
+test('arrival 3, the sheep: the cells, the sheep setting out unseen, a bleat under the desk, grass, a flower in the cup', async () => {
   const k = context();
   await k.play(3);
   assert.deepEqual(k.log, [
     ['haunt.live', true],
     ['desktop.showGameWindow', 'spreadsheet'],
+    ['haunt.sheep', 'walk'],                                                          // a long way to come
     ['audio.play', 'mob:sheep', { x: SEAT.x, y: SEAT.y + 0.3, z: SEAT.z - 0.7 }],     // under the desk, in front of the chair
     ['haunt.grass', 5],
     ['props.cupFlower', true],
-    ['haunt.sheep', 'walk'],
   ]);
-  assert.ok(Math.abs(k.waited - (STORY.sheep.bleatAfter + STORY.sheep.grassAfter + STORY.sheep.flowerAfter + STORY.sheep.walkAfter)) < 1e-9);
+  const A = STORY.sheep;
+  assert.ok(Math.abs(k.waited - (A.walkAfter + A.bleatAfter + A.grassAfter + A.flowerAfter)) < 1e-9);
+  assert.ok(A.walkAfter < 1, 'the sheep sets out with the first cells');
+  assert.ok(k.waited < 6, 'the room\'s part is done well before the window has grown');
 });
 
-test('arrival 3 is over only when both the window and the sheep are there', async () => {
-  for (const slow of ['desktop.showGameWindow', 'haunt.sheep']) {
-    const k = context();
-    let arrive = null;
-    const [lane, method] = slow.split('.');
-    k.lanes[lane][method] = (...a) => { k.log.push([slow, ...a]); return new Promise(r => { arrive = r; }); };
-    let over = false;
-    const playing = k.play(3).then(() => { over = true; });
-    for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r));
-    assert.equal(over, false, 'still waiting for ' + slow);
-    arrive();
-    await playing;
-  }
+test('arrival 3 is over when the window is open: a click on Play never waits for a sheep', async () => {
+  // a sheep that never arrives does not hold it up
+  const a = context();
+  a.lanes.haunt.sheep = action => { a.log.push(['haunt.sheep', action]); return new Promise(() => {}); };
+  await a.play(3);
+  assert.deepEqual(a.of('haunt.sheep'), [['haunt.sheep', 'walk']]);
+  // the window does
+  const b = context();
+  let open = null, over = false;
+  b.lanes.desktop.showGameWindow = v => { b.log.push(['desktop.showGameWindow', v]); return new Promise(r => { open = r; }); };
+  const playing = b.play(3).then(() => { over = true; });
+  for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r));
+  assert.equal(over, false, 'still waiting for the window');
+  assert.equal(b.of('props.cupFlower').length, 1, 'with everything else already done');
+  open();
+  await playing;
 });
 
 test('arrival 4, the dark: the bar under zero, two seconds of black, then fireflies, the glowing wall and the drips', async () => {
@@ -267,7 +273,23 @@ test('arrival 5, the morning: sunlight with the dawn, birds, the sheep asleep, t
   ]);
   const A = STORY.morning;
   assert.ok(A.monitorsAfter < A.rise, 'the screens start to turn while the light is still coming');
-  assert.ok(Math.max(A.rise, A.monitorsAfter + A.monitors) + A.hold < 8, 'a short arrival: the morning is 15 s all told');
+  assert.ok(A.windowAfter < A.monitors, 'and the window starts on yours while the last of them turn');
+  assert.ok(Math.abs(k.waited - (A.monitorsAfter + A.windowAfter)) < 1e-9 && k.waited < 3, 'a short arrival: the morning is 15 s all told');
+});
+
+test('arrival 5 is over only when the light is up, the screens have turned and the window is open', async () => {
+  for (const slow of ['props.monitors', 'desktop.showGameWindow']) {
+    const k = context();
+    let arrive = null, over = false;
+    const [lane, method] = slow.split('.');
+    k.lanes[lane][method] = (...a) => { k.log.push([slow, ...a]); return new Promise(r => { arrive = r; }); };
+    const playing = k.play(5).then(() => { over = true; });
+    for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r));
+    assert.equal(over, false, 'still waiting for ' + slow);
+    assert.equal(k.of('desktop.showGameWindow').length, 1, 'the window was asked for without waiting for the screens');
+    arrive();
+    await playing;
+  }
 });
 
 test('every arrival plays with no haunt, no walker, no room, or nothing at all', async () => {
