@@ -55,7 +55,7 @@ function makeStamp(ctx) {
 
   function stamp(card) {
     if (!ctx.inputOK() || finished || card !== cards[stamped]) return;
-    ctx.play('office:click');
+    ctx.play('office:stamp');
     const n = stamped++;
     // the stamp: a different angle and a little off centre every time, pressed in with a thud
     const mark = h('span.dk-a-mark', null, A.STAMP_WORD);
