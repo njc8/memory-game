@@ -122,11 +122,15 @@ export function createStory(game, places = game.places) {
   let warned = 0;
   const warn = (what, e) => { if (warned++ < 12) console.warn('[story] ' + what, e); };
 
+  // A scene often starts something and comes to wait for it later (the window opening while the sheep
+  // walks). If the scene is cut off in between, that Promise rejects with nobody waiting: quiet() marks it
+  // as looked after, so it is never an unhandled rejection. Whoever does await it still gets the CANCEL.
+  const quiet = p => { p.catch(() => {}); return p; };
   // Resolves after `seconds` of story time, or as soon as pred() is true. Rejects with CANCEL when a new
   // scene takes over.
   function wait(seconds, pred = null) {
     const tok = token;
-    return new Promise((resolve, reject) => timers.push({ at: clock + Math.max(0, seconds), pred, resolve, reject, tok }));
+    return quiet(new Promise((resolve, reject) => timers.push({ at: clock + Math.max(0, seconds), pred, resolve, reject, tok })));
   }
   function tickTimers() {
     for (let i = timers.length - 1; i >= 0; i--) {
@@ -141,7 +145,7 @@ export function createStory(game, places = game.places) {
   function tween(fn, from, to, seconds) {
     const tok = token;
     try { fn(from); } catch (e) { warn('a tween failed', e); }
-    return new Promise((resolve, reject) => tweens.push({ t: 0, dur: Math.max(1e-3, seconds), from, to, fn, resolve, reject, tok }));
+    return quiet(new Promise((resolve, reject) => tweens.push({ t: 0, dur: Math.max(1e-3, seconds), from, to, fn, resolve, reject, tok })));
   }
   function tickTweens(dt) {
     for (let i = tweens.length - 1; i >= 0; i--) {
@@ -153,7 +157,7 @@ export function createStory(game, places = game.places) {
       if (k >= 1) { tweens.splice(i, 1); w.resolve(); }
     }
   }
-  const alive = tok => (tok !== token ? Promise.reject(CANCEL) : Promise.resolve(false));
+  const alive = tok => (tok !== token ? quiet(Promise.reject(CANCEL)) : Promise.resolve(false));
   // Calls get()[name](...args) and waits for it: a Promise it returns settles, or `seconds` + slack
   // pass, whichever comes first. Missing or throwing: goes straight on. Resolves true when it settled.
   function cue(get, name, args = [], seconds = 0) {
@@ -161,10 +165,10 @@ export function createStory(game, places = game.places) {
     if (!fn) return alive(tok);
     let r;
     try { r = fn.apply(o, args); } catch (e) { warn(name + '() threw', e); return alive(tok); }
-    if (!r || typeof r.then !== 'function') return alive(tok).then(() => true);
+    if (!r || typeof r.then !== 'function') return quiet(alive(tok).then(() => true));
     const settled = Promise.resolve(r).then(() => true, e => { warn(name + '() failed', e); return true; });
-    return Promise.race([settled, wait(seconds + STORY.slack).then(() => false)])
-      .then(v => { if (tok !== token) throw CANCEL; return v; });
+    return quiet(Promise.race([settled, wait(seconds + STORY.slack).then(() => false)])
+      .then(v => { if (tok !== token) throw CANCEL; return v; }));
   }
   // Calls it and carries on (a returned Promise is left to itself).
   function poke(get, name, ...args) {
@@ -193,14 +197,15 @@ export function createStory(game, places = game.places) {
   // debug.arrival(n) is told how its arrival went: true when it has played, false if it was cut off.
   let arrivalAsked = null;
   const tellArrival = ok => { const tell = arrivalAsked; arrivalAsked = null; if (tell) tell(ok); };
-  // One scene at a time: a new one cancels whatever was running. onFail keeps the story moving if a
-  // scene breaks for a reason other than being cancelled.
+  // One scene at a time: a new one cancels whatever was running (and one that is replaced before it has
+  // begun never begins). onFail keeps the story moving if a scene breaks for a reason other than being
+  // cancelled.
   function run(scene, onFail) {
     token++;
     for (const w of timers.splice(0)) w.reject(CANCEL);
     for (const w of tweens.splice(0)) w.reject(CANCEL);
     const tok = token;
-    Promise.resolve().then(scene).catch(e => {
+    Promise.resolve().then(() => { if (tok !== token) throw CANCEL; return scene(); }).catch(e => {
       if (e === CANCEL || tok !== token) return;
       console.error('[story] a scene failed; moving on', e);
       putAwayAll();

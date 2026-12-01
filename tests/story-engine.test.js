@@ -1205,3 +1205,35 @@ test('debug.arrival(n) plays one arrival by itself from the chair, and says when
   s.story.debug.arrival(-3);
   assert.equal(s.story.state.chapter, 1);
 });
+
+test('an arrival cut off mid-way leaves nothing behind: no stray rejection, no second scene playing on', async () => {
+  const stray = [];
+  const onStray = e => stray.push(e);
+  process.on('unhandledRejection', onStray);
+  try {
+    // cut off while it holds Promises it has not yet come to wait for (the pages, the window, a tween)
+    for (const [ch, never] of [[2, 'pages'], [3, 'showGameWindow'], [4, 'showGameWindow'], [5, 'monitors'], [1, 'lightsOut']]) {
+      const s = setup({ never: [never] });
+      await boot(s);
+      s.story.debug.goto(ch);
+      s.story.debug.office();
+      await run(s, ch === 4 ? 6 : 3);
+      assert.equal(step(s), 'window');
+      s.story.debug.goto(ch === 5 ? 1 : ch + 1);
+      await run(s, 12);
+      for (let i = 0; i < 4; i++) await flush();
+    }
+    assert.deepEqual(stray, [], 'unhandled rejections: ' + stray.map(e => JSON.stringify(e)).join(' '));
+    // two scenes asked for in the same breath: only the last one ever plays
+    const s = setup();
+    await boot(s);
+    s.story.debug.arrival(1);
+    s.story.debug.arrival(4);
+    await until(s, () => s.story.debug.arrived, 40);
+    assert.equal(calls(s, 'lightsOut').length, 0, 'the first colour never started');
+    assert.deepEqual(calls(s, 'show'), [['show', 'drips']]);
+    assert.ok(!s.rec.sounds.some(([n]) => n === 'office:hush'));
+  } finally {
+    process.off('unhandledRejection', onStray);
+  }
+});
