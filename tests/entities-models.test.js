@@ -63,6 +63,53 @@ test('every drawing stays near the body box of its type', () => {
   }
 });
 
+test('the night creatures all have a drawing', () => {
+  for (const type of ['zombie', 'skeleton', 'spider', 'blot']) assert.ok(MODELS[type], type);
+  for (const type of Object.keys(TYPES)) assert.ok(MODELS[type], 'TYPES.' + type + ' has no model');
+});
+
+test('the spider has eight legs in two alternating sets', () => {
+  const M = MODELS.spider, G = M.gait;
+  assert.ok(G && G.hip < G.knee && G.knee < G.foot && G.stride > 0 && G.lift > 0 && G.drop > 0 && G.fling > 0, 'gait numbers');
+  // the two sets the shader steps in opposite phase
+  const SET = { 2: 'a', 5: 'a', 7: 'a', 3: 'b', 4: 'b', 6: 'b' };
+  const feet = M.boxes.filter(b => b.p >= 2 && b.p <= 7 && lowest(b) < 0.06)
+    .map(b => { const tip = cornersOf(b).reduce((m, c) => (c[1] < m[1] ? c : m)); return { set: SET[b.p], x: tip[0], z: tip[2] }; });
+  assert.equal(feet.length, 8, 'eight feet on the ground');
+  for (const side of [-1, 1]) {
+    const row = feet.filter(f => Math.sign(f.x) === side).sort((a, b) => a.z - b.z);
+    assert.equal(row.length, 4, 'four legs a side');
+    for (let i = 1; i < 4; i++) assert.notEqual(row[i].set, row[i - 1].set, 'neighbours on a side step in turn');
+    for (const f of row) assert.ok(Math.abs(f.x) <= G.foot + 0.05 && Math.abs(f.x) > G.knee, 'a foot lies beyond the knee, within the gait reach');
+  }
+  const left = feet.filter(f => f.x < 0).sort((a, b) => a.z - b.z), right = feet.filter(f => f.x > 0).sort((a, b) => a.z - b.z);
+  for (let i = 0; i < 4; i++) assert.notEqual(left[i].set, right[i].set, 'partners across the body step in turn');
+  // every leg rises to a knee above the body's back before it comes down
+  const knees = M.boxes.filter(b => b.p >= 2 && b.p <= 7 && !b.rot);
+  assert.equal(knees.length, 8);
+  for (const k of knees) assert.ok(k.c[1] > G.hipY + 0.2, 'knee above the hip');
+  // low and wide
+  const { lo, hi } = boundsOf(M.boxes);
+  assert.ok(hi[0] - lo[0] > 2 * (hi[1] - lo[1]), 'wider than twice its height');
+});
+
+test('the blot is a body on four short legs that can swell', () => {
+  const M = MODELS.blot;
+  assert.ok(M.swell >= 1.4 && M.swell <= 1.6, 'swells to about one and a half times');
+  assert.ok(M.wobble > 0, 'wobbles');
+  assert.ok(M.pivots[8], 'swells about a point');
+  for (const p of [2, 3, 4, 5]) {
+    const legs = M.boxes.filter(b => b.p === p);
+    assert.equal(legs.length, 1, 'one leg on part ' + p);
+    assert.ok(legs[0].s[1] <= 0.35, 'a short leg');
+  }
+  assert.equal(M.boxes.filter(b => b.p === 1).length, 0, 'no head, so no face');
+  assert.ok(M.boxes.filter(b => b.p === 8).length >= 4, 'the body is the part that swells');
+  // swollen, it still stands on the ground rather than sinking through it
+  const body = boundsOf(M.boxes.filter(b => b.p === 8));
+  assert.ok(M.pivots[8][1] - (M.pivots[8][1] - body.lo[1]) * M.swell >= 0, 'the swollen body stays above the ground');
+});
+
 test('the skeleton has ribs with air between them and a bow; the zombie limps with a tilted head', () => {
   const S = MODELS.skeleton;
   const ribs = S.boxes.filter(b => b.p === 0 && !b.rot && b.s[1] <= 0.07 && b.s[0] > 0.3 && b.c[2] < 0).sort((a, b) => a.c[1] - b.c[1]);

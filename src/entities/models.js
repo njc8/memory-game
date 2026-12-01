@@ -225,6 +225,76 @@ function skeleton() {
   };
 }
 
+// The spider: low and wide. A big dark abdomen behind a smaller front half, a cluster of small pale eyes,
+// and eight legs that go up from the body to a knee and down to the ground.
+function spider() {
+  const C = { body: '#5d5672', front: '#4f4862', leg: '#2c2834', eye: '#efe8d4', mark: '#cfc6b2', fang: '#6a3f38' };
+  const G = { hip: 0.18, knee: 0.42, foot: 0.95, hipY: 0.34, stride: 0.2, lift: 0.13, drop: 0.12, fling: 0.55 };
+  // front to back on each side: where the leg leaves the body, how far it points forward, how far it reaches.
+  // Parts are shared so that neighbours on a side, and partners across the body, step in opposite sets.
+  const hipZ = [-0.31, -0.19, -0.07, 0.05], fwd = [0.85, 0.35, -0.3, -0.9], reach = [0.88, 0.8, 0.8, 0.88];
+  const PART = { '-1': [2, 6, 7, 4], 1: [3, 7, 6, 5] }, LEG = { olw: 0.55 };
+  const legs = [-1, 1].flatMap(s => hipZ.flatMap((hz, i) => {
+    const p = PART[s][i], dx = s * Math.cos(fwd[i]), dz = -Math.sin(fwd[i]);
+    const hip = [s * G.hip, G.hipY, hz], knee = [hip[0] + dx * 0.38, 0.62, hz + dz * 0.38], foot = [hip[0] + dx * reach[i], 0.03, hz + dz * reach[i]];
+    return [bar(p, hip, knee, 0.08, C.leg, LEG), box(p, [0.095, 0.095, 0.095], knee, C.leg, LEG), bar(p, knee, foot, 0.058, C.leg, LEG)];
+  }));
+  return {
+    armMode: 4, outline: 0.034, charcoal: 0, jitter: 1.5, gait: G,
+    pivots: { 1: [0, 0.35, -0.37] },
+    boxes: [
+      ...legs,
+      box(0, [0.58, 0.36, 0.6], [0, 0.41, 0.33], C.body, WASH),
+      box(0, [0.42, 0.07, 0.44], [0, 0.625, 0.33], C.body, WASH),
+      box(0, [0.4, 0.24, 0.09], [0, 0.41, 0.675], C.body, WASH),
+      // two rows of chalk marks down its back
+      ...[0.19, 0.32, 0.45].flatMap(z => pair(s => box(0, [0.09, 0.012, 0.065], [s * 0.09, 0.661, z], C.mark, DOT))),
+      box(0, [0.42, 0.26, 0.4], [0, 0.35, -0.18], C.front, WASH),
+      box(1, [0.33, 0.23, 0.13], [0, 0.35, -0.435], C.front, WASH),
+      // eight eyes: two larger in the middle, the rest scattered round them
+      ...pair(s => box(1, [0.07, 0.07, 0.02], [s * 0.054, 0.385, -0.496], C.eye, DOT)),
+      ...pair(s => box(1, [0.042, 0.042, 0.02], [s * 0.13, 0.41, -0.496], C.eye, DOT)),
+      ...pair(s => box(1, [0.042, 0.042, 0.02], [s * 0.115, 0.335, -0.496], C.eye, DOT)),
+      ...pair(s => box(1, [0.032, 0.032, 0.02], [s * 0.037, 0.445, -0.496], C.eye, DOT)),
+      ...pair(s => box(1, [0.065, 0.12, 0.065], [s * 0.075, 0.215, -0.465], C.fang, { olw: 0.5 })),
+    ],
+  };
+}
+
+// The blot: a walking ink blot. A dark, rounded-blocky body on four short legs, lopsided like a splash, with
+// drips hanging off it, no face, two pale dots. The whole body is part 8, so it swells before it bursts.
+function blot() {
+  const C = { ink: '#6a6388', deep: '#4f4966', leg: '#25212e', eye: '#efe8d4', wet: '#a59ec4' };
+  const DRIP = { ...WASH, olw: 0.6 };
+  return {
+    armMode: 4, outline: 0.034, charcoal: 0, jitter: 1.5, wobble: 0.07, swell: 1.5,
+    pivots: { ...quadPivots(0.17, 0.17, 0.26), 8: [0, 0.4, 0] },
+    boxes: [
+      ...quadLegs(0.15, 0.26, 0.17, 0.17, C.leg),
+      // a narrow base, the bulk, and two caps: rounded the way blocks can be
+      box(8, [0.5, 0.1, 0.5], [0, 0.3, 0], C.deep, WASH),
+      box(8, [0.64, 0.4, 0.64], [0, 0.54, 0], C.ink, WASH),
+      box(8, [0.46, 0.1, 0.46], [-0.02, 0.79, 0.01], C.ink, WASH),
+      box(8, [0.26, 0.07, 0.26], [-0.06, 0.875, 0.03], C.ink, WASH),
+      box(8, [0.1, 0.07, 0.1], [0.11, 0.87, -0.07], C.deep, DRIP),
+      // lopsided bulges at the sides and the back
+      box(8, [0.14, 0.24, 0.34], [-0.37, 0.5, 0.02], C.ink, WASH),
+      box(8, [0.1, 0.16, 0.26], [0.36, 0.6, -0.03], C.ink, WASH),
+      box(8, [0.36, 0.2, 0.12], [0.04, 0.52, 0.37], C.ink, WASH),
+      // drips hanging off its underside
+      box(8, [0.09, 0.2, 0.09], [-0.27, 0.27, 0.2], C.deep, DRIP),
+      box(8, [0.08, 0.12, 0.08], [0.28, 0.3, -0.16], C.deep, DRIP),
+      box(8, [0.08, 0.16, 0.08], [0.2, 0.29, 0.27], C.deep, DRIP),
+      box(8, [0.07, 0.1, 0.07], [-0.3, 0.33, -0.2], C.deep, DRIP),
+      // where the wet ink catches the light, and its two eyes
+      box(8, [0.15, 0.012, 0.045], [-0.1, 0.841, -0.12], C.wet, DOT),
+      box(8, [0.05, 0.012, 0.045], [0.04, 0.841, -0.12], C.wet, DOT),
+      box(8, [0.07, 0.075, 0.02], [-0.12, 0.63, -0.316], C.eye, DOT),
+      box(8, [0.06, 0.065, 0.02], [0.13, 0.62, -0.316], C.eye, DOT),
+    ],
+  };
+}
+
 export const MODELS = {
   sheep: {
     armMode: 4, outline: 0.03, charcoal: 0,
@@ -294,6 +364,8 @@ export const MODELS = {
 
   zombie: zombie(),
   skeleton: skeleton(),
+  spider: spider(),
+  blot: blot(),
 
   // A remote player: a painted figure in a blue coat with a knitted scarf and mittens (dye colour).
   player: {
