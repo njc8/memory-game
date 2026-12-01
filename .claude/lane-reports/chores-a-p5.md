@@ -54,16 +54,16 @@ Each is real, mouse-only work that takes 10 to 20 seconds and is clearly for not
 
 | Chore | Clicks | First-timer estimate | Bot | done events |
 |---|---|---|---|---|
-| stamp | 8 | 10.5 s | 3.4 s | 1 |
-| calendar | 6 | 12.1 s | 2.7 s | 1 |
+| stamp | 8 | 10.5 s | 3.3 s | 1 |
+| calendar | 6 | 10.4 to 12.1 s (pointer travel differs run to run) | 3.0 s | 1 |
 | policy | 3 (thumb drag, tick, Accept) | 10.2 s | 3.5 s | 1 |
-| timesheet | 11 | 11.8 s | 4.4 s | 1 |
+| timesheet | 11 | 11.8 s | 4.5 s | 1 |
 
   The estimate model is in the eval: 2.5 s to look the window over; per click 0.45 s if the pointer stays put, 0.8 s within 150 px, 1.05 s further.
   Then per chore: watching each stamp land (0.5 s an invoice); reading each invite and seeing its block fill (0.8 s); for the policy, wheel scrolling (100 px a notch, a notch every 0.2 s) plus 3 s skimming.
   It also checks the refusals (the tick box before the end, Submit before 40.0), the track click paging down, and that clicks after a chore is done never emit a second `desktop:task {done: true}`.
-- Boot 747 to 783 ms, 61 fps.
-- Screenshots: `/private/tmp/claude-501/gallery-chores-a5/run3/` (on the monitor in the real room) and `run4/` (the page drawn flat, larger, while lane errand's `officeWorld.js` was half-written and the room fell back to its stub).
+- Final run: every check passes, no page errors, boot 789 ms, 61 fps.
+- Screenshots: `/private/tmp/claude-501/gallery-chores-a5/final/` (the final run, on the monitor in the real room), `run3/`, and `run4/` (the page drawn flat, larger, while lane errand's `officeWorld.js` was half-written and the room fell back to its stub).
 
 ## Dead ends
 - A first estimate model treated clicks on the same spot as 0.45 s with no watching time, which gave 8.5 s for the stamp; a first-timer watches each stamp land.
