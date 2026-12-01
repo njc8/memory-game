@@ -5,7 +5,7 @@ import { World } from '../src/world/world.js';
 import { BLOCK, WATER } from '../src/world/blocks.js';
 import { createTime } from '../src/core/time.js';
 import { CONFIG } from '../src/config.js';
-import { TYPES } from '../src/entities/types.js';
+import { TYPES, MONSTER_WEIGHTS } from '../src/entities/types.js';
 import { chooseWeighted, ringPoint, outOfView, animalSpotY, monsterSpotY, hostileCapFor, createSpawner, SAFE_RADIUS } from '../src/entities/spawner.js';
 
 const GROUND = 10;
@@ -116,6 +116,32 @@ test('the spawner fills herds by day and keeps monsters under the cap at night',
     const d = Math.hypot(m.body.pos.x - 40.5, m.body.pos.z - 40.5);
     assert.ok(d >= 17 && d <= 41, 'spawned 18-40 away, got ' + d);
     assert.ok(Math.hypot(m.body.pos.x - w.spawn.x, m.body.pos.z - w.spawn.z) >= SAFE_RADIUS);
+  }
+});
+
+// A small seeded generator, so a test draws the same numbers every run.
+function seeded(seed = 12345) {
+  return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+}
+
+test('an ordinary night draws all four kinds by weight: zombie 6, skeleton 4, spider 3, blot 2', () => {
+  assert.deepEqual(MONSTER_WEIGHTS, [['zombie', 6], ['skeleton', 4], ['spider', 3], ['blot', 2]]);
+  for (const [type] of MONSTER_WEIGHTS) assert.equal(TYPES[type].kind, 'monster');
+  assert.equal(chooseWeighted(MONSTER_WEIGHTS, 0), 'zombie');
+  assert.equal(chooseWeighted(MONSTER_WEIGHTS, 6.1 / 15), 'skeleton');
+  assert.equal(chooseWeighted(MONSTER_WEIGHTS, 10.1 / 15), 'spider');
+  assert.equal(chooseWeighted(MONSTER_WEIGHTS, 13.1 / 15), 'blot');
+  // the night spawner itself, one monster at a time
+  const w = flatWorld(), night = fakeGame(w, 0.8), ents = fakeEntities(), sp = createSpawner(night, ents, seeded());
+  const seen = { zombie: 0, skeleton: 0, spider: 0, blot: 0 };
+  let n = 0;
+  for (let i = 0; i < 4000 && n < 900; i++) {
+    sp.update(0.7);
+    for (const e of ents.list.splice(0)) { if (TYPES[e.type].kind === 'monster') { seen[e.type]++; n++; } }
+  }
+  assert.equal(n, 900);
+  for (const [type, weight] of MONSTER_WEIGHTS) {
+    assert.ok(Math.abs(seen[type] / n - weight / 15) < 0.05, `${type}: ${seen[type]} of ${n}, wanted about ${Math.round(n * weight / 15)}`);
   }
 });
 

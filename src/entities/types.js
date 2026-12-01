@@ -68,6 +68,6 @@ export const SHEAR_SECONDS = 90;
 
 // Relative weights for the daytime herds and the night spawner.
 export const ANIMAL_WEIGHTS = [['sheep', 4], ['pig', 2.5], ['cow', 2], ['chicken', 1.5]];
-export const MONSTER_WEIGHTS = [['zombie', 6], ['skeleton', 4]];
+export const MONSTER_WEIGHTS = [['zombie', 6], ['skeleton', 4], ['spider', 3], ['blot', 2]];
 
 export const isMob = type => { const k = TYPES[type] && TYPES[type].kind; return k === 'animal' || k === 'monster'; };
