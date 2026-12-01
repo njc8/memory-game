@@ -44,13 +44,22 @@ export function windShape(x) {
 
 // The events the office's sound follows (game.bus), and the named sound each one plays. `places` gives the
 // spots a sound is heard from when its event carries none: {monitor, printer} as {x, y, z}.
-export const EVENTS = Object.freeze(['office:lights', 'office:clack', 'office:step', 'office:use', 'office:printer', 'office:page', 'office:sheep', 'desktop:task', 'desktop:break']);
+// The errand's events (phase 5, src/office/errand.js) play at the machine: the job light's tick, one page
+// printed (the printer runs it off), the page landing in the tray and taken up, the page going into the
+// shredder. A use the errand takes (it marks the event `taken`) is not also the empty shredder's grind: the
+// page going in has its own. audio.js asks about office:use only once every listener has heard it.
+export const EVENTS = Object.freeze(['office:lights', 'office:clack', 'office:step', 'office:use', 'office:printer', 'office:page', 'office:sheep', 'desktop:task', 'desktop:break',
+  'errand:blink', 'errand:whir', 'errand:printed', 'errand:feed']);
 const at = p => (p && isFinite(p.x + p.y + p.z) ? { x: p.x, y: p.y, z: p.z } : {});
 export function soundForEvent(type, e, places = {}) {
   if (!e) return null;
   switch (type) {
     case 'office:lights': case 'office:clack': case 'office:step': case 'office:page': return { name: type, opts: e };
-    case 'office:use': return USE_KINDS.includes(e.kind) ? { name: 'office:use', opts: e } : null;
+    case 'office:use': return USE_KINDS.includes(e.kind) && !(e.taken && e.kind === 'shredder') ? { name: 'office:use', opts: e } : null;
+    case 'errand:blink': return { name: 'office:job', opts: at(e) };
+    case 'errand:whir': return { name: 'office:whir', opts: at(e) };
+    case 'errand:printed': return { name: 'office:page', opts: { ...at(e), kind: 'print' } };
+    case 'errand:feed': return { name: 'office:shred', opts: at(e) };
     case 'office:printer': return { name: 'office:printer', opts: e };
     case 'office:sheep': return e.kind === 'bleat' ? { name: 'mob:sheep', opts: e } : e.kind === 'step' ? { name: 'office:hoof', opts: e } : null;
     case 'desktop:task': return e.done === true ? { name: 'office:chime', opts: at(places.monitor) } : null;
