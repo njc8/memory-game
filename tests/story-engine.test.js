@@ -683,30 +683,6 @@ test('chapter 2 ends with the pickaxe in your hand, not just remembered', async 
   await until(s, () => s.story.state.thought === 'I used to be good at this.', 5);
 });
 
-test('chapter 3: the afternoon holds at golden hour until the shelter is lit', async () => {
-  const s = setup();
-  await boot(s);
-  s.story.debug.goto(3);
-  await intoChapter(s);
-  assert.ok(s.rec.calls.some(c => c[0] === 'cupFlower' && c[1] === true));
-  assert.equal(s.story.state.goal, 'Fix up the old house before dark, and light it.');
-  await run(s, 240, 0.25);
-  assert.ok(s.game.time.t < CHAPTERS[3].time.holdAt && s.game.time.t > 0.59, 'golden hour: ' + s.game.time.t);
-  assert.equal(s.game.time.isNight(), false);
-  // build a hut by the yard, then light it
-  const put = (x, y, z, k) => { s.world.set(x, y, z, ID(k), { by: 'local' }); s.bus.emit('block:placed', { x, y, z, id: ID(k), by: 'local' }); };
-  s.me.unlocked.add('coal'); s.me.unlocked.add('torch');
-  put(76, G + 1, 72, 'torch');
-  for (let y = G + 1; y <= G + 2; y++) for (let z = 70; z <= 74; z++) for (let x = 74; x <= 78; x++) {
-    if ((x === 74 || x === 78 || z === 70 || z === 74) && !(z === 70 && x === 76)) put(x, y, z, 'oak_planks');
-  }
-  await run(s, 0.5);
-  assert.equal(step(s), 'play', 'walls are not a shelter yet');
-  for (let z = 70; z <= 74; z++) for (let x = 74; x <= 78; x++) put(x, G + 3, z, 'oak_planks');
-  await until(s, () => s.story.state.thought === 'Mine.', 5);
-  assert.deepEqual(s.story.debug.shelter, { x: 76, y: G + 1, z: 72 });
-});
-
 test('chapter 4: two seconds of black, then the night, which lasts about a minute', async () => {
   const s = setup();
   await boot(s);
@@ -761,8 +737,9 @@ test('chapter 5 and the ending: the chest, the window that will not close, the m
   assert.equal(s.story.state.goal, 'Go down into the cave and find something that shines.');
   await until(s, () => s.story.debug.route && s.story.debug.route.ready, 5);
   assert.deepEqual(s.story.debug.route.targets.map(t => t.z), [84, 90], 'by the mine entrance to the chest');
-  // the kid's chest: breaking it remembers the diamond
-  s.bus.emit('block:broken', { x: 40, y: G + 1, z: 90, id: ID('chest'), by: 'local', harvest: true });
+  // the kid's chest, broken open with the diamond still in it: the diamond is yours anyway
+  s.standAt(40.5, 88.5);
+  assert.equal(s.game.authority.breakBlock('local', 40, G + 1, 90), true);
   assert.deepEqual(s.rec.calls.find(c => c[0] === 'collect'), ['collect', ['diamond'], 'story']);
   await until(s, () => step(s) === 'thought', 2);
   assert.equal(s.story.state.thought, '', 'no words in chapter 5');
@@ -1424,4 +1401,209 @@ test('chapter 2, step by step: press E, click the planks, click the wooden picka
   await until(s, () => step(s) === 'thought', 1);
   assert.deepEqual([st.stepLine, st.satchelRing], [null, null]);
   await until(s, () => st.thought === 'I used to be good at this.', 5);
+});
+
+// What chapters 1 and 2 leave you with when chapter 3 begins: a log, planks, the pickaxe in your hand.
+function afterTwo(s) {
+  for (const k of ['oak_log', 'oak_planks']) s.me.unlocked.add(k);
+  s.me.inventory.set(1, 'oak_planks');
+  s.hold('wood_pickaxe');
+}
+const blockAt = (s, c) => s.world.get(c.x, c.y, c.z);
+const fill = (s, c) => s.game.sketch.fill(c.x, c.y, c.z, 'local');
+const BY_THE_CORNER = [34.5, 32.5];                    // outside the fallen corner, every sketched cell in reach
+const IN_THE_ROOM = [30.5, 30.5];
+
+test('chapter 3, step by step: fill the sketched blocks, open the old chest, take the torch, put it inside', async () => {
+  const s = setup();
+  await boot(s);
+  afterTwo(s);
+  s.story.debug.goto(3);
+  assert.equal(s.game.sketch, null, 'no sketch before the chapter is played');
+  await intoChapter(s);
+  await run(s, 0.2);
+  const st = s.story.state, cells = HOUSE.sketch;
+  assert.equal(st.goal, 'Fix up the old house before dark, and light it.');
+  // you arrive in the yard, turned toward the house's doorway, and the painted path leads there
+  const f = { x: -Math.sin(s.me.yaw), z: -Math.cos(s.me.yaw) }, to = { x: HOUSE.door.x + 0.5 - 70.5, z: HOUSE.door.z + 0.5 - 64.5 }, len = Math.hypot(to.x, to.z);
+  assert.ok((f.x * to.x + f.z * to.z) / len > 0.999, 'facing the doorway');
+  await until(s, () => s.story.debug.route && s.story.debug.route.ready, 5);
+  assert.deepEqual(s.story.debug.route.targets.map(c => [c.x, c.y, c.z]), [[HOUSE.door.x, HOUSE.door.y, HOUSE.door.z]]);
+  // the sketch: the cells that are missing, for lane P's clicks
+  assert.ok(s.game.sketch && typeof s.game.sketch.has === 'function' && typeof s.game.sketch.fill === 'function');
+  for (const c of cells) assert.equal(s.game.sketch.has(c.x, c.y, c.z), true);
+  assert.equal(s.game.sketch.has(32, G + 1, 31), false, 'a wall that still stands');
+  assert.equal(s.game.sketch.has(50, G + 3, 50), false, 'thin air elsewhere');
+  assert.equal(s.game.sketch.has(-1, 999, 5), false);
+  assert.equal(line(s), 'sketch 0/4');
+  assert.equal(st.stepLine.text, 'Click each sketched block to fill it in.');
+  assert.equal(st.satchelRing, null);
+  // from the yard they are all out of reach: the authority says no, and nothing happens
+  assert.equal(fill(s, cells[0]), false);
+  assert.equal(blockAt(s, cells[0]), 0);
+  assert.equal(s.rec.stamps.filter(a => a[4] === true).length, 0);
+  // by the corner, with the pickaxe in hand: planks, a splash of paint, the count goes up
+  s.standAt(...BY_THE_CORNER);
+  await run(s, 0.1);
+  assert.deepEqual(ring(s), ['cell', 32, G + 2, 32, 0], 'the nearest empty cell to your eye');
+  const placed = s.rec.sounds.filter(([n]) => n === 'place').length;
+  assert.equal(fill(s, cells[0]), true);
+  assert.equal(blockAt(s, cells[0]), ID('oak_planks'), 'a tool in hand: planks');
+  assert.deepEqual(s.rec.stamps.filter(a => a[4] === true).pop(), [32.5, 32.5, STORY.fillSplash, 1, true]);
+  assert.deepEqual(s.rec.effects.slice(-2).map(e => e[0]), ['pop', 'burst']);
+  assert.equal(s.rec.sounds.filter(([n]) => n === 'place').length, placed + 1);
+  assert.equal(s.game.sketch.has(cells[0].x, cells[0].y, cells[0].z), false, 'filled: not a sketch any more');
+  assert.equal(fill(s, cells[0]), false, 'and it cannot be filled twice');
+  await run(s, 0.1);
+  assert.equal(line(s), 'sketch 1/4');
+  assert.deepEqual(ring(s), ['cell', 32, G + 3, 32, 0], 'on to the next nearest');
+  // with a block in hand: that block
+  s.hold('cobblestone');
+  assert.equal(fill(s, cells[1]), true);
+  assert.equal(blockAt(s, cells[1]), ID('cobblestone'));
+  // with something in hand that is a block but not a solid one: planks again
+  s.hold('torch');
+  assert.equal(fill(s, cells[2]), true);
+  assert.equal(blockAt(s, cells[2]), ID('oak_planks'));
+  s.me.unlocked.delete('torch'); s.me.inventory.set(0, 'wood_pickaxe');
+  await run(s, 0.1);
+  assert.equal(line(s), 'sketch 3/4');
+  // standing in the last cell (up on the roof's edge): refused, nothing happens; step out of it and it fills
+  s.standAt(31.5, 31.5, G + 3.4);
+  assert.equal(fill(s, cells[3]), false);
+  assert.equal(blockAt(s, cells[3]), 0);
+  s.standAt(...BY_THE_CORNER);
+  assert.equal(fill(s, cells[3]), true);
+  await run(s, 0.1);
+  assert.equal(s.game.sketch, null, 'nothing left to sketch');
+  assert.equal(step(s), 'play', 'whole, but not lit yet');
+  // the old chest
+  assert.equal(line(s), 'chest');
+  assert.equal(st.stepLine.text, 'Open the old chest: click it.');
+  assert.deepEqual(ring(s), ['block', HOUSE.chest.x, HOUSE.chest.y, HOUSE.chest.z, 0]);
+  s.standAt(...IN_THE_ROOM);
+  s.openChest(HOUSE.chest);
+  await run(s, 0.1);
+  assert.equal(line(s), 'take');
+  assert.equal(st.satchelRing, 'torch');
+  // shut it without the torch: it asks you to open it again
+  s.closeCard();
+  await run(s, 0.1);
+  assert.equal(line(s), 'chest');
+  assert.equal(st.satchelRing, null);
+  // another chest open is not this one
+  s.openChest(MINE.chest);
+  await run(s, 0.1);
+  assert.equal(line(s), 'chest');
+  s.openChest(HOUSE.chest);
+  assert.equal(s.game.authority.chestTake('local', HOUSE.chest.x, HOUSE.chest.y, HOUSE.chest.z, 'torch'), true);
+  assert.equal(s.me.inventory.held(), 'torch', 'what you take comes to your hand');
+  await run(s, 0.1);
+  assert.equal(line(s), 'place');
+  assert.equal(st.stepLine.text, 'Put the torch inside the house.');
+  assert.equal(st.satchelRing, null);
+  assert.deepEqual(ring(s), ['point', 30.5, G + 1, 30.5, STORY.placeRing], 'the middle of the room\'s floor');
+  s.closeCard();
+  await run(s, 0.1);
+  assert.equal(step(s), 'play');
+  // put it down inside the walls: the house is whole and lit, and it is yours
+  assert.equal(s.game.authority.placeBlock('local', 30, G + 1, 31, 'torch'), true);
+  await until(s, () => step(s) === 'thought', 1);
+  assert.deepEqual([st.stepLine, st.ring, st.satchelRing], [null, null, null]);
+  await until(s, () => st.thought === 'Mine.', 5);
+  assert.equal(s.rec.calls.filter(c => c[0] === 'collect').length, 0, 'the story never had to hand anything over');
+});
+
+test('chapter 3 ends only with both: every sketched block filled, and a light you placed inside the walls', async () => {
+  // the torch first: not yet
+  const a = setup();
+  await boot(a);
+  afterTwo(a);
+  a.story.debug.goto(3);
+  await intoChapter(a);
+  a.standAt(...IN_THE_ROOM);
+  a.me.unlocked.add('torch');
+  assert.equal(a.game.authority.placeBlock('local', 30, G + 1, 31, 'torch'), true);
+  await run(a, 1);
+  assert.equal(step(a), 'play', 'lit, but still a ruin');
+  assert.equal(line(a), 'sketch 0/4', 'the line says what is left');
+  a.standAt(...BY_THE_CORNER);
+  for (const c of HOUSE.sketch.slice(0, 3)) assert.equal(fill(a, c), true);
+  await run(a, 1);
+  assert.equal(step(a), 'play');
+  assert.equal(fill(a, HOUSE.sketch[3]), true);
+  await until(a, () => step(a) === 'thought', 1);
+
+  // whole, with lights that do not count: one outside the walls, one that was always there
+  const b = setup();
+  await boot(b);
+  afterTwo(b);
+  b.story.debug.goto(3);
+  await intoChapter(b);
+  b.standAt(...BY_THE_CORNER);
+  for (const c of HOUSE.sketch) assert.equal(fill(b, c), true);
+  b.me.unlocked.add('torch');
+  assert.equal(b.game.authority.placeBlock('local', 34, G + 1, 30, 'torch'), true);           // on the doorstep
+  b.world.setRaw(30, G + 1, 29, ID('torch'));                                                   // not yours
+  await run(b, 1);
+  assert.equal(step(b), 'play');
+  assert.equal(line(b), 'place', 'the torch is yours: put it inside');
+  // a lantern inside counts as a torch does
+  b.standAt(...IN_THE_ROOM);
+  b.me.unlocked.add('lantern');
+  assert.equal(b.game.authority.placeBlock('local', 31, G + 1, 31, 'lantern'), true);
+  await until(b, () => step(b) === 'thought', 1);
+});
+
+test('chapter 3: the afternoon holds at golden hour until the house is whole and lit', async () => {
+  const s = setup();
+  await boot(s);
+  afterTwo(s);
+  s.story.debug.goto(3);
+  await intoChapter(s);
+  await run(s, 240, 0.25);
+  assert.ok(s.game.time.t < CHAPTERS[3].time.holdAt && s.game.time.t > 0.59, 'golden hour: ' + s.game.time.t);
+  assert.equal(s.game.time.isNight(), false);
+  assert.equal(step(s), 'play');
+  assert.equal(line(s), 'sketch 0/4 pulse', 'and the line has been breathing a long while');
+  s.story.debug.goal();                                  // the debug hook ends it whatever the steps say
+  await until(s, () => step(s) === 'thought', 1);
+  assert.equal(s.game.sketch, null);
+});
+
+test('the sketch fills with oak planks even for someone who has never made any', async () => {
+  const s = setup();
+  await boot(s);
+  s.story.debug.goto(3);                                 // straight here: nothing remembered at all
+  await intoChapter(s);
+  s.standAt(...BY_THE_CORNER);
+  assert.equal(fill(s, HOUSE.sketch[0]), true);
+  assert.equal(blockAt(s, HOUSE.sketch[0]), ID('oak_planks'));
+  assert.deepEqual(s.rec.calls.filter(c => c[0] === 'collect'), [['collect', ['oak_planks'], 'story']]);
+  assert.equal(fill(s, HOUSE.sketch[1]), true);
+  assert.equal(s.rec.calls.filter(c => c[0] === 'collect').length, 1, 'handed over once');
+});
+
+test('the old chest broken with the torch still in it: the torch is yours anyway; broken after you took it, nothing more', async () => {
+  const a = setup();
+  await boot(a);
+  afterTwo(a);
+  a.story.debug.goto(3);
+  await intoChapter(a);
+  a.standAt(...IN_THE_ROOM);
+  assert.equal(a.game.authority.breakBlock('local', HOUSE.chest.x, HOUSE.chest.y, HOUSE.chest.z), true);
+  assert.deepEqual(a.rec.calls.filter(c => c[0] === 'collect'), [['collect', ['torch'], 'story']]);
+  assert.ok(a.me.unlocked.has('torch'));
+  await run(a, 0.1);
+  assert.equal(a.story.debug.facts.torchTaken, true);
+
+  const b = setup();
+  await boot(b);
+  afterTwo(b);
+  b.story.debug.goto(3);
+  await intoChapter(b);
+  b.standAt(...IN_THE_ROOM);
+  assert.equal(b.game.authority.chestTake('local', HOUSE.chest.x, HOUSE.chest.y, HOUSE.chest.z, 'torch'), true);
+  assert.equal(b.game.authority.breakBlock('local', HOUSE.chest.x, HOUSE.chest.y, HOUSE.chest.z), true);
+  assert.equal(b.rec.calls.filter(c => c[0] === 'collect').length, 0);
 });

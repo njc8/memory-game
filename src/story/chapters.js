@@ -147,8 +147,11 @@ export const STORY = {
     budget: 2500,                // route cells searched per frame while a route is being found
     offRoute: 8, offFor: 2, rerouteEvery: 4,
   },
-  // chapter 4: back to the shelter at night if you wandered this far from it
-  shelterCall: 12,
+  // chapter 3, the old house: a filled sketched cell gets a permanent splash of paint this wide (blocks), and
+  // the ring that shows where the torch goes, on the floor in the middle of the room, is this wide (metres)
+  fillSplash: 1.2, placeRing: 0.6,
+  // chapter 4: the painted path leads back to the house's door once you have wandered this far from it
+  houseCall: 24,
   // the step line (docs/STORY.md "Help that is always there"; the sentences are src/story/steps.js's): it
   // breathes and its ring grows once the same step has gone this many seconds without getting anywhere.
   // `default` for every step, then '<chapter>:<step id>' for the ones that take longer by nature.

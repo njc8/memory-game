@@ -30,16 +30,17 @@
 // story:thought {chapter, text}, story:layer {layer}, story:music {name, full}, story:done {},
 // story:tick {id, ticks} (Things to do). It listens for desktop:task / play / opening and office:use.
 // Debug hooks (story.debug, for the evals): office(), play(), goal(), skip(), hurry(k), goto(ch),
-// arrival(n), and route / clock / shelter / arrived to read.
+// arrival(n), and route / clock / facts / arrived to read.
 import { CHAPTERS, LAST_CHAPTER, FREE, STORY } from './chapters.js';
 import {
   ITEM_IDS, LOGS, itemForKey, itemsForHarvest, houseCluster, prettyRow, onTower, onMountain, dugDown, farFrom,
   naturalSurface, createSunsetWatch, createNightWatch, createDiveWatch, createDawnWatch,
-  rememberedLog, holdsPickaxe, foundShine, sheltered, placedLights, lightIds,
+  rememberedLog, holdsPickaxe, foundShine, placedLights, sketchLeft, lightInside,
 } from './triggers.js';
+import { BLOCK, BLOCKS } from '../world/blocks.js';
 import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell } from './route.js';
 import { ARRIVALS } from './arrivals.js';
-import { currentStep, satchelRingFor } from './steps.js';
+import { currentStep, satchelRingFor, PLANKS } from './steps.js';
 import { OPENING, lineFor } from './office-words.js';
 
 export { ITEM_IDS } from './triggers.js';
@@ -50,11 +51,14 @@ const IDLE_MODES = new Set(['boot', 'title', 'paused', 'dead']);
 const GAME_STEPS = new Set(['play', 'thought', 'free']);
 const CANCEL = Object.freeze({ cancelled: true });
 const SHINE_BLOCKS = ['iron_ore', 'diamond_ore'];
+const CHEST_ID = BLOCK.chest ? BLOCK.chest.id : -1;
 
 const freshItems = () => Object.fromEntries(ITEM_IDS.map(id => [id, { done: false, at: null }]));
 const finite = (...v) => v.every(Number.isFinite);
 const smooth = t => t * t * (3 - 2 * t);
 const yawTo = (from, x, z) => Math.atan2(-(x - from.x), -(z - from.z));     // forward = (-sin yaw, 0, -cos yaw)
+const isCell = c => !!c && finite(c.x, c.y, c.z);
+const sameCell = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.z === b.z;
 
 export function createStory(game, places = game.places) {
   const { bus, world } = game;
@@ -343,10 +347,9 @@ export function createStory(game, places = game.places) {
     place(at);
   }
   function chapterAim(ch, at) {
-    const p = me(), has = k => !!(p && p.unlocked && p.unlocked.has(k));
     try {
       if (ch === 1 && gamePos) return nearestTree(world, at, { radius: 32 });
-      if (ch === 3 && !has('coal') && !has('torch')) return nearestBlock(world, at, ['coal_ore'], { radius: 44, below: 10, above: 14, exposed: true });
+      if (ch === 3) return house() && isCell(house().door) ? house().door : null;
       if (ch === 5) {
         const walk = mineWalk();
         if (walk) { const n = nearestOnRoute(walk, at, 0); return walk[Math.min(walk.length - 1, Math.max(0, n.i) + STORY.aimAhead)]; }
@@ -434,7 +437,7 @@ export function createStory(game, places = game.places) {
     state.step = 'office';
     state.done = false;
     state.goal = ''; state.goalDone = false; state.thought = '';
-    clearHints(); state.tallies = null;
+    leavePlay(); state.tallies = null;
     officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false;
     breakAt = -1; stood = false; reached = false; errandAt = -1; tasksDone = 0;
     offered = false; wanted = false; wantDue = 0;
@@ -559,13 +562,13 @@ export function createStory(game, places = game.places) {
 
   // ---------------------------------------------------------------- playing a chapter
   let playTime = 0, planned = false, forceGoal = false;
-  let lights = [], shelterLit = null, shelter = null;
   const dawn = createDawnWatch();
   function startPlay(ch) {
     setStep('play');
     playTime = 0; planned = false; forceGoal = false; route = null;
     stepKey = ''; stepSince = 0; tree = null; nearTree = false;
-    if (ch === 3) { lights = placedLights(world); shelterLit = null; checkLights(null); }
+    lookChests();
+    if (ch === 3) { lookHouse(); setSketch(sketchOpen.length > 0); }      // the missing blocks sketch themselves in
     if (ch === 4) dawn.fromJSON(null);
     setGoal(CHAPTERS[ch].goal);
   }
@@ -573,7 +576,7 @@ export function createStory(game, places = game.places) {
     if (forceGoal) return true;
     if (ch === 1) return rememberedLog(p);
     if (ch === 2) return holdsPickaxe(p);
-    if (ch === 3) return !!shelterLit;
+    if (ch === 3) return sketchOpen.length === 0 && houseLit;          // every sketched block filled, and a light of yours inside
     if (ch === 4) { const T = game.time; return !!T && dawn.step({ t: T.t, phase: T.phase(), alive: !p.dead }); }
     if (ch === 5) return foundShine(p);
     return false;
@@ -582,12 +585,19 @@ export function createStory(game, places = game.places) {
     const ch = state.chapter, p = me();
     if (!p) return;
     playTime += dt;
+    if (ch === 3 && houseDirty) lookHouse();
     holdTime(ch);
     if (!p.dead && goalMet(ch, p)) { finishChapter(ch); return; }
     if (!planned) { planned = true; planRoute(ch, p); }
     hint(ch, p);
-    if (ch === 4) shelterCall(p);
+    if (ch === 3) setSketch(sketchOpen.length > 0);
+    if (ch === 4) houseCall(p);
     updatePath(dt, p);
+  }
+  // No longer playing (the goal is met, a new part begins, the story is over): the hints and the sketch go.
+  function leavePlay() {
+    clearHints();
+    setSketch(false);
   }
 
   // ---------------------------------------------------------------- the step line, the ring, the satchel ring
@@ -613,14 +623,41 @@ export function createStory(game, places = game.places) {
       const d = tree ? Math.hypot(p.body.pos.x - tree.x - 0.5, p.body.pos.z - tree.z - 0.5) : Infinity;
       nearTree = d <= (nearTree ? STORY.treeFar : STORY.treeNear);
       f.nearTree = nearTree;
+    } else if (ch === 3) {
+      const h = house();
+      f.sketchTotal = sketchCells().length;
+      f.sketchLeft = h ? sketchLeft(world, h.sketch) : 0;
+      f.chestOpen = chestOpenAt(h && h.chest);
+      f.torchTaken = torchTaken || remembers('torch');
+      f.torchInside = houseLit;
     }
     return f;
   }
+  // Lane K's card is showing this chest.
+  const chestOpenAt = c => { const card = game.inventoryScreen; return isCell(c) && !!card && !!card.isChestOpen && sameCell(card.chestAt, c); };
   // Where the crayon ring goes for a step: a block or a cell by its whole-number corner, a point in metres.
   const cellRing = (c, kind) => (c && finite(c.x, c.y, c.z) ? { x: c.x, y: c.y, z: c.z, kind, r: 0 } : null);
-  function ringOf(ch, step) {
+  function ringOf(ch, step, p) {
+    const id = step.instead || step.id;
     if (ch === 1) return cellRing(tree, 'block');
+    if (ch === 3) {
+      const h = house();
+      if (id === 'sketch') return cellRing(nearestCell(sketchOpen, p), 'cell');
+      if (id === 'chest') return cellRing(h && h.chest, 'block');
+      // where the torch goes: the middle of the room's floor
+      if (id === 'place' && h && h.inside) { const b = h.inside; return { x: (b.x0 + b.x1 + 1) / 2, y: b.y0, z: (b.z0 + b.z1 + 1) / 2, kind: 'point', r: STORY.placeRing }; }
+    }
     return null;
+  }
+  // The nearest of some cells to the player's eye.
+  function nearestCell(cells, p) {
+    const b = p.body.pos, ey = b.y + ((game.config && game.config.player && game.config.player.eye) || 1.62);
+    let best = null, bd = Infinity;
+    for (const c of cells) {
+      const d = (c.x + 0.5 - b.x) ** 2 + (c.y + 0.5 - ey) ** 2 + (c.z + 0.5 - b.z) ** 2;
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
   }
   function setRing(r) {
     const c = state.ring;
@@ -646,7 +683,7 @@ export function createStory(game, places = game.places) {
     if (!cur || cur.done || cur.id !== step.id || cur.index !== step.index || cur.n !== step.n || cur.of !== step.of || cur.pulse !== pulse) {
       state.stepLine = { ...step, done: false, pulse };
     }
-    setRing(ringOf(ch, step));
+    setRing(ringOf(ch, step, p));
     const want = satchelRingFor(ch, step, facts);
     if (state.satchelRing !== want) state.satchelRing = want;
   }
@@ -659,9 +696,8 @@ export function createStory(game, places = game.places) {
   function finishChapter(ch) {
     setStep('thought');
     state.goalDone = true;
-    clearHints();                       // (the story UI ticks the last step off as the goal is met)
+    leavePlay();                        // (the story UI ticks the last step off as the goal is met)
     route = null;
-    if (ch === 3 && shelterLit) shelter = { ...shelterLit };
     bus.emit('story:goal', { chapter: ch, text: state.goal, done: true });
     run(async () => {
       if (ch === 4 && game.time) game.time.speed = 1;
@@ -691,21 +727,118 @@ export function createStory(game, places = game.places) {
     });
   }
 
-  // chapter 3: lights you placed, and whether one of them is inside a shelter you built
-  function checkLights(near) {
-    if (shelterLit) return;
-    for (const L of lights) {
-      if (near && Math.max(Math.abs(L.x - near.x), Math.abs(L.y - near.y), Math.abs(L.z - near.z)) > 10) continue;
-      try { if (sheltered(world, L.x, L.y, L.z).ok) { shelterLit = { x: L.x, y: L.y, z: L.z }; return; } }
-      catch (e) { warn('the shelter check failed', e); }
+  // ---------------------------------------------------------------- the kid's old house (chapter 3)
+  // places.house (lane W): the cabin by the yard after eleven years, with the cells that are missing from
+  // it. Chapter 3 fills them in and lights it: every sketched cell holds a block again, and a torch or
+  // lantern you placed is inside the walls.
+  const house = () => (P.house && finite(P.house.x0, P.house.z0, P.house.x1, P.house.z1) ? P.house : null);
+  const houseCentre = () => { const h = house(); return h ? { x: (h.x0 + h.x1 + 1) / 2, z: (h.z0 + h.z1 + 1) / 2 } : cabinCentre; };
+  const sketchCells = () => { const h = house(); return h && Array.isArray(h.sketch) ? h.sketch.filter(isCell) : []; };
+  // What the house is like now. Looked at again only when a block has changed somewhere (houseDirty).
+  let houseDirty = true, sketchOpen = [], houseLit = false;
+  function lookHouse() {
+    houseDirty = false;
+    const h = house();
+    sketchOpen = sketchCells().filter(c => world.get(c.x, c.y, c.z) === 0);
+    // (an island with no old house at all: any light you have put down lets the chapter end)
+    houseLit = h && h.inside ? lightInside(world, h.inside, true) : placedLights(world).length > 0;
+  }
+  // The sketched cells, for lane P's clicks (game.sketch while chapter 3 is played and some are left).
+  let sketchIdx = null;
+  const sketch = {
+    // a cell of the sketch that is still empty; constant time
+    has(x, y, z) {
+      if (!sketchIdx) sketchIdx = new Set(sketchCells().map(c => world.index(c.x, c.y, c.z)));
+      return world.inBounds(x, y, z) && sketchIdx.has(world.index(x, y, z)) && world.get(x, y, z) === 0;
+    },
+    // Fill it with the block in the player's hand, or planks. The authority decides (it refuses a cell
+    // someone is standing in, or out of reach): then nothing happens. A fill gets a splash of paint.
+    fill(x, y, z, playerId) {
+      if (!sketch.has(x, y, z)) return false;
+      const p = (game.players && game.players.get(playerId)) || (isMe(playerId) ? me() : null);
+      const key = p ? fillWith(p) : null;
+      if (!key) return false;
+      let ok = false;
+      try { ok = game.authority.placeBlock(playerId, x, y, z, key) === true; } catch (e) { warn('filling a sketched cell failed', e); }
+      if (!ok) return false;
+      houseDirty = true;
+      const id = game.items.blockOf(key), fx = game.renderer && game.renderer.effects, mem = game.renderer && game.renderer.memory;
+      try {
+        if (mem && typeof mem.stamp === 'function') mem.stamp(x + 0.5, z + 0.5, STORY.fillSplash, 1, true);
+        if (fx && typeof fx.popBlock === 'function') fx.popBlock(x, y, z, id, true);
+        if (fx && typeof fx.burst === 'function') fx.burst(x, y, z, id, 6);
+      } catch (e) { warn('the splash of a filled cell failed', e); }
+      poke(audio, 'play', 'place', { block: id, y });
+      return true;
+    },
+  };
+  // What a sketched cell is filled with: the block in your hand if it is a solid one, else the planks you
+  // remember (oak first). Nothing runs out and there is nothing to gather first, so someone who has come
+  // here without any planks at all is given oak ones.
+  function fillWith(p) {
+    const I = game.items, held = (p.inventory && typeof p.inventory.held === 'function' && p.inventory.held()) || null;
+    if (!I || typeof I.blockOf !== 'function') return null;
+    const id = held ? I.blockOf(held) : null;
+    if (id != null && BLOCKS[id] && BLOCKS[id].solid) return held;
+    const known = PLANKS.find(k => p.unlocked && p.unlocked.has(k));
+    if (known) return known;
+    give(PLANKS[0], p);
+    return p.unlocked && p.unlocked.has(PLANKS[0]) ? PLANKS[0] : null;
+  }
+  function setSketch(on) {
+    const want = on ? sketch : null;
+    if (game.sketch !== want) game.sketch = want;
+  }
+  // The story hands a thing over itself (a safety net, never the usual way): it is remembered and carried.
+  function give(key, p = me()) {
+    if (!p || !game.memories || typeof game.memories.collect !== 'function') return;
+    try { game.memories.collect(p, [key], { source: 'story' }); } catch (e) { warn('could not hand over ' + key, e); }
+  }
+
+  // ---------------------------------------------------------------- the kid's two chests
+  // The house's chest holds the kid's torch and the mine's the kid's diamond, each there once (lane K's
+  // shelves, filled by lane W's places.chests). The usual way is to open the chest and take it. If someone
+  // breaks the chest with the thing still in it, the thing is theirs anyway: without it the chapter could
+  // not end. `keeps` is what each still held when the story last looked, because a broken chest's shelf is
+  // gone before anyone hears of the break.
+  const KEPT = [
+    { key: 'torch', at: () => (house() ? house().chest : null) },
+    { key: 'diamond', at: () => (P.mine ? P.mine.chest : null) },
+  ];
+  const keeps = [false, false];
+  let torchTaken = false;
+  function shelfHolds(i) {
+    const c = KEPT[i].at(), key = KEPT[i].key;
+    if (!isCell(c) || world.get(c.x, c.y, c.z) !== CHEST_ID) return false;
+    const shelf = typeof world.chestAt === 'function' ? world.chestAt(c.x, c.y, c.z) : null;
+    // a story chest nobody ever filled still owes its thing, until you have it
+    return shelf ? Array.isArray(shelf.items) && shelf.items.includes(key) : !remembers(key);
+  }
+  function lookChests() { for (let i = 0; i < KEPT.length; i++) keeps[i] = shelfHolds(i); }
+  // Something happened at a cell: if it is one of the two chests, look again; if the chest is gone with its
+  // thing still in it, hand the thing over.
+  function chestTouched(e) {
+    if (!e) return;
+    for (let i = 0; i < KEPT.length; i++) {
+      const c = KEPT[i].at();
+      if (!sameCell(c, e)) continue;
+      const gone = world.get(c.x, c.y, c.z) !== CHEST_ID;
+      if (gone && keeps[i]) give(KEPT[i].key);
+      keeps[i] = gone ? false : shelfHolds(i);
     }
   }
-  // chapter 4: wander far from your shelter and the path leads back to it
-  function shelterCall(p) {
-    if (!shelter) return;
-    const far = Math.hypot(p.body.pos.x - shelter.x - 0.5, p.body.pos.z - shelter.z - 0.5) > STORY.shelterCall;
-    const routed = !!route && route.key === 'shelter';
-    if (far && !routed) startRoute('shelter', [shelter], p);
+  function chestTaken(e) {
+    if (!e || !isMe(e.by)) return;
+    if (e.key === 'torch' && house() && sameCell(house().chest, e)) torchTaken = true;
+  }
+
+  // chapter 4: wander far from the house and the path leads back to its door
+  function houseCall(p) {
+    const h = house(), c = houseCentre();
+    if (!h || !isCell(h.door)) return;
+    const far = Math.hypot(p.body.pos.x - c.x, p.body.pos.z - c.z) > STORY.houseCall;
+    const routed = !!route && route.key === 'house';
+    if (far && !routed) startRoute('house', [h.door], p);
     else if (!far && routed && route.ready) route = null;
   }
 
@@ -743,6 +876,7 @@ export function createStory(game, places = game.places) {
     let targets = null;
     try {
       if (ch === 1) { tree = nearestTree(world, at, { radius: 44 }) || nearestBlock(world, at, LOGS, { radius: 44, below: 4, above: 9 }); targets = tree && [tree]; }
+      else if (ch === 3) { const h = house(); targets = h && isCell(h.door) ? [h.door] : null; }
       else if (ch === 5 && mineWalk()) { startRouteAlong('ch5', mineWalk(), p); return; }
       else if (ch === 5) {
         const m = P.mine;
@@ -786,7 +920,7 @@ export function createStory(game, places = game.places) {
       // wandered off: find the way again from here (not too often)
       route.off = n.d > S.offRoute ? route.off + S.every : 0;
       if (route.ready && route.off >= S.offFor && clock - route.at >= S.rerouteEvery) {
-        if (route.key === 'shelter') startRoute('shelter', route.targets, p); else planRoute(state.chapter, p);
+        if (route.key === 'house') startRoute('house', route.targets, p); else planRoute(state.chapter, p);
       }
     } catch (e) { warn('painting the path failed', e); route = null; }
   }
@@ -854,7 +988,7 @@ export function createStory(game, places = game.places) {
     state.step = 'free';
     state.done = true;
     state.goal = ''; state.goalDone = false; state.thought = '';
-    clearHints(); state.tallies = null;
+    leavePlay(); state.tallies = null;
     route = null;
     if (game.time && game.time.speed !== 1 && !goldenHold) game.time.speed = 1;
     bus.emit('story:chapter', { chapter: FREE, restored: !!restored });
@@ -906,11 +1040,6 @@ export function createStory(game, places = game.places) {
 
   // ---------------------------------------------------------------- events
   const inGame = () => state.layer === 'game';
-  const chestAt = (x, y, z) => {
-    const c = P.mine && P.mine.chest;
-    return !!c && c.x === x && c.y === y && c.z === z;
-  };
-  const LIGHT_IDS = lightIds();
   const offs = [
     bus.on('desktop:task', e => {
       if (!e || typeof e.name !== 'string') return;
@@ -921,18 +1050,16 @@ export function createStory(game, places = game.places) {
     bus.on('office:use', used),
     bus.on('item:unlocked', e => { if (isMe(e.id)) { const id = itemForKey(e.key); if (id && open(id)) tick(id); } }),
     bus.on('block:broken', e => {
-      if (!isMe(e.by)) return;
-      // the kid's chest: one diamond, kept all these years
-      if (chestAt(e.x, e.y, e.z) && game.memories && typeof game.memories.collect === 'function') {
-        try { game.memories.collect(me(), ['diamond'], { source: 'story' }); } catch (err) { warn('could not remember the diamond', err); }
-      }
-      if (!inGame()) return;
+      houseDirty = true;
+      chestTouched(e);                                     // a story chest broken with its thing still in it
+      if (!isMe(e.by) || !inGame()) return;
       for (const id of itemsForHarvest(e.id, e.harvest)) if (open(id)) tick(id);
     }),
+    bus.on('chest:changed', chestTouched),
+    bus.on('chest:taken', chestTaken),
     bus.on('block:placed', e => {
+      houseDirty = true;
       if (!isMe(e.by) || !inGame()) return;
-      if (LIGHT_IDS.includes(e.id)) lights.push({ x: e.x, y: e.y, z: e.z });
-      if (state.chapter === 3 && state.step === 'play') checkLights(e);
       if (open('bad_house') && houseCluster(world, e.x, e.y, e.z)) tick('bad_house');
       if (open('pretty_thing') && prettyRow(world, e.x, e.y, e.z)) tick('pretty_thing');
     }),
@@ -942,9 +1069,10 @@ export function createStory(game, places = game.places) {
   // ---------------------------------------------------------------- boot
   // Story mode starts in the office (docs/PHASE3.md). A fresh story begins on the first frame of play;
   // a saved one (fromJSON) at the start of its chapter, or free after the ending.
-  let pendingBegin = null, skipOpening = false;
+  let pendingBegin = null, skipOpening = false, looked = false;
   // (the player keeps the place main.js gave it: a fresh story puts you in the yard on the first way in)
   state.layer = 'office';
+  game.sketch = null;
   game.layer = 'office';
   if (game.renderer && typeof game.renderer.setLayer === 'function' && game.renderer.layer !== 'office') poke(() => game.renderer, 'setLayer', 'office');
 
@@ -960,6 +1088,7 @@ export function createStory(game, places = game.places) {
       if (IDLE_MODES.has(game.mode)) return;
       dt *= hurry;
       clock += dt;
+      if (!looked) { looked = true; lookChests(); }       // (main.js has filled the world's chests by now)
       if (pendingBegin) { const b = pendingBegin; pendingBegin = null; begin(b.chapter, b.restored); }
       else if (state.step === 'start') { if (skipOpening) begin(1, false); else startOpening(); }
       tickTimers();
@@ -979,7 +1108,6 @@ export function createStory(game, places = game.places) {
         items: JSON.parse(JSON.stringify(state.items)),
         track: {
           gamePos: gamePos ? { ...gamePos } : null,
-          shelter: shelter ? { ...shelter } : null,
           sunset: sunset.toJSON(), night: night.toJSON(),
         },
       };
@@ -998,7 +1126,6 @@ export function createStory(game, places = game.places) {
       const t = o.track || {};
       const g = t.gamePos;
       gamePos = g && finite(g.x, g.y, g.z) ? { x: g.x, y: g.y, z: g.z, yaw: Number.isFinite(g.yaw) ? g.yaw : 0, pitch: Number.isFinite(g.pitch) ? g.pitch : 0 } : null;
-      shelter = t.shelter && finite(t.shelter.x, t.shelter.y, t.shelter.z) ? { x: t.shelter.x, y: t.shelter.y, z: t.shelter.z } : null;
       sunset.fromJSON(t.sunset); night.fromJSON(t.night); dive.reset();
       if (ch >= FREE) {
         const spot = deskSpot();
@@ -1053,10 +1180,9 @@ export function createStory(game, places = game.places) {
       get clock() { return clock; },
       get facts() { return facts; },                            // what the step line was last decided from
       get arrived() { return state.step === 'window' && arrived; },   // the arrival has played; waiting for Play
-      get shelter() { return shelterLit || shelter; },
     },
 
-    dispose() { cancel(); for (const off of offs) off(); },
+    dispose() { cancel(); leavePlay(); for (const off of offs) off(); },
   };
   return story;
 }
