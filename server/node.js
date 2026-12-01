@@ -47,7 +47,7 @@ export function fileStorage(dir) {
 
 export async function loadWorld() { return import('./world.js'); }
 
-export async function startWorld({ relay, dir, pvp = false, log = console.log, saveEvery = 30 } = {}) {
+export async function startWorld({ relay, dir, pvp = true, log = console.log, saveEvery = 30 } = {}) {
   const { createWorld } = await loadWorld();
   const world = createWorld({ relay: relay.local, storage: dir ? fileStorage(dir) : null, pvp, log, saveEvery });
   await world.ready;

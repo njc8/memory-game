@@ -22,9 +22,9 @@ services:
         value: 0.0.0.0
       - key: NODE_VERSION
         value: "24"
-      # Players cannot hurt each other unless this is "on" (strangers share the world).
+      # Players can hurt each other unless this is "off" (fighting is part of the shared world).
       - key: PVP
-        value: "off"
+        value: "on"
       # More sites whose pages may connect, comma separated. This service's own pages, localhost and
       # https://njc8.github.io always may (relay/server.js DEFAULT_ORIGINS).
       - key: ALLOWED_ORIGINS
