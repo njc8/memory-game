@@ -66,7 +66,7 @@ export function createSheep(ctx) {
       if (!S.root.visible || st.mode === 'gone') { done(); return Promise.resolve(); }
       const p = promise();
       st.mode = 'leave';
-      go(sheepExit(room, { x: st.x, z: st.z }), TROT, () => { join(); done(); });
+      go(sheepExit(room, { x: st.x, z: st.z }), TROT, join);
       return p;
     }
     done();
@@ -76,14 +76,16 @@ export function createSheep(ctx) {
   // Out on the meadow it is one of the island's sheep from here on.
   function join() {
     if (st.mode === 'gone') return;
-    st.mode = 'gone'; st.way = null;
+    st.mode = 'gone'; st.way = null; st.then = null;
     S.root.visible = false;
     const g = ctx.game, E = g && g.entities, w = g && g.world;
     try {
-      if (!E || typeof E.spawn !== 'function' || !w) return;
-      const top = typeof w.topY === 'function' ? w.topY(Math.floor(st.x), Math.floor(st.z)) + 1 : st.y;
-      E.spawn('sheep', st.x, Number.isFinite(top) && Math.abs(top - st.y) < 6 ? top : st.y, st.z, { yaw: st.yaw, wool: 'wool_white' });
+      if (E && typeof E.spawn === 'function' && w) {
+        const top = typeof w.topY === 'function' ? w.topY(Math.floor(st.x), Math.floor(st.z)) + 1 : st.y;
+        E.spawn('sheep', st.x, Number.isFinite(top) && Math.abs(top - st.y) < 6 ? top : st.y, st.z, { yaw: st.yaw, wool: 'wool_white' });
+      }
     } catch (e) { /* the island has sheep of its own */ }
+    done();                                    // whoever asked it to leave is not kept waiting
   }
   // The meadow's own height once it is out past where the walls were (the room's floor inside them).
   function groundAt(x, z, room) {
