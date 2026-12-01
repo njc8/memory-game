@@ -665,17 +665,18 @@ export function createStory(game, places = game.places) {
       f.nearTree = nearTree;
     } else if (ch === 3) {
       const h = house();
-      f.sketchTotal = sketchCells().length;
-      f.sketchLeft = h ? sketchLeft(world, h.sketch) : 0;
+      f.sketchTotal = sketchTotal;
+      f.sketchLeft = sketchStill;
       f.chestOpen = chestOpenAt(h && h.chest);
       f.torchTaken = torchTaken || remembers('torch');
       f.torchInside = houseLit;
     } else if (ch === 4) {
       f.swordHeld = !!held && held.endsWith('_sword');
-      f.tallies = fightOn || tally.done ? tally.list() : undefined;
+      f.tallies = state.tallies || undefined;
       f.fightDone = tally.done;
     } else if (ch === 5) {
-      f.rubbleLeft = rubbleCells().length;
+      rubble = rubbleCells();
+      f.rubbleLeft = rubble.length;
       f.mineStage = mineStage(p, f.rubbleLeft);
       f.chestOpen = chestOpenAt(P.mine && P.mine.chest);
       f.diamondTaken = remembers('diamond');
@@ -686,10 +687,11 @@ export function createStory(game, places = game.places) {
   // the cave; at the kid's doorway, which has fallen in (while any of its rubble still stands); along the old
   // torches; by the chest. "At the doorway" is within STORY.mineNear of it and about level with it, so
   // walking the meadow over the mine does not count.
-  let inMine = false, atChest = false;
+  let inMine = false, atChest = false, rubble = [];
+  // the blocks of rubble still standing in the doorway, lowest first
   const rubbleCells = () => {
     const r = P.mine && P.mine.rubble;
-    return Array.isArray(r) ? r.filter(c => isCell(c) && BLOCKS[world.get(c.x, c.y, c.z)].solid) : [];
+    return Array.isArray(r) ? r.filter(c => isCell(c) && BLOCKS[world.get(c.x, c.y, c.z)].solid).sort((a, b) => a.y - b.y) : [];
   };
   function mineStage(p, rubbleLeft) {
     const m = P.mine, b = p.body.pos;
@@ -717,7 +719,7 @@ export function createStory(game, places = game.places) {
     if (ch === 5) {
       // the lowest block of rubble still in the doorway; then the kid's chest (nothing while the path or the
       // torches lead the way)
-      if (id === 'rubble') return cellRing(rubbleCells().sort((a, b) => a.y - b.y)[0], 'block');
+      if (id === 'rubble') return cellRing(rubble[0], 'block');
       if (id === 'chest') return cellRing(P.mine && P.mine.chest, 'block');
     }
     return null;
@@ -808,11 +810,13 @@ export function createStory(game, places = game.places) {
   const houseCentre = () => { const h = house(); return h ? { x: (h.x0 + h.x1 + 1) / 2, z: (h.z0 + h.z1 + 1) / 2 } : cabinCentre; };
   const sketchCells = () => { const h = house(); return h && Array.isArray(h.sketch) ? h.sketch.filter(isCell) : []; };
   // What the house is like now. Looked at again only when a block has changed somewhere (houseDirty).
-  let houseDirty = true, sketchOpen = [], houseLit = false;
+  let houseDirty = true, sketchOpen = [], sketchTotal = 0, sketchStill = 0, houseLit = false;
   function lookHouse() {
     houseDirty = false;
-    const h = house();
-    sketchOpen = sketchCells().filter(c => world.get(c.x, c.y, c.z) === 0);
+    const h = house(), cells = sketchCells();
+    sketchOpen = cells.filter(c => world.get(c.x, c.y, c.z) === 0);         // the cells themselves, for the ring
+    sketchTotal = cells.length;
+    sketchStill = sketchLeft(world, cells);                                   // lane J's count, for the step line
     // (an island with no old house at all: any light you have put down lets the chapter end)
     houseLit = h && h.inside ? lightInside(world, h.inside, true) : placedLights(world).length > 0;
   }
