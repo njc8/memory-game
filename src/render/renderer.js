@@ -9,6 +9,10 @@
 // turns charcoal away from the lamp and the monitor, emitting things (the lamp, the screen, the props of the
 // interruptions) painted and glowing. setReveal(v) draws the island around the office as its walls peel
 // away (the ending); the paper post pass applies to both layers.
+// The office can be haunted (lane H, src/office/haunt.js): setOfficePaint(map) gives its materials a memory
+// map of their own (render/officePaint.js), so colour stamped onto the room paints its carpet, desks and
+// walls; islandView draws the island, live, from where the island player stands into a small texture for
+// the office's screens.
 import * as THREE from 'three';
 import { BLOCKS } from '../world/blocks.js';
 import { palette, syncOutlineMaterials } from './shared.js';
@@ -101,6 +105,36 @@ export function createRenderer(game, canvas) {
   officeScene.background = officeClear;
   let layer = 'game', reveal = 0, islandWarm = false;
   const revealK = () => smooth(0.02, 0.6, reveal);
+
+  // The office's own memory map (render/officePaint.js). The shader looks a map up at vWorld.xz / uWorld
+  // with no origin, so the office's is a torus: it repeats every `period` blocks, and the room with its
+  // margin fits inside one period. Returns the texture (set needsUpdate when map.update() says so).
+  function setOfficePaint(map) {
+    if (officeU.uMem.value !== blank) officeU.uMem.value.dispose();
+    if (!map || !map.bytes || !map.period) { officeU.uMem.value = blank; return null; }
+    const t = new THREE.DataTexture(map.bytes, map.width, map.depth, THREE.RedFormat, THREE.UnsignedByteType);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = t.minFilter = THREE.LinearFilter;
+    t.unpackAlignment = 1;
+    t.needsUpdate = true;
+    officeU.uMem.value = t;
+    officeU.uWorld.value.set(map.period.x, map.period.z);
+    return t;
+  }
+
+  // The island, live, for the office's screens: what the game layer draws (the world, the sky, creatures),
+  // from the island player's eye, into a small target every other frame while it is switched on and the
+  // office is what you see. Its texture holds finished display colours (tone-mapped and sRGB-encoded by the
+  // island's own materials), so whoever shows it draws it as it is: unlit, no displayOut().
+  const VIEW = { w: 640, h: 400 };
+  const viewRT = new THREE.WebGLRenderTarget(VIEW.w, VIEW.h, { samples: 4 });
+  viewRT.texture.generateMipmaps = true;                 // the far monitors show it small
+  viewRT.texture.minFilter = THREE.LinearMipmapLinearFilter;
+  viewRT.texture.name = 'island-view';
+  const viewCam = new THREE.PerspectiveCamera(R.fov, VIEW.w / VIEW.h, 0.05, 600);
+  viewCam.rotation.order = 'YXZ';
+  const viewStats = { ms: 0, maxMs: 0, calls: 0, triangles: 0, frames: 0 };
+  let viewOn = false, viewTick = 0, viewShadowAt = -9, viewBuilt = -1, viewDark = 0;
 
   // ---------------------------------------------------------------- light at a point
   let cs = 0, cb = 0, cb16 = 0;
@@ -243,7 +277,7 @@ export function createRenderer(game, canvas) {
   let query = null, queryOpen = false;
 
   // ---------------------------------------------------------------- frame
-  const stats = { createMs: 0, firstRenderMs: 0, updateMs: 0, gpuMs: 0, gpuLast: 0, gpuFrames: 0, calls: 0, triangles: 0, chunks: chunks.stats };
+  const stats = { createMs: 0, firstRenderMs: 0, updateMs: 0, gpuMs: 0, gpuLast: 0, gpuFrames: 0, calls: 0, triangles: 0, chunks: chunks.stats, view: viewStats };
   let clock = 0, camDark = 0;
   const tmpP = new THREE.Vector3();
 
@@ -272,20 +306,40 @@ export function createRenderer(game, canvas) {
       const outdoors = !me || game.light.getSky(Math.floor(me.body.pos.x), Math.floor(me.body.pos.y + 1.6), Math.floor(me.body.pos.z)) >= 10;
       if (memory.update(dt, me && !me.dead ? me.body.pos : null, outdoors, around.strength, around.radius)) memTex.needsUpdate = true;
     }
+    // At the desk the island is seen (if at all) on the screens, from where the island player stands: the
+    // columns round them are kept built there (a little each frame, so the first live view and the first
+    // dive find the island already drawn), and while the view is on, the shadows follow them. As the walls
+    // peel the island is drawn round the office too; then its columns and shadows follow your own eyes.
+    const atDesk = office && !island && !!me, viewing = office && viewOn && !!me;
+    if (atDesk || viewing) {
+      viewCam.position.set(me.body.pos.x, me.body.pos.y + eye, me.body.pos.z);
+      viewCam.rotation.set(me.pitch || 0, me.yaw || 0, 0);
+      viewCam.updateMatrixWorld();
+    }
     if (island || islandWarm) chunks.update(camera, game.mode === 'play' ? 6 : 10);
+    else if (atDesk) chunks.update(viewCam, viewing ? 4 : 2);
     if (island) {
       effects.update(dt);
       glow.update(dt, camera.position, P.lamp);
     }
     sky.mesh.position.copy(camera.position);
-    placeShadow(me && !office ? tmpP.set(me.body.pos.x, me.body.pos.y, me.body.pos.z) : camera.position);
+    placeShadow(me && (!office || (viewing && atDesk)) ? tmpP.set(me.body.pos.x, me.body.pos.y, me.body.pos.z) : camera.position);
     gl.shadowMap.autoUpdate = island && shadowK > 0.001;
+    // the island stands still while you are at the desk, so its shadows are drawn again only when more of
+    // it has been built, and once a second besides
+    if (viewing && atDesk && shadowK > 0.001 && (chunks.stats.built !== viewBuilt || clock - viewShadowAt > 1)) {
+      viewBuilt = chunks.stats.built; viewShadowAt = clock;
+      gl.shadowMap.needsUpdate = true;
+    }
     // underground (out of the sky's reach, torch or not) the paper itself is indigo: the edges of vision
     // and the far, unlit parts of the cave fade to it instead of to daylight paper
     if (island) {
       const dk = light.skyDarkAt(camera.position.x, camera.position.y, camera.position.z);
       camDark += (dk - camDark) * Math.min(1, dt * 3);
     }
+    // ... and the same for the eye the screens look through, which may stand in a cave while you sit in
+    // the open (its pass swaps this in)
+    if (viewing) viewDark += (light.skyDarkAt(viewCam.position.x, viewCam.position.y, viewCam.position.z) - viewDark) * Math.min(1, dt * 3);
     post.uniforms.uPaper.value.copy(palette.paper).lerp(DARK_PAPER, camDark);
     memU.uCamDark.value = camDark;
     if (office) post.uniforms.uPaper.value.lerpVectors(L0.darkPaper, post.uniforms.uPaper.value, revealK());
@@ -305,6 +359,7 @@ export function createRenderer(game, canvas) {
       }
       if (!query) { query = ctx.createQuery(); ctx.beginQuery(timer.TIME_ELAPSED_EXT, query); queryOpen = true; }
     }
+    if (layer === 'office' && viewOn && me && (viewTick++ & 1) === 0) renderView();
     gl.setRenderTarget(rt);
     if (layer === 'office') {
       // the island first when it shows around the peeling office, then the office over it, depth kept
@@ -335,6 +390,31 @@ export function createRenderer(game, canvas) {
     if (queryOpen) { ctx.endQuery(timer.TIME_ELAPSED_EXT); queryOpen = false; }
     if (!rendered) { rendered = true; stats.firstRenderMs = performance.now() - tFirst; }
   }
+
+  // The island from the island player's eye into the view target (see islandView above). For this pass the
+  // sky dome moves to that eye and the "dark" the island's materials read is that eye's; the shadow map is
+  // drawn only when update() asked for it (never a second time in a frame that draws the island itself).
+  function renderView() {
+    const t0 = performance.now(), auto = gl.shadowMap.autoUpdate, dark = memU.uCamDark.value;
+    sky.mesh.position.copy(viewCam.position);
+    memU.uCamDark.value = viewDark;
+    gl.shadowMap.autoUpdate = false;
+    gl.setRenderTarget(viewRT);
+    gl.render(scene, viewCam);
+    gl.shadowMap.autoUpdate = auto;
+    memU.uCamDark.value = dark;
+    sky.mesh.position.copy(camera.position);
+    const ms = performance.now() - t0;
+    viewStats.calls = gl.info.render.calls; viewStats.triangles = gl.info.render.triangles;
+    viewStats.ms = viewStats.frames ? viewStats.ms * 0.9 + ms * 0.1 : ms;
+    if (viewStats.frames > 2 && ms > viewStats.maxMs) viewStats.maxMs = ms;     // the first frames compile and upload
+    viewStats.frames++;
+  }
+  const islandView = {
+    texture: viewRT.texture, camera: viewCam, stats: viewStats, width: VIEW.w, height: VIEW.h,
+    get on() { return viewOn; },
+    set(on) { const was = viewOn; viewOn = !!on; if (viewOn && !was) { viewShadowAt = -9; viewTick = 0; } return viewOn; },
+  };
 
   // Render resolution as a multiple of CSS pixels (a quality setting; tests use it to emulate a Retina screen).
   function setPixelRatio(r) { dpr = r; gl.setPixelRatio(r); resize(); }
@@ -390,6 +470,7 @@ export function createRenderer(game, canvas) {
     scene, camera, handScene, handCamera, gl, stats, chunks,
     resize, update, render, onBlockChanged, project, lightAt, setPixelRatio, setColorLevel, paintAt,
     setLayer, setReveal, prepareReveal, officeScene, officeMaterials: officeMats, officeUniforms: officeU, materials: mats, officeLook: OFFICE_LOOK,
+    setOfficePaint, islandView,
     get layer() { return layer; },
     get reveal() { return reveal; },
     get colorLevel() { return colour.value; },
