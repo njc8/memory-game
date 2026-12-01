@@ -78,7 +78,7 @@ export function createHud(game) {
   let health = -1, washLevel = 0, washTarget = 0, washRising = 0, washShown = -1;
   let ctxText = null, dialTimer = 0, dialDay = -1, dialT = -1;
   let goalNow = null, goalHush = null;
-  let layerShown = null, coverShown = null, movingShown = null, postureShown = null, aimShown = null;
+  let layerShown = null, coverShown = null, movingShown = null, postureShown = null, aimShown = null, rowsShown = null;
   let postureHeard = 'seated', aimHeard = false;
   const toasts = [], waiting = [];
   const burst = { keys: [], left: 0 };
@@ -163,13 +163,17 @@ export function createHud(game) {
     const moving = !!(game.cinema && game.cinema.active);
     const posture = layer !== 'office' ? 'seated' : (w && typeof w.posture === 'string' ? w.posture : postureHeard) === 'standing' ? 'standing' : 'seated';
     const aim = posture === 'standing' && (w && 'target' in w ? !!w.target : aimHeard);
+    // getting up is offered only while it would work: there is a walker, the story has not locked the chair,
+    // and the camera is not being moved for you
+    const canStand = !!w && !w.isStub && !w.locked && !moving;
+    const rows = posture === 'standing' ? 'standing' : canStand ? 'seated' : 'held';
     if (layer !== layerShown) { layerShown = layer; root.dataset.layer = top.dataset.layer = layer; }
     if (cover !== coverShown) { coverShown = cover; root.dataset.cover = top.dataset.cover = String(cover); }
     if (moving !== movingShown) { movingShown = moving; root.dataset.moving = String(moving); }
-    if (posture !== postureShown) {
-      postureShown = posture;
-      root.dataset.posture = posture;
-      officeKeys.replaceChildren(...officeControls(posture).map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action))));
+    if (posture !== postureShown) { postureShown = posture; root.dataset.posture = posture; }
+    if (rows !== rowsShown) {
+      rowsShown = rows;
+      officeKeys.replaceChildren(...officeControls(posture, canStand).map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action))));
     }
     if (aim !== aimShown) { aimShown = aim; root.dataset.aim = String(aim); }
   }

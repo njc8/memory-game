@@ -17,6 +17,13 @@ test('the panel follows the posture, and anything that is not standing is seated
   for (const p of ['seated', undefined, null, 'rising']) assert.equal(officeControls(p), OFFICE_CONTROLS.seated);
 });
 
+test('while you cannot get up, the panel does not say how to', () => {
+  // the story has locked the chair (the opening), or the camera is being moved for you
+  assert.deepEqual(officeControls('seated', false).map(controlLine), ['Mouse: use the computer']);
+  assert.equal(officeControls('seated', true), OFFICE_CONTROLS.seated);
+  assert.equal(officeControls('standing', false), OFFICE_CONTROLS.standing, 'on your feet nothing is held back');
+});
+
 test('every row has keys to draw and something they do', () => {
   for (const r of [...OFFICE_CONTROLS.seated, ...OFFICE_CONTROLS.standing]) {
     assert.ok(Array.isArray(r.keys) && r.keys.length > 0 && r.keys.every(k => typeof k === 'string' && k.length > 0));

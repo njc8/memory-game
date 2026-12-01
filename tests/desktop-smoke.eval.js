@@ -461,6 +461,13 @@ await until(() => !(game.cinema && game.cinema.active) && hud.dataset.moving !==
 await sleep(600);
 out.checks.hudSeated = { layer: hud.dataset.layer, posture: hud.dataset.posture, panel: panelText(), cross: getComputedStyle($('.lh-cross')).display, hotbar: getComputedStyle($('.lh-bottom')).display, goal: getComputedStyle($('.lh-top')).display, away: desk.away };
 await shot('d-38-hud-seated');
+// while the story holds you in the chair (the opening), the panel does not say how to stand up
+game.walker.locked = true;
+await sleep(250);
+out.checks.hudHeld = panelText();
+game.walker.locked = false;
+await sleep(250);
+out.checks.hudFreed = panelText();
 posture('standing');
 await sleep(400);
 const mailBefore = $('.dk-mail-head', screenEl).textContent;

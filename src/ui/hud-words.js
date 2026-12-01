@@ -39,7 +39,11 @@ export const OFFICE_CONTROLS = {
     { keys: ['Click'], tag: 'your chair', action: 'sit down' },
   ],
 };
-export const officeControls = posture => (posture === 'standing' ? OFFICE_CONTROLS.standing : OFFICE_CONTROLS.seated);
+// ... and seated while you cannot get up (the story holds you in the chair, the camera is being moved for you,
+// or there is no walker at all): the panel does not offer what would not work.
+OFFICE_CONTROLS.held = OFFICE_CONTROLS.seated.filter(r => r.action !== 'stand up');
+export const officeControls = (posture, canStand = true) => (posture === 'standing' ? OFFICE_CONTROLS.standing
+  : canStand ? OFFICE_CONTROLS.seated : OFFICE_CONTROLS.held);
 // One row as the contract writes it: "W A S D: stand up", "Click your chair: sit down".
 export const controlLine = r => r.keys.join(' ') + (r.tag ? ' ' + r.tag : '') + ': ' + r.action;
 
