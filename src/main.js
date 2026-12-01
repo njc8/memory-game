@@ -403,6 +403,13 @@ async function boot() {
     if (typeof game.input.lockSoon === 'function') game.input.lockSoon();
   }
   game.openInventory = tab => { if (game.openOverlay('inventory')) game.inventoryScreen.open(tab || 'satchel'); };
+  // A chest opens in the satchel's own mode, on the satchel's own card (lane K's screen): E or Esc closes it
+  // like the satchel, and so does a layer flip. No chest block there, or no chest screen: nothing opens.
+  game.openChest = (x, y, z) => {
+    const screen = game.inventoryScreen;
+    if (!screen || typeof screen.openChest !== 'function') return;
+    if (game.openOverlay('inventory') && screen.openChest(x, y, z) === false) game.closeOverlay();
+  };
   game.forgetWorld = () => { save.clear(); location.reload(); };
   if (CONFIG.debug) game.debugPlay = () => { game.menus.hideAll(); setMode('play'); };   // headless tests: play without pointer lock
 
