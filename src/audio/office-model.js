@@ -3,10 +3,14 @@
 //
 // The room's rules (docs/STORY.md "The office", "How Memory Game arrives"; docs/PHASE4.md "A: sound"):
 //   - The strip lights hum, and the hum follows how many rows are lit: none at none.
+//     Until the lights say anything the room is as its stage rests it (lit up to stage 3), except in the
+//     story's opening, which is black until the rows stutter on.
 //   - A hush cuts the whole room to silence at once. It stays silent until something brings it back:
 //       the lights coming on again, coming back to the desk from the game, or a stage whose room does
 //       not wait for the lights (stage 4 on). Lights going out never break a hush.
 //     hush({seconds}) also holds the silence for at least that long, whatever else happens.
+//     Every row dying in the same instant is not a switch but the power going (arrival 4's blackout): the
+//     air and the fan go with it, so that is a hush too, asked for or not.
 //   - Stages 0 to 3 are the building's: air, hiss, the computer's fan, the hum.
 //     From stage 4 the lights never come back: no hum, almost no air, the fireflies' shimmer.
 //     From stage 5 (and as the morning comes through the blinds) birds through the glass, and warmth.
@@ -59,6 +63,7 @@ export function createRoomModel() {
   const st = {
     stage: 0, glow: 0, dawn: 0,
     lit: null,                   // fraction of rows lit, or null: not told yet (then the stage's rest state)
+    assumed: false,              // lit is the opening's dark, not something the lights said
     dir: 0, lightsAt: -1e9,      // which way the last lights event went (+1 on, -1 out) and when
     hushed: false, holdUntil: 0, waking: false, hushes: 0,
     clackAt: -1e9, clackPos: null,   // a clack still waiting to learn whether its row came on
@@ -91,7 +96,10 @@ export function createRoomModel() {
     // First news of the lights, in a room that rests lit: rows go out one at a time, so a room more than one
     // row short of full was dark already and this is a row coming on.
     else dir = f >= 1 ? 1 : f > 0 && of - lit > 1.5 ? 1 : -1;
-    st.lit = f;
+    // more than one row out at once, and none left: the power has gone, and the room's sound with it
+    const was = st.lit == null ? rest() : st.lit;
+    if (f <= 0 && was * of > 1.5 && !st.hushed) hush(0, now);
+    st.lit = f; st.assumed = false;
     if (dir) { st.dir = dir; st.lightsAt = now; }
     if (dir > 0) {
       wake(now);
@@ -147,8 +155,16 @@ export function createRoomModel() {
 
     // Back at the desk from the game: the room is as its stage left it, lights included.
     enter() {
-      st.lit = null; st.dir = 0; st.clackPos = null;
+      st.lit = null; st.assumed = false; st.dir = 0; st.clackPos = null;
       st.hushed = false; st.waking = false;
+    },
+
+    // The story's opening (its step 'opening'): black, and the strip lights have not come on yet, though
+    // nothing has said so. If it ends without a word from the lights (it was skipped), the room is as its
+    // stage rests it again.
+    opening(on) {
+      if (on) { if (st.lit == null) { st.lit = 0; st.assumed = true; } }
+      else if (st.assumed) { st.lit = null; st.assumed = false; }
     },
 
     // The room's mix right now. Every level is 0..1 of that part's full level.

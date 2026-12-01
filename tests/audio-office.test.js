@@ -25,6 +25,30 @@ test('before any lights event the room is as its stage rests: lit until stage 4,
   assert.equal(b.mix(0).hum, 0);
 });
 
+test('the opening is black: no hum until the rows come on, each with its flicker', () => {
+  const r = createRoomModel();
+  r.opening(true);
+  assert.equal(r.mix(0).hum, 0);
+  for (let k = 0; k < 5; k++) {
+    const plays = [...r.hear('office:clack', row(k), 8 + k * 0.5), ...r.hear('office:lights', { lit: k + 1, of: 5 }, 8 + k * 0.5)];
+    assert.deepEqual(names(plays), ['office:clack', 'office:flicker'], 'row ' + k);
+  }
+  r.opening(false);
+  assert.equal(r.mix(11).hum, 1, 'the lights said so themselves: the opening ending changes nothing');
+});
+
+test('an opening that is skipped before the lights say anything leaves the room as its stage rests it', () => {
+  const r = createRoomModel();
+  r.opening(true);
+  assert.equal(r.mix(0).hum, 0);
+  r.opening(false);
+  assert.equal(r.mix(1).hum, 1);
+  // and an opening never darkens a room whose lights have spoken
+  r.hear('office:lights', { lit: 5, of: 5 }, 2);
+  r.opening(true);
+  assert.equal(r.mix(3).hum, 1);
+});
+
 test('lights events set the hum; bad payloads are ignored', () => {
   const r = createRoomModel();
   r.hear('office:lights', { lit: 2, of: 5 }, 1);
@@ -101,6 +125,44 @@ test('hush: seconds holds the silence, and what would have ended it ends it when
   // and a hold with nothing asking for the room back stays a hush
   r.hear('office:hush', { seconds: 2 }, 20);
   assert.equal(r.mix(30).hushed, true);
+});
+
+test('a blackout is a hush nobody has to ask for: every row out at once takes the air and the fan too', () => {
+  const r = createRoomModel();
+  r.observe({ stage: 3 }, 0);
+  r.hear('office:lights', { lit: 5, of: 5 }, 1);
+  assert.equal(r.mix(1).hushed, false);
+  r.hear('office:lights', { lit: 0, of: 5 }, 10);                 // lane R's blackout(true)
+  assert.equal(r.mix(10).hushed, true);
+  r.hear('office:lights', { lit: 0, of: 5 }, 12);                 // the stage's rows, still dark
+  assert.equal(r.mix(12).hushed, true, 'two seconds of black');
+  r.observe({ stage: 4 }, 12);
+  const m = r.mix(12.1);
+  assert.equal(m.hushed, false, 'stage 4 brings the fireflies');
+  assert.deepEqual([m.hum, m.shimmer], [0, 1]);
+});
+
+test('a blackout that lifts on a lit room gives the room back', () => {
+  const r = createRoomModel();
+  r.hear('office:lights', { lit: 0, of: 5 }, 0);                  // from a room nobody had described: it rests lit
+  assert.equal(r.mix(0).hushed, true);
+  r.hear('office:lights', { lit: 5, of: 5 }, 2);
+  assert.deepEqual([r.mix(2).hushed, r.mix(2).hum], [false, 1]);
+});
+
+test('rows going out one at a time are switches, not the power: the last one is no hush', () => {
+  const r = createRoomModel();
+  for (let lit = 4; lit >= 0; lit--) r.hear('office:lights', { lit, of: 5 }, 5 - lit);
+  const m = r.mix(6);
+  assert.equal(m.hushed, false);
+  assert.deepEqual([m.hum, m.air, m.fan], [0, 1, 1], 'the hum is gone, the building is still there');
+});
+
+test('the opening\'s dark room is no blackout when its rows are told to go dark', () => {
+  const r = createRoomModel();
+  r.opening(true);
+  r.hear('office:lights', { lit: 0, of: 5 }, 8);                  // lane R's lightsOn starts from dark
+  assert.equal(r.mix(8).hushed, false);
 });
 
 test('hush: every call counts, so a second one cuts again', () => {
