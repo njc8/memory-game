@@ -9,8 +9,8 @@
 // Extras: stats() and names() for the structural proofs (offline.js renders through an OfflineAudioContext).
 //
 // The module also listens on game.bus for the sounds no other lane plays: "you remember" chimes
-// (item:unlocked, memory:group), hurt, death and wake. Those names are de-duplicated, so a lane that
-// also calls play('unlock') directly never doubles them.
+// (item:unlocked, memory:group), hurt, death, wake, and a blot's burst (entity:burst). The first five are
+// de-duplicated, so a lane that also calls play('unlock') directly never doubles them.
 //
 // The office (story mode) is heard from events too: the lanes that build the room emit what happens in it
 // (office-model.js EVENTS) and this module turns each into its sound. The story itself asks for two things
@@ -218,6 +218,8 @@ export function createAudio(game) {
     // (sound off, or a de-duplicated repeat).
     bus.on('player:died', e => { if (e && isMe(e.id)) { S.dimWorld(true); api.play('death'); } });
     bus.on('player:respawned', e => { if (e && isMe(e.id)) { S.dimWorld(false); api.play('wake'); } });
+    // a blot bursting (lanes E1 and E2 emit where; the creatures' own calls they play themselves)
+    bus.on('entity:burst', e => { if (e) api.play('mob:burst', e); });
     // the story's music, however it is asked for (music.js plays a piece asked for twice at once only once)
     bus.on('story:music', e => { if (e && e.name) api.play('story:' + e.name, { full: !!e.full }); });
     // the office: what happens in the room, as the lanes that build it say it

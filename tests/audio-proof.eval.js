@@ -32,6 +32,8 @@ audio.unlock();
 await sleep(1300);
 const names = audio.names();
 out.live = { started: audio.stats(), names: names.length, layer: game.layer, sampleRate: audio.engine.ctx.sampleRate, master: +audio.engine.master.gain.value.toFixed(3) };
+// a blot bursts: its event is on the bus, and one voice answers it
+{ const p = audio.stats().plays; game.bus.emit('entity:burst', near()); await sleep(80); out.live.burstVoices = audio.stats().plays - p; await sleep(700); }
 
 // The story's opening plays out for real (a fresh story: two lines on black, then lane R's rows stutter on):
 // no hum under the black, a clack and a flicker for every row, the hum full when they are all lit.
@@ -263,7 +265,7 @@ if (ALL) {
   // six carpet steps below): the office's loudest must still be under it.
   const each = (n, f) => Array.from({ length: n }, (_, k) => f(k));
   const ref = {};
-  for (const [k, n, o] of [['step', 'step', each(6, i => ({ block: 1, at: 0.1 + i * 0.52 }))], ['place', 'place', { block: 9, y: 30 }], ['break', 'break', { block: 3 }], ['unlock', 'unlock', {}], ['sheep', 'mob:sheep', P(-2, -1, -2.5)]]) {
+  for (const [k, n, o] of [['step', 'step', each(6, i => ({ block: 1, at: 0.1 + i * 0.52 }))], ['place', 'place', { block: 9, y: 30 }], ['break', 'break', { block: 3 }], ['unlock', 'unlock', {}], ['sheep', 'mob:sheep', P(-2, -1, -2.5)], ['skeleton', 'mob:skeleton', P(0, -1.2, -3)]]) {
     let peak = Infinity, rms = 0;
     for (let i = 0; i < 5; i++) { const r = await offline.renderSound(n, o, { seconds: 4, sampleRate: SR }); if (r.peak < peak) { peak = r.peak; rms = r.rms; } }
     ref[k] = { peak, rms };
@@ -298,7 +300,18 @@ if (ALL) {
     ['sheep-bleat', 'mob:sheep', P(-2, -1, -2.5), 2],
     ['wind', 'office:wind', { seconds: 6 }, 7.5],
     ['wind-dive', 'office:wind', { seconds: 1.8 }, 3],
+    // the island's two new night creatures (part 2): the spider's call three times, a blot bursting twice
+    ['spider', 'mob:spider', each(3, k => ({ ...P(-2 + k * 2, -1.2, -3), at: 0.1 + k * 1.0 })), 3.6],
+    ['blot-burst', 'mob:burst', each(2, k => ({ ...P(-1.5 + k * 3, -1, -3), at: 0.1 + k * 1.3 })), 3.2],
   ];
+  // how much of a render lies under `hz` (rms after four one-pole lowpasses over the left channel, against the
+  // whole): near 0 none of it, near 1 all of it
+  const lowShare = (r, hz) => {
+    const k = Math.exp(-2 * Math.PI * hz / r.sampleRate), y = [0, 0, 0, 0];
+    let lo = 0, all = 0;
+    for (const x of r.channels[0]) { let v = x; for (let i = 0; i < 4; i++) v = y[i] = y[i] * k + v * (1 - k); lo += v * v; all += x * x; }
+    return all ? round(Math.sqrt(lo / all), 3) : 0;
+  };
   // Every repeat of a noisy sound differs, so each is rendered eight more times and its range of peaks kept:
   // the loudest is what the island is compared with below. (The computer's two are the same every time, and
   // the wind and the bleat are long: once each.)
@@ -306,7 +319,7 @@ if (ALL) {
   F.sounds = {};
   for (const [file, name, o, seconds] of shots) {
     const r = await offline.renderSound(name, o, { seconds, ...render });
-    F.sounds[file] = { ...note(r), ok: fine(r) };
+    F.sounds[file] = { ...note(r), under120Hz: lowShare(r, 120), ok: fine(r) };
     keep(file, r);
     if (ONCE.has(file)) continue;
     let least = r.peak, most = r.peak;
@@ -380,6 +393,7 @@ if (ALL) {
   S1['stage-5-morning'].ok = S1['stage-5-morning'].ok && S1['stage-5-morning'].plays > 3;
 
   // the office is quieter than the island: each sound under its nearest relative there
+  // (the bleat is not in the list: in the room it is the island's own 'mob:sheep', untouched)
   const s = F.sounds, sc = F.scenes;
   F.quieter = {
     'carpet step < grass step': [loudest('step'), ref.step.peak],
@@ -394,8 +408,10 @@ if (ALL) {
     'cabinet < placing a block': [loudest('use-cabinet'), ref.place.peak],
     'page < placing a block': [Math.max(loudest('page-flutter'), loudest('page-slap'), loudest('page-land')), ref.place.peak],
     'hooves < grass step': [loudest('sheep-hooves'), ref.step.peak],
-    'bleat in the room <= bleat in the meadow': [s['sheep-bleat'].peak, ref.sheep.peak * 1.3],
     'wind < breaking stone': [s.wind.peak, ref.break.peak],
+    'spider < the skeleton\'s rattle': [loudest('spider'), ref.skeleton.peak],
+    'blot bursting < breaking stone (no bang)': [loudest('blot-burst'), ref.break.peak],
+    'blot bursting: almost nothing under 120 Hz (no thump)': [s['blot-burst'].under120Hz, 0.05],
     'printer running < breaking stone': [sc['printer-running'].peak, ref.break.peak],
     'room tone (rms) < the island by day (rms)': [sc['room-tone'].rms, ref.dayAmbience.rms],
     'stage 4 (rms) < the room tone (rms)': [sc['stage-4-fireflies'].rms, sc['room-tone'].rms],

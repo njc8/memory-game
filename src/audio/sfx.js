@@ -359,6 +359,40 @@ export const SOUNDS = {
       }
     }
   },
+  // The spider has no voice: only its legs. A quick dry skitter, a pause, a shorter one. Each run slows a
+  // little as it ends, and it is quieter and higher than the skeleton's rattle.
+  'mob:spider'(E, o) {
+    const r = vary(0.08), v = begin(E, o, { peak: 0.07, dur: 0.8, wet: 0.08 });
+    if (!v) return;
+    let t = v.t;
+    for (const n of [6 + ((Math.random() * 4) | 0), 3 + ((Math.random() * 3) | 0)]) {
+      let gap = rand(0.016, 0.022);
+      for (let i = 0; i < n; i++) {
+        const a = rand(0.55, 1) * (1 - i / (n * 2.5));
+        burst(v, v.out, { t, f: rand(3600, 6200) * r, q: 4, peak: 0.35 * a, a: 0.0006, d: rand(0.003, 0.006), buf: 'white' });
+        if (Math.random() < 0.5) tone(v, v.out, { f: rand(1900, 2700) * r, t, peak: 0.014 * a, a: 0.0006, d: 0.006 });
+        t += gap; gap *= rand(1.02, 1.18);
+      }
+      t += rand(0.07, 0.13);
+    }
+  },
+  // A blot bursting: wet and soft. Its skin gives with a pop that opens upward, a smear of ink follows, and
+  // the drops land round about. No bang and nothing low: everything goes through a highpass, and the noise
+  // is band-passed, so there is no thump under it. (A blot is silent as it walks and as it swells.)
+  'mob:burst'(E, o) {
+    const r = vary(0.07), v = begin(E, o, { peak: 0.15, dur: 1.0, wet: 0.2, prio: 2 });
+    if (!v) return;
+    const t = v.t, out = v.filter('highpass', 220, 0.5, v.out);
+    burst(v, out, { t, f: 520 * r, f2: 1500 * r, q: 2.6, peak: 0.5, a: 0.004, d: 0.05 });
+    tone(v, out, { f: 300 * r, f2: 640 * r, glide: 0.035, t, peak: 0.11, a: 0.003, d: 0.05 });
+    burst(v, out, { t: t + 0.03, f: 1100 * r, f2: 700 * r, q: 1.1, peak: 0.24, a: 0.012, d: 0.11 });
+    const n = 7 + ((Math.random() * 5) | 0);
+    for (let i = 0; i < n; i++) {
+      const dt = 0.09 + Math.pow(Math.random(), 1.5) * 0.45, f = rand(750, 2300), a = rand(0.4, 1) * (1 - dt * 1.2);
+      tone(v, out, { f, f2: f * rand(1.35, 1.7), glide: 0.03, t: t + dt, peak: 0.04 * a, a: 0.002, d: rand(0.03, 0.055) });
+      burst(v, out, { t: t + dt, f: rand(2400, 4200), q: 2, peak: 0.12 * a, a: 0.001, d: 0.012, buf: 'white' });
+    }
+  },
   'mob:hurt'(E, o) {
     const r = vary(), v = begin(E, o, { peak: 0.35, dur: 0.35, wet: 0.12 });
     if (!v) return;
