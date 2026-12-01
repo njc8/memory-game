@@ -635,3 +635,90 @@ test('your own screen mirrors the computer: the inbox at work, the dot, and noth
   const src = O.monitorSource(O.MINE);
   assert.equal(src.x, Math.floor(O.MINE.x)); assert.equal(src.z, Math.floor(O.MINE.z)); assert.ok(src.level > 0);
 });
+
+// ---------------------------------------------------------------- the errand (phase 5, lane errand)
+test('the printer and the shredder are found under the crosshair from in front of them, head turned only a little down', async () => {
+  const { rayBox, viewDir, EYE, REACH } = await import('../src/office/walker.js');
+  for (const kind of ['printer', 'shredder']) {
+    const t = O.THINGS.find(q => q.kind === kind), s = O.SOLIDS.find(q => q.what === kind);
+    close(t.y1, O.USE_TOP, 1e-9, kind + ' use box top');
+    assert.ok(t.x0 <= s.x0 + 1e-9 && t.x1 >= s.x1 - 1e-9 && t.z0 <= s.z0 + 1e-9 && t.z1 >= s.z1 - 1e-9, kind + ' use box covers the machine');
+    // every place a body can stand 0.9 to 1.5 m from the machine's middle, facing it: how far down must the
+    // view turn before the crosshair meets it?
+    const mx = (t.x0 + t.x1) / 2, mz = (t.z0 + t.z1) / 2;
+    let worst = 0, places = 0;
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 24) for (const r of [0.9, 1.2, 1.5]) {
+      const x = mx + Math.cos(a) * r, z = mz + Math.sin(a) * r;
+      if (!bodyFree(x, z)) continue;
+      places++;
+      const eye = { x, y: O.FLOOR_Y + EYE, z }, yaw = Math.atan2(-(mx - x), -(mz - z));
+      let first = null;
+      for (let p = 0; p >= -1.4 && first === null; p -= 0.01) if (rayBox(eye, viewDir(yaw, p), t, REACH) >= 0) first = p;
+      assert.ok(first !== null, `${kind} from ${x.toFixed(2)}, ${z.toFixed(2)}`);
+      worst = Math.min(worst, first);
+    }
+    assert.ok(places >= 3, kind + ' has places to stand in front of it');
+    assert.ok(worst > -22 * Math.PI / 180, `${kind}: at worst ${(-worst * 180 / Math.PI).toFixed(1)} degrees down`);
+  }
+});
+
+test('the job light sits on the front of the printer, facing the room, inside what a click on the printer lands on', () => {
+  const L = O.JOB_LIGHT, P = O.PRINTER, t = O.THINGS.find(q => q.kind === 'printer');
+  assert.ok(L.x0 > P.x0 && L.x1 < P.x1 && L.x1 - L.x0 >= 0.025, 'on the printer, a few centimetres wide');
+  assert.ok(L.y0 > O.FLOOR_Y + 0.9 && L.y1 < O.FLOOR_Y + P.h, 'at the control panel');
+  assert.ok(L.z0 < P.z0 + 0.01 && L.z0 > P.tray.z0, 'on the front face, toward the room');
+  assert.ok(O.JOB_GLOW.z < L.z0, 'its glow is in front of it');
+  for (const on of [true, false]) {
+    const b = O.createBuilder(); O.buildJobLight(b, on); const m = b.finish();
+    assert.ok(m.vertexCount >= 20, 'a small box');
+    for (let i = 0; i < m.vertexCount; i++) {
+      const x = m.position[i * 3], y = m.position[i * 3 + 1], z = m.position[i * 3 + 2];
+      assert.ok(x >= t.x0 && x <= t.x1 && y >= t.y0 && y <= t.y1 && z >= t.z0 && z <= t.z1);
+      assert.equal(m.light[i * 4 + 3], 255, 'it glows by itself (lit or dark, it is the light that says)');
+    }
+  }
+  assert.notEqual(O.M.jobOn.color, O.M.jobOff.color);
+  // grey: no colour in the office
+  for (const k of ['jobOn', 'jobOff', 'type', 'typeHead']) {
+    const c = O.M[k].color, r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), bl = parseInt(c.slice(5, 7), 16);
+    assert.ok(Math.max(r, g, bl) - Math.min(r, g, bl) <= 12, k + ' is grey');
+  }
+});
+
+test('the printout comes out of the printer into its tray, goes head first into the shredder, and is held up in view', () => {
+  const b = O.createBuilder(); O.buildPrintout(b); const m = b.finish();
+  let x0 = 1, x1 = -1, z0 = 1, z1 = -1;
+  for (let i = 0; i < m.vertexCount; i++) { x0 = Math.min(x0, m.position[i * 3]); x1 = Math.max(x1, m.position[i * 3]); z0 = Math.min(z0, m.position[i * 3 + 2]); z1 = Math.max(z1, m.position[i * 3 + 2]); }
+  close(x1 - x0, O.PAGE.w, 1e-6, 'an A4 page across'); close(z1 - z0, O.PAGE.l, 1e-6, 'and down');
+  // the tray
+  const P = O.PRINTER, inTray = O.trayPage(1), inSlot = O.trayPage(0);
+  assert.ok(inTray.x - O.PAGE.w / 2 >= P.tray.x0 && inTray.x + O.PAGE.w / 2 <= P.tray.x1, 'out in the tray, between its sides');
+  assert.ok(inTray.z - O.PAGE.l / 2 >= P.tray.z0 - 0.005 && inTray.z + O.PAGE.l / 2 > P.z0, 'its head at the tray\'s lip, its tail still in the slot');
+  assert.ok(inTray.y > P.tray.y && inTray.y < P.tray.y + 0.01, 'lying on the tray');
+  assert.ok(inSlot.z - O.PAGE.l / 2 > P.z0, 'before it comes out it is all inside the printer');
+  for (let k = 0; k <= 1; k += 0.1) assert.ok(O.trayPage(k + 0.1).z <= O.trayPage(k).z + 1e-9, 'it only ever comes out');
+  // the shredder
+  const S = O.SHREDDER, held = O.shredPage(0), gone = O.shredPage(1);
+  assert.ok(held.x > S.x0 && held.x < S.x1 && held.z - O.PAGE.w / 2 > S.z0 && held.z + O.PAGE.w / 2 < S.z1, 'over the shredder, across its slot');
+  assert.ok(held.y - O.PAGE.l / 2 > O.SHRED_TOP, 'held above the slot');
+  assert.ok(gone.y + O.PAGE.l / 2 < O.SHRED_TOP, 'at the end all of it is inside the cutting head');
+  for (let k = 0; k <= 1; k += 0.1) assert.ok(O.shredPage(k + 0.1).y <= O.shredPage(k).y + 1e-9, 'it only ever goes down');
+  // in your hand: in view at the bottom right when held up, out of view below when down, and always close
+  const tanV = Math.tan(35 * Math.PI / 180), aspect = 1.6, corners = r => {
+    const p = O.handPage(r), out = [];
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      // the page's corner (u * w/2, 0, v * l/2), scaled, turned in its plane (ry), stood up (rx), moved
+      let x = u * O.PAGE.w / 2 * p.s, y = 0, z = v * O.PAGE.l / 2 * p.s;
+      const cy = Math.cos(p.ry), sy = Math.sin(p.ry); [x, z] = [x * cy + z * sy, -x * sy + z * cy];
+      const cx = Math.cos(p.rx), sx = Math.sin(p.rx); [y, z] = [y * cx - z * sx, y * sx + z * cx];
+      out.push({ x: x + p.x, y: y + p.y, z: z + p.z });
+    }
+    return out;
+  };
+  const up = corners(1), down = corners(0);
+  for (const c of up) assert.ok(c.z < -0.12 && Math.hypot(c.x, c.y, c.z) < 0.36, 'close to the eye, in front of it');
+  const sx = c => c.x / (-c.z * tanV * aspect), sy = c => c.y / (-c.z * tanV);
+  assert.ok(up.some(c => sx(c) > 0.1 && sx(c) < 1 && sy(c) > -1 && sy(c) < -0.2), 'some of it shows at the bottom right of the view');
+  assert.ok(up.every(c => sx(c) > -0.15), 'nowhere near the crosshair');
+  assert.ok(down.every(c => sy(c) < -1), 'lowered, it is out of view');
+});
