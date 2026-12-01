@@ -37,7 +37,8 @@
 //   afoot                       true while the walker has the camera. look / lookAt then turn the walker's
 //                               own yaw and pitch.
 //   diving                      true from the start of a dive until the layer flips or its paint clears:
-//                               main.js keeps a locked pointer through it, for the game
+//                               main.js keeps a locked pointer through it, for the game. A dive nobody
+//                               flipped under pulls back out to the chair by itself.
 //   update(dt)                  main.js, every frame, after the story and before anything uses the camera
 //
 // Every move returns a Promise. A new move takes over from wherever the running one got to (its Promise
@@ -462,6 +463,8 @@ export function createCinema(game) {
     const w = wipeS;
     if (!w) return;
     wipeS = null;
+    // a dive whose paint has cleared with no flip to the game went nowhere: back out to the chair
+    if (diving && layer() === 'office') pullDue = clock;
     diving = false;
     w.coveredResolve(); w.doneResolve();
     painter.hide();

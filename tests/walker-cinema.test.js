@@ -198,8 +198,10 @@ test('the dive: faster, with a kick of the field of view, and haunt.rush is told
   assert.ok(speeds[10] > speeds[2] && speeds[11] > speeds[1], 'it gathers speed: ' + speeds.map(v => v.toFixed(3)).join(' '));
   // diving until the story flips; with no flip, until the held paint has cleared by itself
   assert.equal(cin.diving, true);
-  run(game, 5);
-  assert.ok(!cin.diving && !cin.active, 'no flip came: the dive is over once its paint has gone');
+  run(game, 3.6);
+  assert.ok(!cin.diving, 'no flip came: the dive is over once its paint has gone');
+  run(game, 1.6);
+  assert.ok(!cin.active && near(camAt(game).z, SEAT.z) && near(camAt(game).fov, fov0), 'and the view has pulled back out to the chair: ' + JSON.stringify(camAt(game)));
   // the pure curves
   assert.ok(diveEase(0) === 0 && diveEase(1) === 1 && diveEase(0.5) < 0.5, 'slow off the mark');
   assert.ok(diveKick(0) === 0 && near(diveKick(0.5), 0) && near(diveKick(1), 0) && diveKick(0.25) > 8, 'the kick comes and goes');
