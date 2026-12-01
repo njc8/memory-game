@@ -153,6 +153,17 @@ test('back from the game: the flip lands on the screen, pullOut returns to the c
   assert.ok(back && near(cam.position.z, s.z) && near(cam.rotation.y, s.yaw) && near(cam.fov, CONFIG.render.fov));
 });
 
+test('back from the game the screen fills the view exactly, at the plain field of view', () => {
+  const game = makeGame({ layer: 'game' }), cin = createCinema(game);
+  flip(game, 'office');
+  cin.update(DT);
+  const cam = camOf(game), fov = CONFIG.render.fov;
+  const want = monitorView(game.office.monitor, { fov, aspect: 1.6, fill: 1, toward: cin.view });
+  assert.ok(near(cam.fov, fov), 'no narrowed view to widen again on the way back: ' + cam.fov);
+  assert.ok(near(cam.position.x, want.x) && near(cam.position.y, want.y) && near(cam.position.z, want.z), 'edge for edge');
+  assert.ok(near(cam.rotation.y, want.yaw) && near(cam.rotation.x, want.pitch));
+});
+
 test('a flip to the office with no pullOut pulls out by itself', () => {
   const game = makeGame({ layer: 'game' }), cin = createCinema(game);
   flip(game, 'office');

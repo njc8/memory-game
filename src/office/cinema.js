@@ -163,11 +163,12 @@ export function createCinema(game) {
     return { x: r.x - Math.sin(r.yaw) * d, y: r.y - 0.1, z: r.z - Math.cos(r.yaw) * d, w: 0.56, h: 0.34, normal: { x: Math.sin(r.yaw), y: 0, z: Math.cos(r.yaw) } };
   }
   // The eye where the screen fills the view: a touch past filling it for the dive (fill < 1), exactly for the
-  // cut back from the game, so the grey desktop lands where lane D's full-screen page was, edge for edge.
-  function screenView(fill = 0.94) {
+  // cut back from the game, so the screen lands where the game filled the view, edge for edge. The dive ends
+  // at its narrowed field of view; the cut back lands at the plain one (see onLayer).
+  function screenView(fill = 0.94, fov = baseFov * DIVE_FOV) {
     const cam = game.renderer && game.renderer.camera;
     const aspect = cam && cam.aspect > 0 ? cam.aspect : 1.6;
-    return monitorView(monitor(), { fov: baseFov * DIVE_FOV, aspect, fill, toward: restView() });
+    return monitorView(monitor(), { fov, aspect, fill, toward: restView() });
   }
   const copyPose = (to, from) => { to.x = from.x; to.y = from.y; to.z = from.z; to.yaw = from.yaw; to.pitch = from.pitch; return to; };
 
@@ -536,9 +537,11 @@ export function createCinema(game) {
       gameSeat = null;
       const live = game.mode !== 'boot' && game.mode !== 'title';
       if (prev === 'game' && live) {
-        // Back from the game: the screen fills the view, and pullOut() takes it back to the chair.
-        const s = screenView(1);
-        copyPose(view, s); view.fov = baseFov * DIVE_FOV;
+        // Back from the game: the screen fills the view, and pullOut() takes it back to the chair. At the
+        // plain field of view, so the way back is a move of the head and never a zoom (a field of view
+        // widening as the eye goes back bends the room round the screen).
+        const s = screenView(1, baseFov);
+        copyPose(view, s); view.fov = baseFov;
         if (tween) endTween(false);
         pullDue = clock + PULL_WAIT;
       } else { copyPose(view, restView()); view.fov = baseFov; }
