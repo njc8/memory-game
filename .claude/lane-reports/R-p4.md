@@ -15,7 +15,7 @@ That is the bigger room, twelve desks, the fixtures, strip lights and other moni
 - `src/office/officeWorld.js`: `createOffice(game)`.
   - New fields `bounds`, `desks`, `spots` (new entries), `things`, `ground`, `stand`; `props.lightsOut / lightsOn / blackout / monitors`; `state` gains `rows`, `rowsOf`, `blackout`, `monitors`, `hidden`.
   - One light field per switch, a `Slot` per desk and per fixture, the screens' mesh and shader, the ground-aware peel.
-- `tests/office-props.test.js`: 19 tests (was 9).
+- `tests/office-props.test.js`: 20 tests (was 9).
 - `tests/office-stages.eval.js`: rewritten proof eval with checks.
 - `src/render/mesher.js`, `src/render/chunks.js`, `tests/render-mesher.test.js` (given to this lane for one thing): a hidden cell can be open to the sky, `chunks.hide(x, y, z, {open: true})`.
 
@@ -58,6 +58,12 @@ That is the bigger room, twelve desks, the fixtures, strip lights and other moni
   The inbox is drawn once on a canvas from lane D's own words (`desktop-words.js`, read through a namespace import with fallbacks, so a renamed export cannot break the office).
   The dot matches lane D's (`.dk-dot`): warm gold with a soft halo on near-black.
   `'island'` shows `office.haunt.texture` when it is a texture, else a small painted stand-in.
+- **Your own screen mirrors the computer.**
+  Lane D's page is DOM, so it drew over chairs and monitors standing between you and your screen; it is no longer drawn while you stand.
+  Your screen is now a twelfth quad of the same mesh, following `desktop:screen {mode}` on `game.bus` (and `game.desktop.screenMode` on the first update).
+  `props.js` `OWN_SCREEN` is the table: `'work'` the inbox, `'dot'` the dot, `'dark'` and `'island'` off (lane H's live quad sits just in front for the island); with no word from the computer it is `'work'`.
+  Its glow on the desk (the `screen` switch and the halo) is on for `'work'` and `'island'` only.
+  `props.monitors` and the stages still address only the other eleven; `state.screen` says the mode.
 - **Stage rest.**
   Rows on for stages 0 to 3 and off from 4; the other screens `'inbox'` for 0 to 3, `'off'` at 4 and `'island'` at 5.
   Stage 4 is `'off'` on the orchestrator's word: from arrival 4 the room is lit only by your own monitor, the fireflies and the painted things.
@@ -99,7 +105,7 @@ That is the bigger room, twelve desks, the fixtures, strip lights and other moni
 - An animating peel: 60 fps, `office.update` median 0.8 to 1.0 ms, p95 1.9 to 2.9 ms, worst 8.4 ms (the frame that reads the ground and hides the island's columns).
 - `createOffice`: about 50 ms.
 - Seeds the peel was watched on: 127814435, 2018357542, 476457874, 1042638362, 201238160; 2018357542 (a hillside through the room, 493 blocks hidden) again with the open-air flag.
-- `node --test tests/office-props.test.js`: 19 / 19. `tests/render-mesher.test.js`: 17 / 17.
+- `node --test tests/office-props.test.js`: 20 / 20. `tests/render-mesher.test.js`: 17 / 17.
 
 ## Seams for the orchestrator
 - **Lane A:** `state.lamp` is false from the end of arrival 1's `lightsOut` until stage 1 is set, and phase 3's `office.js` read "lamp out" as night (crickets).
