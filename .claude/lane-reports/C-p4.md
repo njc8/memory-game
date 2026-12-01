@@ -109,3 +109,45 @@ Then three part 2 jobs the orchestrator sent mid-task, each its own commit: the 
 ## Useful for
 
 Anything that touches the office's two postures, who has the camera when, pointer lock across the office and the island, the dive, closing overlays without a pause, the order modules are made and stepped in `main.js`, or proving pointer-lock behaviour in a headless page.
+
+# Integration (after every lane had landed)
+
+Task: the orchestrator's integration list for lane C's files: tighten the loader, bring the stand-ins up to the contracts as built, rewrite `tests/e2e-story2.eval.js` for story v3, update `tests/e2e.eval.js`, and run the other evals.
+This section was written while the Mac was on battery, when no long headless run was allowed: what is marked "not yet run" was written from the code and has never been in a page.
+
+## Done, and proven without Chrome
+
+- **The loader is strict again.**
+  `loadIfThere()` is gone from `src/main.js` and the `NOT_YET` allowance from `tests/smoke.mjs`: a missing `haunt.js` or `office-ui.js` is a `[boot]` error like any other module.
+- **Stand-ins match the contracts as built.**
+  - `src/core/stubs.js`: the inventory screen stub has `openChest() { return false; }`, `highlight() {}`, `isChestOpen: false`, `chestAt: null`; the entities stub has `horde() { return false; }`.
+  - `src/main.js` `noOffice`: `stage`, `placed`, `state: null`, `setStage` and `playEnding` as settled Promises, `meadowDesk: null`, `placeMeadowDesk()`, `hitMeadowDesk()`.
+  - `noDesktop`: `covering`, `task`, `gameWindow: 'hidden'`, `breakOpen`, `away`, `dark`, `rect`, `monitorRect`, `setStage()`, `showGameWindow` as a settled Promise, `finishTask()` returning false, and `screenMode: null`.
+    It is null on purpose, not `'work'`: lane H's haunt and lane R's room read a string as "the computer has said what its screen shows", and with `'work'` the island would never show on the screen of a game whose desktop failed to load.
+  - `noHaunt`: `paint.at()`, `screenMaterial()`, `stage`, `state: null` (`live(on, view)` already took any arguments).
+  - `noCinema`: `seated`, `covered`, `view: null`, `wipeState: null`. `noOfficeUi`: `opening: false`.
+- **No pointless "click to continue" card where there is no pointer lock.**
+  The flip into the island (and the dive's own request) asked `navigator.userActivation` even when the input is drag-look, which needs no gesture.
+  Every smoke page, and any browser without pointer lock, got the card whenever Play was not a real click.
+  `main.js` `onLayer` and `cinema.js` `lockPointer` now ask `input.needsGesture` first.
+- Unit suite: 1063 / 1063 (`node --test 'tests/*.test.js'`), with one new cinema test for the rule above.
+
+## Written, not yet run
+
+- `tests/e2e-story2.eval.js`: the whole of story v3 in one run, 88 checks.
+  The opening; office 1 with the break, a real walk to the cooler, arrival 1 watched from there, the walk back, the chair, a real click on Play; chapter 1 with a real held click on the trunk; office 2 with a real walk to the printer and arrival 2 watched standing; chapter 2 in the satchel with real clicks on the circled things; offices 3 to 5 cut short, each arrival watched, Play clicked; chapter 3 with a real click on a sketched cell, the chest, the torch taken and put down; chapter 4 with the sword, the horde, one monster beaten with two real clicks, two hits a kind, kills that are not yours, a full kind that stops coming, a death on purpose, a save and a second page booted from it, the night held, the dawn; chapter 5 with the rubble, the chest, the diamond; the ending.
+  It ends its result with a `hooks:` line: every debug hook or direct call it used, and why.
+- `tests/e2e.eval.js`: the survival loop under the new rules (what is gathered is packed and the hand stays empty; what is crafted or taken from a chest lands in the hand; a held block goes down on a left click; a tool places nothing on a right click; the kid's torch taken from the old house's chest with real clicks; the satchel and the chest close straight into play; the save under `memory-game-save-v3` with the story at v 3 and the chests).
+- `tests/office-drag.eval.js`: only its last case changed. It waited for phase 3's inbox coming back; story v3's first arrival takes the screen with its one dot instead.
+
+## Waiting for the Mac to be on mains
+
+One run each, in this order: `tests/e2e-story2.eval.js` (then whatever it needs fixing, in the eval or as a report to the lane whose code it is), `tests/e2e.eval.js`, `tests/e2e-modes.eval.js`, `tests/office-drag.eval.js`, `tests/net-two-pages.eval.js` (with `--relay --query 'mode=host&name=Ada'`).
+Then this section gets its counts, boot times and frame rates, the bugs the evals found in other lanes' code, and the list of what is only proven through a debug hook.
+Low Power Mode caps headless Chrome at 30 frames a second: a reading near 30 is that cap.
+
+## Found by reading, for other lanes
+
+- **Lane S, `src/story/story.js` `waitForPlay()`:** `wantClick` is true whenever `game.desktop.showGameWindow` is a function, and `main.js`'s no-op desktop has always had that method.
+  So with a lane D that failed to load, Play is waited for the full `STORY.autoPlay` (15 s) with nothing on screen to click; `STORY.autoPlayAlone` (3 s, "with no desktop at all (a stubbed lane D)") is never used.
+  `!desktop().isStub` would tell the two apart.
