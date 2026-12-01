@@ -1,6 +1,7 @@
 // A whole game object for node tests of the networking lane: the real world, light, time, authority,
 // items, memories and inventory, with small stand-ins for the parts that need a browser (entities keep the
-// lane V2 snapshot contract, the renderer only counts remeshing). Not a test file itself.
+// lane V2 snapshot contract, the renderer only counts remeshing), and `session`: a host and clients talking
+// through the real relay or the loopback. Not a test file itself.
 import { Events } from '../src/core/events.js';
 import { World } from '../src/world/world.js';
 import { createTime } from '../src/core/time.js';
@@ -12,6 +13,8 @@ import { createInventory } from '../src/items/inventory.js';
 import { makeBody } from '../src/player/physics.js';
 import { configFor, parseLaunch } from '../src/config.js';
 import { BLOCK } from '../src/world/blocks.js';
+import { createRelay } from '../relay/server.js';
+import { createNet } from '../src/net/net.js';
 
 export const SMALL_WORLD = { sx: 48, sy: 32, sz: 48, chunk: 16, sea: 4 };
 export const GROUND = 10;                               // grass at y 10, so players stand at y 11
@@ -192,3 +195,57 @@ export function runLoop(games, dt = 1 / 60) {
   }, dt * 1000);
   return () => clearInterval(timer);
 }
+
+// A fresh room for one test: a host page and client pages (real world, light, authority, items) that talk
+// through the real relay (relay/server.js on a free port) or, with kind 'loopback', the BroadcastChannel
+// transport. Always `await s.end()` in a finally.
+export async function session(kind = 'relay') {
+  let relay = null, url = 'loopback';
+  if (kind === 'relay') {
+    relay = createRelay({ port: 0, host: '127.0.0.1', log: null, heartbeatMs: 60000 });
+    await relay.listen();
+    url = `ws://127.0.0.1:${relay.port}/relay`;
+  }
+  const games = [];
+  const stop = runLoop(games);
+  const s = {
+    relay, url, games,
+    async host(opts = {}) {
+      const g = makeGame({ mode: 'host', name: opts.name || 'Ada' });
+      if (opts.before) opts.before(g);
+      games.push(g);
+      g.net = createNet(g, { role: 'host', room: opts.room, relay: url });
+      await g.net.ready;
+      return g;
+    },
+    client(name, room) {
+      const g = makeGame({ mode: 'join', name, room });
+      games.push(g);
+      g.net = createNet(g, { role: 'client', room, name, relay: url });
+      return g;
+    },
+    async join(name, room) { const g = s.client(name, room); await g.net.ready; return g; },
+    async end() {
+      stop();
+      for (const g of games) if (g.net) g.net.close();
+      if (relay) await relay.close();
+      await sleep(20);
+    },
+  };
+  return s;
+}
+
+// The ground cell `dz` steps in front of a game's own player (yaw 0 faces -z).
+export const front = (g, dz = -2) => { const p = g.localPlayer.body.pos; return { x: Math.floor(p.x), y: GROUND, z: Math.floor(p.z) + dz }; };
+// Walk a client's body to a point at a believable pace (the host sends back jumps no one could make).
+export async function walkTo(g, to) {
+  const p = g.localPlayer.body.pos;
+  for (;;) {
+    const dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz);
+    if (d < 0.01) return;
+    const step = Math.min(d, 0.4);
+    p.x += dx / d * step; p.z += dz / d * step;
+    await sleep(50);
+  }
+}
+export const sameWorld = (a, b) => a.world.data.length === b.world.data.length && a.world.data.every((v, i) => v === b.world.data[i]);

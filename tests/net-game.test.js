@@ -2,65 +2,14 @@
 // through the real relay (relay/server.js) or the BroadcastChannel loopback. Each test starts a fresh room.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRelay } from '../relay/server.js';
 import { createNet } from '../src/net/net.js';
 import { createSave } from '../src/core/save.js';
 import { WAKE_PROTECTION } from '../src/core/authority.js';
 import { BLOCK, AIR } from '../src/world/blocks.js';
 import { items } from '../src/items/items.js';
-import { makeGame, runLoop, until, sleep, installStorage, GROUND } from './net-harness.mjs';
+import { makeGame, session, front, walkTo, sameWorld, until, sleep, installStorage, GROUND } from './net-harness.mjs';
 
 const storage = installStorage();
-
-async function session(kind = 'relay') {
-  let relay = null, url = 'loopback';
-  if (kind === 'relay') {
-    relay = createRelay({ port: 0, host: '127.0.0.1', log: null, heartbeatMs: 60000 });
-    await relay.listen();
-    url = `ws://127.0.0.1:${relay.port}/relay`;
-  }
-  const games = [];
-  const stop = runLoop(games);
-  const s = {
-    relay, url, games,
-    async host(opts = {}) {
-      const g = makeGame({ mode: 'host', name: opts.name || 'Ada' });
-      if (opts.before) opts.before(g);
-      games.push(g);
-      g.net = createNet(g, { role: 'host', room: opts.room, relay: url });
-      await g.net.ready;
-      return g;
-    },
-    client(name, room) {
-      const g = makeGame({ mode: 'join', name, room });
-      games.push(g);
-      g.net = createNet(g, { role: 'client', room, name, relay: url });
-      return g;
-    },
-    async join(name, room) { const g = s.client(name, room); await g.net.ready; return g; },
-    async end() {
-      stop();
-      for (const g of games) if (g.net) g.net.close();
-      if (relay) await relay.close();
-      await sleep(20);
-    },
-  };
-  return s;
-}
-
-const front = (g, dz = -2) => { const p = g.localPlayer.body.pos; return { x: Math.floor(p.x), y: GROUND, z: Math.floor(p.z) + dz }; };
-// Walk a client's body to a point at a believable pace (the host sends back jumps no one could make).
-async function walkTo(g, to) {
-  const p = g.localPlayer.body.pos;
-  for (;;) {
-    const dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz);
-    if (d < 0.01) return;
-    const step = Math.min(d, 0.4);
-    p.x += dx / d * step; p.z += dz / d * step;
-    await sleep(50);
-  }
-}
-const sameWorld = (a, b) => a.world.data.length === b.world.data.length && a.world.data.every((v, i) => v === b.world.data[i]);
 
 test('a client gets the host\'s world: edits, light, notes, time, players', async () => {
   const s = await session();
