@@ -203,7 +203,7 @@ export const OFFICE_SOUNDS = {
     const t = v.t, heel = rand(0.75, 1);
     const side = v.add(E.ctx.createStereoPanner());
     side.pan.value = (S ? S.stepSide : 1) * 0.14; side.connect(v.out);
-    burst(v, side, { t, f: 300 * r, q: 0.7, peak: 0.09 * heel, a: 0.006, d: 0.075 });
+    burst(v, v.filter('highpass', 140, 0.5, side), { t, f: 300 * r, q: 0.7, peak: 0.08 * heel, a: 0.006, d: 0.075 });
     tone(v, side, { f: 74 * r, f2: 55, t, peak: 0.02 * heel, a: 0.005, d: 0.07 });
     burst(v, side, { t: t + rand(0.05, 0.08), f: rand(1500, 2100), q: 0.6, peak: 0.055, a: 0.012, d: rand(0.04, 0.07) });
   },
