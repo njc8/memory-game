@@ -25,8 +25,27 @@ if (!desk) {
   ownLoop = true;
 }
 out.checks.ownDesktop = ownLoop;
-for (const n of ['desktop:task', 'desktop:play', 'desktop:window', 'desktop:closed', 'desktop:opening', 'desktop:break', 'desktop:sync']) game.bus.on(n, e => out.events.push(n + ' ' + JSON.stringify(e)));
+for (const n of ['desktop:task', 'desktop:play', 'desktop:window', 'desktop:closed', 'desktop:opening', 'desktop:break', 'desktop:sync', 'desktop:screen', 'desktop:soak']) game.bus.on(n, e => out.events.push(n + ' ' + JSON.stringify(e)));
+// Each arrival's soak as it was announced (desktop:soak), with what the screen said and did at that moment:
+// the island must already be the mode, and the front must take `seconds` from there to the open window.
+out.soaks = [];
+game.bus.on('desktop:soak', e => {
+  const s = { ...e, u: +e.u.toFixed(3), v: +e.v.toFixed(3), mode: desk.screenMode, soaking: desk.debug.soaking, at: performance.now() };
+  out.soaks.push(s);
+});
+game.bus.on('desktop:window', e => { const s = out.soaks[out.soaks.length - 1]; if (e.open && s && s.took === undefined) s.took = +((performance.now() - s.at) / 1000).toFixed(2); });
 const seen = (name, from = 0) => out.events.slice(from).some(e => e.startsWith(name));
+// What the screen said it was showing (desktop:screen {mode}) since the last time this was asked, as
+// 'dot > island > work'. Lanes R and H draw the monitor's stand-in from it while you are on your feet.
+out.modeLog = [];
+let modeMark = 0;
+const modesTo = label => {
+  const m = out.events.slice(modeMark).filter(e => e.startsWith('desktop:screen ')).map(e => JSON.parse(e.slice('desktop:screen '.length)).mode).join(' > ') || '(no change)';
+  modeMark = out.events.length;
+  out.modeLog.push(label + ': ' + m);
+  return m;
+};
+out.checks.modeAtStart = desk.screenMode;
 let running = true, last = performance.now();
 const costs = [];
 if (!ownLoop) {
@@ -170,6 +189,7 @@ out.checks.breakClosed = !desk.breakOpen && seen('desktop:break {"open":false}',
 
 // ---------------------------------------------------------------- arrival 1: the dot, and the first colour
 step = 'arrival 1: the dot, and the first colour';
+modesTo('between: the inbox and the break');
 desk.dot(true);
 await sleep(1500);
 out.checks.dot = desk.dark;
@@ -196,6 +216,7 @@ out.checks.afterPlay = desk.gameWindow + ' ' + seen('desktop:play', ev);
 desk.hideGameWindow();
 await sleep(300);
 out.checks.afterHide = desk.gameWindow + ' cover=' + getComputedStyle($('.dk-cover', screenEl)).visibility;
+out.checks.modesFirst = modesTo('arrival 1, then the window taken away');
 
 // ---------------------------------------------------------------- 2. the spreadsheet, typed
 step = '2. the spreadsheet, typed';
@@ -217,6 +238,7 @@ out.checks.zerosAfterButton = desk.debug.current.zeros;
 
 // arrival 3: the spreadsheet paints itself, and the island grows out of the grid
 ev = out.events.length;
+modesTo('between: the spreadsheet, typed');
 const sp = desk.showGameWindow('spreadsheet');
 await sleep(3300);
 await shot('d-11-sheet-painting');
@@ -229,6 +251,7 @@ await sleep(200);
 out.checks.sheetState = desk.gameWindow;
 await shot('d-13-sheet-open');
 desk.hideGameWindow();
+out.checks.modesSheet = modesTo('arrival 3, then the window taken away');
 
 // ---------------------------------------------------------------- 3. files, then restoring them
 step = '3. files, then restoring them';
@@ -306,6 +329,7 @@ out.checks.syncAt4s = $('.dk-sync-pct', screenEl).textContent + ' ' + $('.dk-syn
 hitClick($('.dk-sync .dk-btn', screenEl));
 await sleep(200);
 ev = out.events.length;
+modesTo('between: files, restore, approve, the errands, sync');
 const dr = desk.showGameWindow('drips');
 await until(() => seen('desktop:sync {"below":true}', ev), 6000);
 await sleep(1500);
@@ -330,11 +354,13 @@ await sleep(200);
 out.checks.dripsState = desk.gameWindow + ' dark=' + desk.dark;
 await shot('d-23-drips-open');
 desk.hideGameWindow();
+out.checks.modesDrips = modesTo('arrival 4 with the story\'s blackout, then the window taken away');
 // a blackout by itself: on at once, and off again
 desk.blackout(true); await sleep(120);
 const wasBlack = desk.dark;
 desk.blackout(false); await sleep(600);
 out.checks.blackoutAlone = wasBlack + ' -> ' + desk.dark;
+out.checks.modesBlackoutAlone = modesTo('a blackout by itself');
 
 // ---------------------------------------------------------------- 6. captcha
 step = '6. captcha';
@@ -360,6 +386,7 @@ desk.nextTask('inbox');
 await sleep(400);
 out.checks.strangeMail = $$('.dk-mail .dk-subj', screenEl).map(s => s.textContent).filter(s => /blinds/.test(s));
 ev = out.events.length;
+modesTo('between: the captcha, the stage 2 inbox');
 const pg = desk.showGameWindow('blinds');                              // phase 3's name: taken as 'pages'
 await sleep(450);
 out.checks.pagesOpening = seen('desktop:opening {"variant":"pages"}', ev) && desk.gameWindow === 'opening';
@@ -370,6 +397,7 @@ await shot('d-25-page-bloom-mid');
 await pg;
 await sleep(200);
 out.checks.pagesState = desk.gameWindow;
+out.checks.modesPages = modesTo('arrival 2');
 await shot('d-26-page-open');
 
 // ---------------------------------------------------------------- the close over the live game
@@ -389,6 +417,7 @@ await shot('d-27-autoclose-hover');
 await until(() => desk.debug.soaking, 3000);
 await sleep(330);
 await shot('d-28-colour-draining');
+out.checks.modeWhileDraining = desk.screenMode + ' / ' + modesTo('Play, the game layer, the close up to the drain');
 await sleep(330);
 await shot('d-29-colour-drained');
 await until(() => $('.dk-word', screenEl).classList.contains('is-on'), 3000);
@@ -397,6 +426,7 @@ out.checks.word = $('.dk-word', screenEl).textContent + ' on=' + $('.dk-word', s
 await shot('d-30-back-to-work');
 await ac;
 out.checks.closedEvent = seen('desktop:window {"variant":"pages","open":false}', ev);
+out.checks.modesClose = modesTo('the colour drained, "Back to work."');
 // the pull-out lands in the office: the next task arrives by itself
 setLayer('office');
 await sleep(1200);
@@ -415,12 +445,14 @@ await sleep(200);
 out.checks.finalOffice = desk.gameWindow;
 await shot('d-33-final-open');
 desk.hideGameWindow();
+out.checks.modesFinalOffice = modesTo('arrival 5 in the office, then the window taken away');
 
 // ---------------------------------------------------------------- the end: the close button refuses and blooms
 step = 'the end: the close button refuses and blooms';
 setLayer('game');
 await desk.showGameWindow('final');
 out.checks.finalOverGame = desk.gameWindow + ' covering=' + desk.covering;
+out.checks.modesFinalOverGame = modesTo('the window over the live game');
 const rc = desk.refuseClose();
 await sleep(1900);
 await shot('d-34-refuse-dodge');
@@ -440,6 +472,7 @@ await shot('d-37-free');
 await sleep(5600);
 out.checks.freeCount = $('.dk-free .dk-mail-head', screenEl).textContent;
 out.checks.freeCover = desk.covering;
+out.checks.modesFree = desk.screenMode + ' / ' + modesTo('the bloom, then the free desktop');
 window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
 await Promise.race([freeDone, sleep(1000)]);
 out.checks.freeClosed = !desk.isOpen;
@@ -550,6 +583,10 @@ for (let i = 0; i < 2; i++) {
 }
 
 // ---------------------------------------------------------------- cost
+// every arrival that soaked announced it once, with the island already the mode; the window opened `seconds`
+// later (plus the 1.75 s the name takes to write itself for someone sitting at it)
+out.checks.soaks = out.soaks.map(s => s.variant + ' ' + s.kind + ' ' + s.seconds + ' s from ' + s.u + ',' + s.v + ', mode ' + s.mode + ', soaking ' + s.soaking + (s.took !== undefined ? ', open after ' + s.took + ' s' : ''));
+out.checks.modesBetween = out.modeLog.filter(l => l.startsWith('between')).map(l => l.split(': ').pop()).join(' | ');
 running = false;
 costs.sort((a, b) => a - b);
 const q = p => costs.length ? +costs[Math.min(costs.length - 1, Math.floor(costs.length * p))].toFixed(3) : null;

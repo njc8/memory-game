@@ -27,10 +27,14 @@
 // Extras: setStage(n) (0..5, how strange the office has become), setMonitor(rect | null), setQuad(points | null)
 // (pin the page to four screen points, for tests), covering (the desktop hides the 3D view), task
 // ({name, round}), gameWindow ('hidden' | 'opening' | 'windowed' | 'full'), breakOpen, away (you are on your
-// feet: the computer ignores you), dark ('off' | 'dot' | 'dark' | 'black'), debug helpers.
+// feet: the computer ignores you), dark ('off' | 'dot' | 'dark' | 'black'), screenMode ('work' | 'dot' | 'dark' |
+// 'island': what the screen is showing, for whoever draws its stand-in in the room), debug helpers.
 // Events: desktop:task {name, done, message?}, desktop:play {variant}, desktop:window {variant, open, bloomed?},
 //         desktop:closed {free}, desktop:break {open}, desktop:sync {below} (the Sync bar has passed zero),
-//         desktop:opening {variant} (the moment an arrival's colour first shows: the story starts its music).
+//         desktop:opening {variant} (the moment an arrival's colour first shows: the story starts its music),
+//         desktop:screen {mode} (whenever screenMode changes, and once when the desktop is made),
+//         desktop:soak {seconds, u, v, variant, kind} (the moment an arrival's soak starts to move: its length
+//         and where on the screen it starts, u from the left and v from the bottom, 0..1).
 //
 // The page is W x H logical pixels (H follows the monitor's aspect) mapped onto the four projected corners of
 // game.office.monitor with one CSS matrix3d (desktop-fit.js); in the 'game' layer, while it covers the live
@@ -58,6 +62,7 @@ import { monitorCorners, homography, invert, apply, cssMatrix, usable, moved, re
 import { ICON_SVG, CHROME_SVG, CHECK_SVG, CURSOR_SVG, TITLE_STROKE_SVG, MOUSE_SVG, flowerSvg, paintIsland, paintPlay } from './desktop-art.js';
 import { makeTask, chrome, localRect, breakable } from './desktop-tasks.js';
 import { createSoak, SOAK } from './desktop-soak.js';
+import { screenModeOf, soakOrigin } from './desktop-screen.js';
 
 // 800 logical px across: from the chair the monitor is about 620 screen px wide, so body text lands near 11 px.
 export const W = 800;
@@ -178,6 +183,7 @@ export function createDesktop(game) {
   const rounds = {}, history = [];          // history: [{name, text}] of finished tasks
   const gw = { state: 'hidden', variant: null, breathe: 0, written: false, far: false };
   const dark = { blackout: false, dot: false, hold: false, endedAt: -1e9 };
+  let islandOn = false, modeShown = null;   // the screen is (becoming) the island; the mode last said on desktop:screen
   let mouse = null, freeT = 0, freeN = 1204, freeI = 0, clockT = 0;
   let frameMs = 0;
 
@@ -447,9 +453,19 @@ export function createDesktop(game) {
   // ---------------------------------------------------------------- a dark screen: the dot, the blackout
   function syncDark() {
     const m = darkMode();
-    if (black.dataset.mode === m) return;
-    black.dataset.mode = m;
-    screen.classList.toggle('is-dark', m !== 'off');
+    if (black.dataset.mode !== m) {
+      black.dataset.mode = m;
+      screen.classList.toggle('is-dark', m !== 'off');
+    }
+    syncMode();
+  }
+  // What the screen is showing, in one word, for whoever draws its stand-in in the room (desktop-screen.js).
+  // Said on desktop:screen whenever it changes, and once when the desktop is made.
+  function syncMode() {
+    const m = screenModeOf({ island: islandOn, blackout: dark.blackout, dot: dark.dot, hold: dark.hold });
+    if (m === modeShown) return;
+    modeShown = m;
+    emit('desktop:screen', { mode: m });
   }
   function clearDark() {
     dark.blackout = false; dark.dot = false; dark.hold = false;
@@ -498,8 +514,19 @@ export function createDesktop(game) {
     syncShown();
   }
   // The cover is there (the grey computer), or gone (the page is a hole onto the island).
-  function coverBack() { soak.clear(); cover.classList.remove('is-gone'); }
-  function coverAway() { soak.clear(); cover.classList.add('is-gone'); }
+  function coverBack() { soak.clear(); cover.classList.remove('is-gone'); islandOn = false; syncMode(); }
+  function coverAway() { soak.clear(); cover.classList.add('is-gone'); islandOn = true; syncMode(); }
+  // An arrival's soak. At the moment its front starts to move the screen counts as the island, and the soak
+  // is announced: how long it takes and where on the screen it starts (u from the left, v from the bottom),
+  // so the island on the monitor in the room can be revealed with the same timing for someone standing.
+  // (The mode is said first, the soak second: whoever shows the island on 'island' then starts its reveal.)
+  const soakIn = opts => soak.run({
+    ...opts,
+    onStart: () => {
+      islandOn = true; syncMode();
+      emit('desktop:soak', { seconds: opts.seconds, ...soakOrigin(opts.spec), variant: gw.variant, kind: (opts.spec && opts.spec.kind) || 'bloom' });
+    },
+  });
   function resetEffects() {
     drips.classList.remove('is-on');
     pageEl.classList.remove('is-on');
@@ -551,7 +578,7 @@ export function createDesktop(game) {
       await wait(had ? 0.35 : 1.3); if (!still()) return;
       dotEl.classList.add('is-swell');
       colour();
-      ok = await soak.run({ key: 'first', spec: { kind: 'bloom' }, seconds: 3.2, ease: easeSoak, stain: ON_BLACK });
+      ok = await soakIn({ key: 'first', spec: { kind: 'bloom' }, seconds: 3.2, ease: easeSoak, stain: ON_BLACK });
     } else if (variant === 'pages') {
       // A painted page slaps flat onto the screen, a little crooked (lane H's last page lands on the monitor
       // at the same moment), and its paint soaks out of it into the rest of the screen.
@@ -565,7 +592,7 @@ export function createDesktop(game) {
         { opacity: 1, transform: 'rotate(-4.5deg) scale(1)' },
       ], { duration: 270, easing: 'cubic-bezier(0.3, 0.9, 0.4, 1)' }));
       await wait(0.6); if (!still()) return;
-      ok = await soak.run({ key: 'pages', spec, seconds: 2.6, ease: easeSoak, stain: ON_GREY });
+      ok = await soakIn({ key: 'pages', spec, seconds: 2.6, ease: easeSoak, stain: ON_GREY });
     } else if (variant === 'spreadsheet') {
       // The zeros fill with colour on their own until the grid is a little picture of a tree and a sheep,
       // then the island grows out of the grid.
@@ -579,7 +606,7 @@ export function createDesktop(game) {
       if (sheet && sheet.paint) await sheet.paint();
       if (!still()) return;
       await wait(0.7); if (!still()) return;
-      ok = await soak.run({ key, spec, seconds: 2.6, ease: easeSoak, stain: ON_GREY });
+      ok = await soakIn({ key, spec, seconds: 2.6, ease: easeSoak, stain: ON_GREY });
     } else if (variant === 'drips') {
       // The Sync bar runs backwards to zero and keeps going below it. Then the dark: the story blacks the
       // whole building out for two seconds (blackout) and the screen stays dark after it; if no blackout
@@ -602,13 +629,13 @@ export function createDesktop(game) {
       drips.classList.add('is-on');
       colour();
       await wait(1.4); if (!still()) return;
-      ok = await soak.run({ key: 'drips', spec: { kind: 'streaks' }, seconds: 2.6, wash: 'night', stain: ON_BLACK, ease: k => 0.5 * k + 0.5 * k * k * (3 - 2 * k) });
+      ok = await soakIn({ key: 'drips', spec: { kind: 'streaks' }, seconds: 2.6, wash: 'night', stain: ON_BLACK, ease: k => 0.5 * k + 0.5 * k * k * (3 - 2 * k) });
     } else {
       // 'final' in the office: the morning after the night. Nothing calls it; it opens by itself, unhurried.
       soak.prepare('final', { kind: 'even' });
       await wait(0.5); if (!still()) return;
       colour();
-      ok = await soak.run({ key: 'final', spec: { kind: 'even' }, seconds: 2.8, ease: easeSoak, stain: ON_GREY });
+      ok = await soakIn({ key: 'final', spec: { kind: 'even' }, seconds: 2.8, ease: easeSoak, stain: ON_GREY });
     }
     if (!ok || !still()) return;
     // the whole screen is the island now. If you are sitting at it, its name writes itself and Play is
@@ -901,6 +928,7 @@ export function createDesktop(game) {
   }
 
   drawTodo();
+  syncMode();                      // 'work', said once so whoever mirrors the screen starts from the truth
 
   return {
     open, close, nextTask, showGameWindow, hideGameWindow, autoClose, refuseClose, openFree, update,
@@ -913,6 +941,8 @@ export function createDesktop(game) {
     get breakOpen() { return breakOpen; },
     get away() { return away(); },
     get dark() { return darkMode(); },
+    // what the screen is showing: 'work' | 'dot' | 'dark' | 'island' (desktop-screen.js; also desktop:screen)
+    get screenMode() { return modeShown; },
     get el() { return root; },
     get frameMs() { return frameMs; },
     // the box round the page where it is drawn on screen ({x0, y0, x1, y1} in pixels), or null while it is not

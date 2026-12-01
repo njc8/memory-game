@@ -161,10 +161,11 @@ async function ready(url) {
 //   host    where the <svg> holding the filter lives (anywhere in the document)
 //   size    () => {w, h}: the cover's size in its own CSS pixels
 // soak.prepare(key, spec)   make a soak map ahead of time (in an idle moment); Promise
-// soak.run({key, spec, from, to, seconds, ease, stain, wash, onReady})
+// soak.run({key, spec, from, to, seconds, ease, stain, wash, onReady, onStart})
 //                           move the front from `from` to `to` (SOAK.T0 .. SOAK.T1). Resolves true when it
 //                           got there, false if another run or clear() took over. `onReady` runs once the
-//                           filter is on the element at `from`, before the first frame is drawn.
+//                           filter is on the element at `from`, before the first frame is drawn; `onStart`
+//                           at the moment the front starts to move (`seconds` from there to the end).
 // soak.clear()              take the filter off (the caller hides or shows the element itself)
 export function createSoak(el, host, size) {
   const id = 'dk-soak-' + (++made);
@@ -211,7 +212,7 @@ export function createSoak(el, host, size) {
   }
   function stop() { token++; cancelAnimationFrame(raf); clearTimeout(timer); active = false; }
 
-  async function run({ key, spec, from = SOAK.T0, to = SOAK.T1, seconds = 2.5, ease = k => k, stain = 1, wash: palette = 'day', onReady } = {}) {
+  async function run({ key, spec, from = SOAK.T0, to = SOAK.T1, seconds = 2.5, ease = k => k, stain = 1, wash: palette = 'day', onReady, onStart } = {}) {
     stop();
     const my = token;
     active = true;
@@ -225,6 +226,7 @@ export function createSoak(el, host, size) {
     if (onReady) { try { onReady(); } catch (e) { console.error('[desktop] soak onReady failed', e); } }
     await frames(2);                         // the filter has its images before the front moves
     if (my !== token) return false;
+    if (onStart) { try { onStart(); } catch (e) { console.error('[desktop] soak onStart failed', e); } }
     return new Promise(resolve => {
       const start = performance.now(), ms = Math.max(1, seconds * 1000);
       const finish = ok => { cancelAnimationFrame(raf); clearTimeout(timer); if (ok) { set(to, stain); active = false; } resolve(ok); };
