@@ -1422,6 +1422,7 @@ test('chapter 3, step by step: fill the sketched blocks, open the old chest, tak
   assert.equal(s.game.sketch.has(32, G + 1, 31), false, 'a wall that still stands');
   assert.equal(s.game.sketch.has(50, G + 3, 50), false, 'thin air elsewhere');
   assert.equal(s.game.sketch.has(-1, 999, 5), false);
+  assert.deepEqual(s.game.sketch.cells().map(c => [c.x, c.y, c.z, c.id]), cells.map(c => [c.x, c.y, c.z, c.id]), 'the empty cells, with the block each one had');
   assert.equal(line(s), 'sketch 0/4');
   assert.equal(st.stepLine.text, 'Click each sketched block to fill it in.');
   assert.equal(st.satchelRing, null);
@@ -1443,6 +1444,7 @@ test('chapter 3, step by step: fill the sketched blocks, open the old chest, tak
   assert.equal(fill(s, cells[0]), false, 'and it cannot be filled twice');
   await run(s, 0.1);
   assert.equal(line(s), 'sketch 1/4');
+  assert.equal(s.game.sketch.cells().length, 3);
   assert.deepEqual(ring(s), ['cell', 32, G + 3, 32, 0], 'on to the next nearest');
   // with a block in hand: that block
   s.hold('cobblestone');

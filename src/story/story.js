@@ -823,6 +823,8 @@ export function createStory(game, places = game.places) {
   // The sketched cells, for lane P's clicks (game.sketch while chapter 3 is played and some are left).
   let sketchIdx = null;
   const sketch = {
+    // the sketched cells still empty, [{x, y, z, id}] (id: the block each one had), for whoever draws them
+    cells: () => sketchOpen.slice(),
     // a cell of the sketch that is still empty; constant time
     has(x, y, z) {
       if (!sketchIdx) sketchIdx = new Set(sketchCells().map(c => world.index(c.x, c.y, c.z)));
