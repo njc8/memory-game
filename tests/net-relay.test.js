@@ -324,3 +324,36 @@ test('a host in the relay\'s own process: its room has the exact name, clients r
   assert.ok(!relay.rooms.has('WORLD'));
   assert.ok(!heard.some(([k]) => k === 'closed'), 'close() is never reported back');
 }));
+
+// ------------------------------------------------------------------------------------------- origins
+test('only pages from allowed sites may open a socket: this server, localhost, GitHub Pages, and what is configured', async () => {
+  const { originAllowed, DEFAULT_ORIGINS } = await import('../relay/server.js');
+  assert.ok(originAllowed(undefined, 'x.onrender.com'), 'not a browser: no Origin');
+  assert.ok(originAllowed('https://memory-game-world.onrender.com', 'memory-game-world.onrender.com'), 'a page this server served');
+  assert.ok(originAllowed('http://192.168.1.20:8080', '192.168.1.20:8080'), 'a page from this laptop on the LAN');
+  assert.ok(originAllowed('http://localhost:8000', 'memory-game-world.onrender.com'), 'a page on this computer');
+  assert.ok(originAllowed('http://127.0.0.1:8149', 'memory-game-world.onrender.com'));
+  assert.ok(originAllowed('https://njc8.github.io', 'memory-game-world.onrender.com'), 'GitHub Pages');
+  assert.deepEqual(DEFAULT_ORIGINS, ['https://njc8.github.io']);
+  assert.ok(!originAllowed('https://evil.example', 'memory-game-world.onrender.com'));
+  assert.ok(!originAllowed('https://njc8.github.io.evil.example', 'memory-game-world.onrender.com'));
+  assert.ok(!originAllowed('null', 'memory-game-world.onrender.com'), 'a sandboxed page');
+  assert.ok(originAllowed('https://friend.example', 'h', ['https://friend.example']));
+
+  const { WebSocket: WS } = await import('ws');
+  const relay = createRelay({ port: 0, host: '127.0.0.1', log: null, heartbeatMs: 60000, origins: ['https://friend.example'] });
+  await relay.listen();
+  try {
+    const url = `ws://127.0.0.1:${relay.port}/relay?role=peer&room=PARKOUR`;
+    const tryOrigin = origin => new Promise(res => {
+      const ws = new WS(url, origin ? { origin } : {});
+      ws.on('open', () => { ws.close(); res('open'); });
+      ws.on('unexpected-response', (req, r) => res(r.statusCode));
+      ws.on('error', () => res('error'));
+    });
+    assert.equal(await tryOrigin('https://friend.example'), 'open');
+    assert.equal(await tryOrigin(null), 'open');
+    assert.equal(await tryOrigin(`http://127.0.0.1:${relay.port}`), 'open');
+    assert.equal(await tryOrigin('https://evil.example'), 403);
+  } finally { await relay.close(); }
+});

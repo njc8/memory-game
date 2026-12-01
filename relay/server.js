@@ -7,7 +7,9 @@
 //
 //   npm run serve                          http://0.0.0.0:8080, rooms at ws://<host>:8080/relay
 //   node relay/server.js --port 8205 --host 127.0.0.1 [--root <dir>] [--data <dir>] [--pvp] [--no-world] [--quiet]
-//   PORT=8080 HOST=0.0.0.0 DATA_DIR=<dir> PVP=on node relay/server.js
+//   PORT=8080 HOST=0.0.0.0 DATA_DIR=<dir> PVP=on ALLOWED_ORIGINS=https://a.example,https://b.example node relay/server.js
+// WebSockets are taken only from pages on this server, on localhost, on DEFAULT_ORIGINS, and on --origins
+// (ALLOWED_ORIGINS, comma separated); a page anywhere else is refused with 403 (see originAllowed).
 // --data (DATA_DIR) is where the world's save is written: every 30 s while anyone plays, when the last player
 // leaves, and on SIGTERM / SIGINT (default <root>/.data, which is never served). --pvp (PVP=on) lets players
 // hurt each other in the shared world; it is off by default, since strangers share it. --no-world: the relay
@@ -58,6 +60,10 @@ import { WebSocketServer } from 'ws';
 export const RELAY_PATH = '/relay';
 export const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';    // no I, L or O: easy to read aloud and to type
 export const CLOSE = { kicked: 4001, hostLeft: 4002, full: 4003, replaced: 4005, badRequest: 4400, noRoom: 4404 };
+// Pages on other sites that may open a WebSocket here (a browser always says where its page came from). A page
+// served by this server itself, and any page on this computer (localhost), always may; so may a client that
+// is not a browser (it sends no Origin). Add more with createRelay({ origins }) or ALLOWED_ORIGINS.
+export const DEFAULT_ORIGINS = ['https://njc8.github.io'];
 export const PEER_MAX = 64;         // peers in one peer room
 export const PEER_FRAME = 2048;     // bytes: a bigger frame from a peer is dropped
 export const PEER_RATE = 30;        // frames a second a peer may send on average ...
@@ -73,6 +79,14 @@ const MIME = {
 };
 
 export function isRoomCode(s) { return typeof s === 'string' && s.length === 4 && [...s].every(c => CODE_LETTERS.includes(c)); }
+export function originAllowed(origin, host, origins = DEFAULT_ORIGINS) {
+  if (!origin) return true;
+  let u;
+  try { u = new URL(origin); } catch (e) { return false; }
+  if (host && u.host === String(host).toLowerCase()) return true;
+  if (/^(localhost|127(\.\d+){3}|\[::1\])$/i.test(u.hostname)) return true;
+  return origins.some(o => { try { return new URL(o).origin === u.origin; } catch (e) { return false; } });
+}
 export function isPeerRoom(s) { return typeof s === 'string' && /^[A-Z0-9_-]{1,24}$/.test(s); }
 
 // Splits a frame into its route and body. Text: the route ends at the first newline. Binary: length-prefixed.
@@ -106,7 +120,7 @@ const fromThisComputer = req => /^(127\.|::1$|::ffff:127\.)/.test(String((req.so
 
 // health: () => object, merged into /relay/health (the shared world's own numbers).
 export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve(HERE, '..'), maxClients = 40, maxRooms = 500,
-  maxPayload = 16 * 1024 * 1024, heartbeatMs = 20000, maxPeerRooms = 200, health = null, log = console.log } = {}) {
+  maxPayload = 16 * 1024 * 1024, heartbeatMs = 20000, maxPeerRooms = 200, health = null, origins = DEFAULT_ORIGINS, log = console.log } = {}) {
   root = path.resolve(root);
   const rooms = new Map();          // code -> { code, host: ws, peers: Map<peerId, ws>, next }
   const peerRooms = new Map();      // name -> { name, peers: Map<peerId, ws>, next }
@@ -324,6 +338,11 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
     let url;
     try { url = new URL(req.url, 'http://x'); } catch (e) { socket.destroy(); return; }
     if (url.pathname !== RELAY_PATH) { socket.destroy(); return; }
+    if (!originAllowed(req.headers.origin, req.headers.host, origins)) {
+      say('refused a page from', String(req.headers.origin).slice(0, 80));
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
     wss.handleUpgrade(req, socket, head, ws => {
       ws.isAlive = true;
       ws.on('pong', () => { ws.isAlive = true; });
@@ -388,7 +407,8 @@ if (isMain) {
   const dir = path.resolve(String(a.data || process.env.DATA_DIR || path.join(root, '.data')));
   const pvp = !!a.pvp || /^(1|on|true|yes)$/i.test(String(process.env.PVP || ''));
   const log = a.quiet ? null : console.log;
-  const relay = createRelay({ port, host, root, log });
+  const more = String(a.origins || process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
+  const relay = createRelay({ port, host, root, log, origins: [...DEFAULT_ORIGINS, ...more] });
   let world = null;
   try {
     if (!a['no-world']) {
