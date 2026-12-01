@@ -1,14 +1,16 @@
 // The authority is the ONLY place that changes shared game state (blocks, health, unlocks, inventory,
-// notes). Input and UI code ask it to do things; it validates, mutates and emits events.
+// notes, chests). Input and UI code ask it to do things; it validates, mutates and emits events.
 // In single-player it runs locally. In multiplayer the host runs it and clients send these same calls
 // as messages (see docs/MULTIPLAYER.md), so keep every method's arguments plain JSON-able values.
 // On a multiplayer client, src/net/client.js puts a proxy with these same methods in game.authority.
-import { BLOCKS, AIR, WATER, breakInfo } from '../world/blocks.js';
+import { BLOCKS, BLOCK, AIR, WATER, breakInfo } from '../world/blocks.js';
+import { CHEST_SLOTS } from '../world/world.js';
 import { hitsWorld } from '../player/physics.js';
 
 export const NAME_MAX = 32;                 // longest name a creature can carry
 export const WAKE_PROTECTION = 3;           // seconds a player who just woke up cannot be hurt in multiplayer
 export const WAKE_RING = { radius: 3, spots: 12 };   // multiplayer: where players wake around the spawn
+export const CHEST_SLACK = 2;               // a chest is used from as far as a block is placed, and this much more
 
 // A small stable number for a name (FNV-1a), so the same name always picks the same wake spot.
 function nameHash(s) {
@@ -61,6 +63,14 @@ export function createAuthority(game) {
   function near(p, x, y, z, extra) {
     const e = p.body.pos;
     return Math.hypot(x + 0.5 - e.x, y + 0.5 - (e.y + P.eye), z + 0.5 - e.z) <= P.reach + extra;
+  }
+
+  const CHEST = BLOCK.chest.id;
+  // May this player use the chest at x,y,z right now? There must be a chest block in that cell, within the
+  // reach placing uses plus a little slack (its screen stays open while the player is shoved about).
+  function canUseChest(p, x, y, z) {
+    return !!p && !p.dead && Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(z)
+      && world.get(x, y, z) === CHEST && near(p, x, y, z, CHEST_SLACK);
   }
 
   const authority = {
@@ -211,12 +221,47 @@ export function createAuthority(game) {
       bus.emit('note:changed', { x, y, z, text: clean, by: playerId });
       return true;
     },
+
+    // Take `itemKey` from the chest at x,y,z: the player remembers it and it lands in their satchel. Nothing
+    // runs out, so the chest keeps its copy, unless the world filled that chest (`once`: the kid's torch,
+    // the kid's diamond), where a taken thing is gone from the shelf.
+    chestTake(playerId, x, y, z, itemKey) {
+      const p = player(playerId);
+      if (!canUseChest(p, x, y, z)) return false;
+      const chest = world.chestAt(x, y, z), at = chest ? chest.items.indexOf(itemKey) : -1;
+      if (at < 0 || !game.items.has(itemKey)) return false;
+      game.memories.collect(p, [itemKey], { source: 'chest' });      // remembered, and packed when it is new
+      // Remembered before but let go: it comes back into the satchel. Already carried: it stays where it is.
+      if (!p.inventory.has(itemKey) && p.inventory.add(itemKey) >= 0) bus.emit('inventory:changed', { id: playerId });
+      if (chest.once) { chest.items.splice(at, 1); bus.emit('chest:changed', { x, y, z }); }
+      bus.emit('chest:taken', { x, y, z, key: itemKey, by: playerId });
+      return true;
+    },
+
+    // Leave a copy of `itemKey` on the shelf of the chest at x,y,z for someone else. The player must carry
+    // it (they keep theirs); the shelf takes it if it has room and does not hold one already.
+    chestPut(playerId, x, y, z, itemKey) {
+      const p = player(playerId);
+      if (!canUseChest(p, x, y, z) || typeof itemKey !== 'string' || !p.inventory.has(itemKey)) return false;
+      const chest = world.chestAt(x, y, z) || world.setChest(x, y, z, []);
+      if (chest.items.includes(itemKey) || chest.items.length >= CHEST_SLOTS) return false;
+      chest.items.push(itemKey);
+      bus.emit('chest:changed', { x, y, z });
+      return true;
+    },
   };
 
   // A sign that disappears takes its words with it.
   bus.on('block:broken', e => {
     const key = e.x + ',' + e.y + ',' + e.z;
     if (world.notes.has(key)) { world.notes.delete(key); bus.emit('note:changed', { x: e.x, y: e.y, z: e.z, text: '', by: e.by }); }
+  });
+
+  // A chest that disappears takes its shelf with it, and a chest that appears starts empty, however the cell
+  // changed: broken or placed through this authority, or on a client by the host's word.
+  world.addListener((x, y, z, prev, id) => {
+    if ((prev === CHEST) === (id === CHEST)) return;
+    if (world.chests.delete(x + ',' + y + ',' + z)) bus.emit('chest:changed', { x, y, z });
   });
 
   return authority;
