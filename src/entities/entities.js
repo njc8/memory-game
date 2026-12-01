@@ -239,10 +239,29 @@ export function createEntities(game, opts = {}) {
     return out;
   }
 
+  // How far along the ray from o (unit direction u) the first of the world's boxes is, within max, or
+  // Infinity. The boxes are the solid things that are not blocks: the desk left standing in the meadow.
+  function boxAhead(o, u, max) {
+    const boxes = world.boxes;
+    let best = Infinity;
+    if (boxes) for (const q of boxes) {
+      const t = rayBox(o, u, q.x0, q.y0, q.z0, q.x1, q.y1, q.z1, max);
+      if (t >= 0 && t < best) best = t;
+    }
+    return best;
+  }
+
+  // Nothing solid between the point a and (x, y, z): no block, and none of the world's boxes.
+  function clearLine(a, x, y, z) {
+    const dx = x - a.x, dy = y - a.y, dz = z - a.z, d = Math.hypot(dx, dy, dz);
+    if (d < 1e-6) return true;
+    if (raycastVoxels(world, a, { x: dx, y: dy, z: dz }, d, solid)) return false;
+    return boxAhead(a, { x: dx / d, y: dy / d, z: dz / d }, d) === Infinity;
+  }
+
   function lineOfSight(e, pl) {
-    const ox = e.body.pos.x, oy = e.body.pos.y + e.body.h * 0.85, oz = e.body.pos.z;
-    const dx = pl.x - ox, dy = pl.eyeY - 0.2 - oy, dz = pl.z - oz, d = Math.hypot(dx, dy, dz);
-    return !raycastVoxels(world, { x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }, d, solid);
+    const p = e.body.pos;
+    return clearLine({ x: p.x, y: p.y + e.body.h * 0.85, z: p.z }, pl.x, pl.eyeY - 0.2, pl.z);
   }
 
   function groundBelow(e) {
@@ -367,11 +386,7 @@ export function createEntities(game, opts = {}) {
   // The blow and the shove travel only along a clear line from the burst to a player's body: to the eyes or
   // to the feet, either will do. A wall between keeps both out. (The ink and the erased colour are not asked.)
   function burstReaches(at, pl) {
-    const open = y => {
-      const dx = pl.x - at.x, dy = y - at.y, dz = pl.z - at.z;
-      return !raycastVoxels(world, at, { x: dx, y: dy, z: dz }, Math.hypot(dx, dy, dz), solid);
-    };
-    return open(pl.eyeY) || open(pl.y + 0.1);
+    return clearLine(at, pl.x, pl.eyeY, pl.z) || clearLine(at, pl.x, pl.y + 0.1, pl.z);
   }
   // What a burst leaves on this screen (the host's own, or a client's copy of it): the event and the erased colour.
   function splash(e, T) {
@@ -391,13 +406,14 @@ export function createEntities(game, opts = {}) {
     if (len > 1e-6) {
       const u = { x: sx / len, y: sy / len, z: sz / len };
       const hit = raycastVoxels(world, p, u, len, solid);
-      let tHit = hit ? hit.dist : Infinity, victim = null;
+      let tHit = Math.min(hit ? hit.dist : Infinity, boxAhead(p, u, len)), victim = null;      // a block, or the desk
+      const stuck = tHit < Infinity;
       for (const pl of players) {
         if (pl.dead) continue;
         const t = rayBox(p, u, pl.x - pl.hw, pl.y, pl.z - pl.hw, pl.x + pl.hw, pl.y + pl.h, pl.z + pl.hw, len);
         if (t >= 0 && t < tHit) { tHit = t; victim = pl; }
       }
-      if (victim || hit) {
+      if (victim || stuck) {
         const hx = p.x + u.x * tHit, hy = p.y + u.y * tHit, hz = p.z + u.z * tHit;
         if (victim) {
           const l = Math.hypot(v.x, v.z) || 1;

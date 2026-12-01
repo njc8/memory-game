@@ -762,3 +762,48 @@ test('manager: a burst reaches only along a clear line: not through a wall, but 
   st.run(4, () => st.of('entity:burst').length > 0);
   assert.deepEqual(st.of('player:damaged').map(h => [h.id, h.amount]), [['p', 3]], 'a clear line to the eyes is enough');
 });
+
+// ------------------------------------------------------------------ the world's boxes (the desk left in the meadow)
+// A solid thing that is not a block, as tall and as wide as a wall: bodies stop at it, so lines must too.
+const SCREEN = { x0: 18, y0: GROUND + 1, z0: 0, x1: 19, y1: GROUND + 4, z1: 32 };
+
+test('manager: a spider does not leap at you through the desk, and an archer does not shoot through it', () => {
+  const st = stage();
+  st.world.boxes.push(SCREEN);
+  const sp = st.put('spider', 21.5, 16.5), sk = st.put('skeleton', 25.5, 16.5);
+  const states = new Set();
+  st.run(5, () => { states.add(sp.state); });
+  assert.ok(!states.has('crouch') && !states.has('leap'), 'no clear line, no leap: ' + [...states].join());
+  assert.ok(!st.E.list.some(e => e.type === 'arrow'), 'and no arrow loosed');
+  assert.equal(st.me.health, 20);
+  st.world.boxes.length = 0;
+  st.run(5, () => st.of('player:damaged').length >= 2);
+  const by = new Set(st.of('player:damaged').map(h => h.source.type));
+  assert.ok(by.has('spider') || by.has('arrow'), 'with it gone they have a line: ' + [...by].join());
+  assert.ok(st.me.health < 20);
+  assert.ok(sk.cool > 0);
+});
+
+test('manager: an arrow stops at the desk, and a burst behind it does not reach you', () => {
+  const fly = () => {
+    const st = stage();
+    st.E.spawn('arrow', 22.5, GROUND + 2.2, 16.5, { vel: { x: -19, y: 1.5, z: 0 } });
+    return st;
+  };
+  const open = fly();
+  open.run(1);
+  assert.deepEqual(open.of('player:damaged').map(h => [h.amount, h.source.type]), [[TYPES.arrow.damage, 'arrow']], 'in the open the arrow finds the player');
+  const shut = fly();
+  shut.world.boxes.push(SCREEN);
+  let last = 99;
+  shut.run(1, () => { const a = shut.E.list.find(e => e.type === 'arrow'); if (a) last = a.body.pos.x; });
+  assert.equal(shut.of('player:damaged').length, 0, 'behind the desk it does not');
+  assert.ok(!shut.E.list.some(e => e.type === 'arrow') && last >= 19, 'the arrow ended at the desk: ' + last);
+  // a blot goes off at the player east of it; the one west of it stands behind the desk
+  const st = stage({ at: [21.4, 16.5] }), q = join(st, 'q', 17.3, 16.5);
+  st.world.boxes.push(SCREEN);
+  st.put('blot', 19.4, 16.5);
+  st.run(4, () => st.of('entity:burst').length > 0);
+  assert.deepEqual(st.of('player:damaged').map(h => [h.id, h.amount]), [['p', 3]]);
+  assert.equal(q.health, 20);
+});
