@@ -72,10 +72,15 @@ ${GLSL_PATTERNS}
 float gDist; vec3 gPat; float gDark; float gBlk;
 `;
 
-// After the shadow helpers: let uShadowK fade every directional shadow toward none.
+// After the shadow helpers: let uShadowK fade every directional shadow toward none. Once it has faded to
+// none (the night, the sun at the horizon) mix(1.0, shadow, 0.0) is exactly 1.0, so the soft shadow's 16
+// taps are not read at all (MEM_NEED: tests read them anyway).
 const SHADOW_FADE = /* glsl */`
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
-float memGetShadow(sampler2D sm, vec2 size, float bias, float radius, vec4 coord){ return mix(1.0, getShadow(sm, size, bias, radius, coord), uShadowK); }
+float memGetShadow(sampler2D sm, vec2 size, float bias, float radius, vec4 coord){
+  if (!MEM_NEED(uShadowK > 0.0)) return 1.0;
+  return mix(1.0, getShadow(sm, size, bias, radius, coord), uShadowK);
+}
 #define getShadow memGetShadow
 #endif
 `;

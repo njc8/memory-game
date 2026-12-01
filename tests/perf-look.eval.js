@@ -22,6 +22,10 @@
 //   post     the post pass reads the paper's grain and its edge of vision from a float target worked out
 //            once per size (post.js); before = define PAPER_INLINE (worked out every frame, as before).
 //            Speed: the post pass alone, offscreen.
+//   all      every change at once: before = the full shader, the paper inline and three's resolves, after =
+//            the frame as drawn now. Speed: the whole frame offscreen (world, hand or office, resolve, post),
+//            shadows held. Drawn in one page in interleaved rounds, this is the fair before and after on a
+//            shared Mac, where another page using the GPU can slow any one run by half.
 const THREE = await import('three');
 const q = new URLSearchParams(location.search);
 const MODE = q.get('mode') || 'story';
@@ -163,6 +167,11 @@ const CHANGES = {
   shader: { before: () => setShader(true), after: () => setShader(false) },
   resolve: { before: () => { redraw = () => oldFrame(null); }, after: () => { redraw = null; }, pass: framePass, sync: () => postOut },
   post: { before: () => setPostInline(true), after: () => setPostInline(false), pass: postPass, sync: () => postOut },
+  all: {
+    before: () => { setShader(true); setPostInline(true); redraw = () => oldFrame(null); },
+    after: () => { setShader(false); setPostInline(false); redraw = null; },
+    pass: framePass, sync: () => postOut,
+  },
 };
 const change = CHANGES[LOOK];
 if (!change) return { error: 'no change ' + LOOK };
@@ -251,6 +260,10 @@ if (MODE === 'story' && S) {
   // look out over the far sketch, then down at the painted ground at your feet
   P.pitch = 0.05; await sleep(600);
   await prove('day-far');
+  // the sun at the horizon: its shadow has faded to nothing (uShadowK 0)
+  game.time.t = 0.665; await sleep(2500);
+  out.notes.push('dusk: the sun at ' + game.time.t + ', shadows ' + (R.gl.shadowMap.autoUpdate ? 'drawn' : 'faded out'));
+  await prove('dusk');
   game.time.t = 0.82; await sleep(2500);
   await prove('night');
   // a cave: the deepest open air under the surface within reach
