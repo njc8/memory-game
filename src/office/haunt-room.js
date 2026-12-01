@@ -87,17 +87,18 @@ export function readRoom(office) {
     : { x: seat.x + fwd.x * 0.9, y: floorY + 1.2, z: seat.z + fwd.z * 0.9, w: 0.96, h: 0.6, normal: { x: -fwd.x, y: 0, z: -fwd.z }, right: { x: right.x, y: 0, z: right.z }, up: { x: 0, y: 1, z: 0 } };
   const deskTop = mine && Number.isFinite(mine.top) ? mine.top : floorY + 0.76;
 
-  // the furniture, and which box of it is my desk (the one the screen stands on)
+  // the furniture, and which box of it is my desk: the one the screen stands on (lane R's box is as tall as
+  // the computer, so only its footprint is used; the desk top is `deskTop`)
   const given = o.ground && Array.isArray(o.ground.boxes) ? o.ground.boxes.filter(b => b && fin(b.x0, b.z0, b.x1, b.z1)) : null;
   let deskBox = null;
   if (given) {
     let best = Infinity;
     for (const b of given) {
       const dx = Math.max(b.x0 - monitor.x, 0, monitor.x - b.x1), dz = Math.max(b.z0 - monitor.z, 0, monitor.z - b.z1);
-      const d = Math.hypot(dx, dz) + Math.abs((Number.isFinite(b.y1) ? b.y1 : deskTop) - deskTop);
+      const d = Math.hypot(dx, dz);
       if (d < best) { best = d; deskBox = b; }
     }
-    if (best > 0.6) deskBox = null;
+    if (best > 0.3) deskBox = null;
   }
   if (!deskBox) {
     // 2.2 m along the screen, 1.13 m front to back, the screen over its middle (the phase 3 desk)
@@ -119,6 +120,7 @@ export function readRoom(office) {
   let gap = pt(spots.gap);
   if (!gap) gap = inset({ x: seat.x - fwd.x * 9 - right.x * 9, y: floorY, z: seat.z - fwd.z * 9 - right.z * 9 }, 0.6);   // the back corner on the left
   gap.y = floorY;
+  const gapInside = pt(spots.gapInside);
   const fw = pt(spots.farWall);
   const farSide = fw ? wallOf(bounds, fw) : wallToward(bounds, seat, -right.x, -right.z);
   const farWall = { x: farSide.mid.x, y: (floorY + bounds.ceilY) / 2, z: farSide.mid.z, nx: farSide.nx, nz: farSide.nz, tx: farSide.tx, tz: farSide.tz, len: farSide.len, height: bounds.ceilY - floorY };
@@ -130,7 +132,7 @@ export function readRoom(office) {
   aisle = aisle.map(p => ({ x: p.x, y: floorY, z: p.z }));
 
   const others = Array.isArray(o.desks) ? o.desks.filter(d => d && !d.mine && d.monitor && fin(d.monitor.x, d.monitor.y, d.monitor.z)).map(d => ({ ...d.monitor, i: d.i })) : [];
-  return { bounds, floorY, seat, chair, fwd, right, monitor, deskTop, deskBox, boxes, tray, aisle, gap, farWall, blinds, others, real: !!(o.bounds && o.ground) };
+  return { bounds, floorY, seat, chair, fwd, right, monitor, deskTop, deskBox, boxes, tray, aisle, gap, gapInside, farWall, blinds, others, real: !!(o.bounds && o.ground) };
 }
 
 // ---------------------------------------------------------------- a way across the floor
@@ -424,7 +426,9 @@ export function sheepWalk(room) {
   for (let d = 0; d <= len; d += 0.1) { const p = along(way, d); if (Math.hypot(p.x - room.chair.x, p.z - room.chair.z) <= 2) { stop = d; break; } }
   const pts = resample(way, 0.2).filter(p => p.d <= stop + 1e-6);
   if (pts.length < 2) pts.push({ ...along(way, stop), d: stop });
-  return { way: pts.map(p => ({ x: p.x, z: p.z })), from: { x: room.gap.x, z: room.gap.z }, stop: pts[pts.length - 1] };
+  // it starts a step inside the gap, out of sight, when the room says where that is
+  const head = room.gapInside ? [{ x: room.gapInside.x, z: room.gapInside.z }] : [];
+  return { way: [...head, ...pts.map(p => ({ x: p.x, z: p.z }))], from: { x: room.gap.x, z: room.gap.z }, stop: pts[pts.length - 1] };
 }
 // Beside the chair, on whichever side is clear (the left first), a little behind it.
 export function sheepBed(room) {

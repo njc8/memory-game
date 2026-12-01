@@ -12,7 +12,7 @@ function bigOffice() {
   const desks = [], boxes = [];
   for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) {
     const cx = 103.5 + col * 4.5, cz = 202.6 + row * 3.6, i = row * 4 + col, mine = row === 0 && col === 1;
-    boxes.push({ x0: cx - 1.1, y0: 30, z0: cz - 0.57, x1: cx + 1.1, y1: 30.76, z1: cz + 0.57 });
+    boxes.push({ x0: cx - 1.1, y0: 30, z0: cz - 0.57, x1: cx + 1.1, y1: 31.54, z1: cz + 0.57 });   // as tall as the computer
     desks.push({
       i, row, col, mine, top: 30.76, seat: { x: cx, y: 31.18, z: cz + 0.95, yaw: 0 },
       monitor: { x: cx, y: 31.2, z: cz + 0.02, w: 0.96, h: 0.6, normal: { x: 0, y: 0, z: 1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } },
