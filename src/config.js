@@ -50,7 +50,9 @@ export function configFor(launch = parseLaunch(''), { debug = false } = {}) {
     day: { length: 450, start: 0.3 },      // 5 min of day + 2.5 min of night; start = time-of-day fraction at a new world
     render: { pixelRatioMax: 1.25, viewChunks: 7, paint: [9, 23], sketch: [40, 88], fov: 70 },
     // Multiplayer has no night monsters; a client spawns nothing itself (its creatures come from the host).
-    mobs: { hostileCap: multi ? 0 : 10, passiveCap: launch.mode === 'join' ? 0 : 24, despawnDistance: 80 },
+    // hordeEvery: seconds between two monsters of a horde (the story's fight) while it is short of its number;
+    // hordeClear: a horde monster never appears closer than this to a player.
+    mobs: { hostileCap: multi ? 0 : 10, passiveCap: launch.mode === 'join' ? 0 : 24, despawnDistance: 80, hordeEvery: 0.3, hordeClear: 6 },
     combat: { attackCooldown: 0.4, reach: 3.5, knockback: 6 },
     // One save per world: the story island and the hosted world never overwrite each other. A client never saves.
     // The story save is v2: story mode v2 (phase 3) changed the island (the kid's mine, the meadow pad) and the

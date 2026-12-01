@@ -26,9 +26,9 @@ const { createEntities } = await import('../src/entities/entities.js');
 
 const GROUND = 10;     // grass at y = 10, feet stand at y = 11
 
-function flatWorld() {
-  const w = new World({ sx: 32, sy: 24, sz: 32, chunk: 16, sea: 4 }, 1);
-  for (let z = 0; z < 32; z++) for (let x = 0; x < 32; x++) {
+function flatWorld(size = 32) {
+  const w = new World({ sx: size, sy: 24, sz: size, chunk: 16, sea: 4 }, 1);
+  for (let z = 0; z < size; z++) for (let x = 0; x < size; x++) {
     for (let y = 0; y < GROUND; y++) w.setRaw(x, y, z, BLOCK.stone.id);
     w.setRaw(x, GROUND, z, BLOCK.grass.id);
   }
@@ -354,8 +354,8 @@ test('rayBox hits, misses and respects range', () => {
 // A game shaped like the one main.js builds, around the real manager, spawner and authority. The view is a
 // stand-in (the real one needs WebGL); everything a test wants to look at is written down on the stage.
 const DT = 1 / 60;
-function stage({ at = [16.5, 16.5], held = 'wood_sword' } = {}) {
-  const world = flatWorld();
+function stage({ at = [16.5, 16.5], held = 'wood_sword', size = 32 } = {}) {
+  const world = flatWorld(size);
   world.spawn = { x: 16.5, y: GROUND + 1, z: 16.5, yaw: 0 };
   const bus = new Events(), P = CONFIG.player;
   const me = {
@@ -577,4 +577,58 @@ test('manager: a client mirroring the host sees the swell rise and the burst spl
   assert.equal(client.erased.length, 1, 'its own colour is blotted out too');
   assert.equal(client.me.health, 20);
   assert.equal(client.edits, 0);
+});
+
+// The horde's own rules are tested on the spawner (tests/entities-spawner.test.js); these are the two things
+// only the manager can show: real hits on real monsters, and the dawn.
+const KINDS = ['zombie', 'skeleton', 'spider', 'blot'];
+const isMonster = e => TYPES[e.type].kind === 'monster';
+const FAR = { x: 72.5, z: 72.5 };        // a horde point too far from the player for its monsters to wake
+
+test('manager: with twoHits each of the horde goes down to two hits of the wooden sword, and the kill is yours', () => {
+  const st = stage({ size: 96 });
+  assert.equal(st.E.horde({ types: KINDS, alive: 8, around: FAR, ring: [6, 12], twoHits: true }), true);
+  st.run(4);
+  const mine = st.E.list.filter(isMonster);
+  assert.deepEqual(KINDS.map(k => mine.filter(e => e.type === k).length), [2, 2, 2, 2]);
+  for (const kind of KINDS) {
+    const e = mine.find(m => m.type === kind);
+    assert.equal(e.health, 2 * items.damageOf('wood_sword'), kind);
+    assert.equal(st.game.authority.attackEntity('p', e.id), true);
+    assert.ok(!e.dying && e.health > 0, kind + ' is still up after one hit');
+    st.run(CONFIG.combat.attackCooldown + 0.05);
+    assert.equal(st.game.authority.attackEntity('p', e.id), true);
+    assert.ok(e.dying, kind + ' is beaten by the second');
+    st.run(CONFIG.combat.attackCooldown + 0.05);
+  }
+  assert.deepEqual(st.of('entity:died').map(d => [d.type, d.by]), KINDS.map(k => [k, 'p']));
+  st.run(3);
+  assert.equal(st.E.list.filter(isMonster).length, 8, 'and the horde has filled the gaps');
+});
+
+test('manager: a horde keeps its monsters through the day; stop it and the sun takes them', () => {
+  const st = stage({ size: 96 });
+  st.night = false;
+  st.E.horde({ types: KINDS, alive: 6, around: FAR, ring: [6, 12] });
+  st.run(4);
+  const mine = st.E.list.filter(isMonster);
+  assert.equal(mine.length, 6, 'it spawns by day');
+  const wild = st.put('zombie', 40.5, 40.5);            // not the horde's: put there by hand
+  st.run(6);
+  assert.ok(wild.gone, 'an ordinary monster still dissolves in the light');
+  assert.ok(mine.every(e => !e.gone && e.state !== 'dissolve'), 'the horde does not');
+  assert.equal(st.E.horde(null), false);
+  st.run(0.1);
+  assert.ok(mine.every(e => e.state === 'dissolve'), 'ordinary again');
+  st.run(5);
+  assert.equal(st.E.list.length, 0);
+  assert.equal(st.of('entity:died').length, 0, 'nobody beat them, so nothing counts on a tally');
+});
+
+test('manager: a client leaves the horde to the host', () => {
+  const st = stage({ size: 96 });
+  st.E.applySnapshot([]);
+  assert.equal(st.E.horde({ types: KINDS, alive: 6, around: FAR, ring: [6, 12] }), false);
+  st.run(3);
+  assert.equal(st.E.list.length, 0);
 });

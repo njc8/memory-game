@@ -1,6 +1,6 @@
 // Lane E entry point: animals, night monsters, arrows and remote-player models.
 // createEntities(game) -> { update(dt), list, raycast, damage, occupies, spawn, remove, get, stats,
-//   interact, setName, snapshot, applySnapshot, upsertPlayer, removePlayer }
+//   interact, setName, horde, snapshot, applySnapshot, upsertPlayer, removePlayer }
 // A second argument is for tests only: {view} stands in for view.js (which needs WebGL), so the whole manager
 // runs in node (tests/entities-ai.test.js), and {rand} replaces Math.random.
 //
@@ -15,7 +15,7 @@
 //
 // Phase 4 (lane E2): the spider and the blot (ai.js decides, this file carries it out). A blot's burst emits
 // entity:burst {x, y, z} on the bus, on the host and, from the snapshot, on every client: the net does not
-// need to replay it.
+// need to replay it. horde(opts) is the story's fight (spawner.js).
 //
 // Entities are plain data (multiplayer will send {id, type, x, y, z, yaw, health, state} snapshots):
 //   { id: 'e17', type, body (makeBody), yaw, health, maxHealth, state, stateT, target, mesh: null,
@@ -533,7 +533,7 @@ export function createEntities(game, opts = {}) {
 
       // Nightmares end at dawn wherever they are, even out of reach of every player.
       if (T.kind === 'monster') {
-        if (!night && e.state !== 'dissolve') beginDissolve(e);
+        if (!night && e.state !== 'dissolve' && !spawner.holds(e)) beginDissolve(e);    // a horde keeps its own through the day
         if (e.state === 'dissolve') {
           e.frozen = false;
           if (!e.body.onGround) physics(e, T, dt);      // caught in the air (a spider mid-leap): it comes down as it goes
@@ -588,6 +588,10 @@ export function createEntities(game, opts = {}) {
     update, raycast, damage, occupies, spawn, remove,
     get: id => byId.get(id) || null,
     interact, setName,
+    // The story's fight: horde({types, alive, around: {x, z}, ring: [rmin, rmax], twoHits}) keeps that many
+    // monsters of those kinds alive around a point until horde(null); call it again to change the options.
+    // The rules are at the top of spawner.js. A client's creatures are the host's, so there it does nothing.
+    horde: o => (mirror ? false : spawner.horde(o)),
     // host: the creatures as plain data, about 10 times a second
     snapshot: () => snapshotOf(list),
     // client: mirror the host's creatures (create, move, remove); this machine stops spawning its own
