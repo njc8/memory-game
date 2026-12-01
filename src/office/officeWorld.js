@@ -30,8 +30,9 @@
 //                            forward plays its change (the blinds glow, the flower grows, the lamp flickers
 //                            out and the paint drips); any other jump, or opts.instant, sets it at once.
 //                            Returns a Promise that resolves when the step has played. From stage 4 the
-//                            strip lights rest off; at stage 5 the other screens show the island. Stage 5
-//                            otherwise keeps stage 4's room: its change is the peel, which props.peel drives.
+//                            strip lights rest off and so do the other screens; at stage 5 those show the
+//                            island. Stage 5 otherwise keeps stage 4's room: its change is the peel, which
+//                            props.peel drives.
 //   props.blindsGlow(v)      0..1 warm light through the blinds (and leaves drifting in while it is strong)
 //   props.cupFlower(on, o?)  the flower grows out of the pencil cup (o.instant to skip the growing)
 //   props.drips(v)           0..1 paint running from under the screen onto the keyboard

@@ -268,8 +268,10 @@ test('the stages only ever add to the room, and the chair looks at the screen', 
   // from the dark (stage 4) on the strip lights stay off; before it they rest on
   assert.deepEqual(O.STAGES.map(st => st.rows), [true, true, true, true, false, false]);
   assert.ok(O.STAGE_MOVES[4].some(([prop, to]) => prop === 'rows' && !to));
-  // the other screens rest on the inbox until the morning (stage 5), when they all show the island
-  assert.deepEqual(O.STAGES.map(st => st.monitors), ['inbox', 'inbox', 'inbox', 'inbox', 'inbox', 'island']);
+  // the other screens rest on the inbox, go out with every other light in the dark (stage 4: the room is
+  // lit only by your own screen), and all show the island once it is morning (stage 5)
+  assert.deepEqual(O.STAGES.map(st => st.monitors), ['inbox', 'inbox', 'inbox', 'inbox', 'off', 'island']);
+  assert.ok(O.STAGE_MOVES[4].some(([prop, to]) => prop === 'monitors' && to === 'off'));
   assert.ok(O.STAGE_MOVES[5].some(([prop, to]) => prop === 'monitors' && to === 'island'));
   // the screen faces the chair, near the middle of the seated view
   const S = O.SCREEN, E = O.SEAT;
