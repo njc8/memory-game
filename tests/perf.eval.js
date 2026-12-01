@@ -19,6 +19,10 @@
 //   gpuBy      per render pass {mean, p95, max} ms on the GPU: shadow, island, view (the office screens'
 //              live island), office, hand, post, other
 //   calls, tris (island or office pass), built (columns meshed), heapMBs (JS heap growth per second), gcs
+//   sat        the real cost of one frame's drawing, which vsync hides: renderer.render is called k times per
+//              animation frame (k doubling from 4 until the frame interval is five vsyncs or more, so the GPU runs
+//              flat out and at its full clock) and {k, ms} is the median interval / k. The GPU timer above
+//              reads the time at whatever clock the GPU chose for a vsync-capped frame, so compare `sat`
 //   compiles   shader programs linked while measuring (each one a hitch the first time a look is drawn);
 //              the time spent waiting on them is the cpu label 'compile'
 const q = new URLSearchParams(location.search);
@@ -29,6 +33,7 @@ const PICK = (q.get('perf') || '').split(',').filter(Boolean);
 // 'frame': one GPU timer over the whole frame (the default: a timer query boundary can split a render pass
 // on the Mac's GPU, so per-pass timing adds cost of its own); 'pass': one per render pass, for attribution
 const GPU_MODE = q.get('perfGpu') || 'frame';
+const SAT = q.get('perfSat') !== '0';
 const R = game.renderer, gl = R.gl, ctx = gl.getContext(), P = game.localPlayer;
 const out = { mode: MODE, sec: SEC, ratioMax: game.config.render.pixelRatioMax, size: [innerWidth, innerHeight], scenes: {}, notes: [] };
 const until = async (fn, ms = 5000, step = 50) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(step); } return null; };
@@ -199,6 +204,24 @@ async function measure(sec = SEC) {
     top, cpu, gpuBy,
   };
 }
+async function intervalWith(k, sec) {
+  const one = R.render;
+  if (k > 1) R.render = function (...a) { for (let i = 0; i < k; i++) one.apply(this, a); };
+  const ts = [];
+  await new Promise(res => { const t0 = performance.now(); const f = t => { ts.push(t); if (performance.now() - t0 < sec * 1000) rawRAF(f); else res(); }; rawRAF(f); });
+  R.render = one;
+  const d = ts.slice(2).map((t, i) => t - ts[i + 1]).sort((a, b) => a - b);
+  return d[Math.floor(d.length / 2)];
+}
+async function saturate(sec = 2) {
+  const vsync = await intervalWith(1, 0.6);
+  let k = 4, interval = 0;
+  for (; k <= 256; k *= 2) {
+    interval = await intervalWith(k, sec);
+    if (interval > vsync * 5) break;           // the interval comes in whole vsyncs: five or more keep that under 10%
+  }
+  return { k, ms: r2(interval / k), interval: r2(interval), vsync: r2(vsync) };
+}
 // a scene: set it up, then for each ratio: prepare (a walk restarts from its start), measure, screenshot
 const effRatio = d => Math.min(d, game.config.render.pixelRatioMax);
 async function scene(name, setup, each) {
@@ -214,6 +237,7 @@ async function scene(name, setup, each) {
       if (each) stop = await each(ctxS, d);
       await sleep(400);
       res['dpr' + d] = await measure();
+      if (SAT) res['dpr' + d].sat = await saturate();
       if (typeof stop === 'function') await stop();
       await shot('perf-' + name + '-dpr' + d);
     }
