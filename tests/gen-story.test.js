@@ -292,10 +292,12 @@ eachSeed('no torch burns in or near the house: none within 8 blocks', seed => {
   const { world, res } = story(seed), h = res.house, c = res.info.cabin;
   const LIGHTS = new Set(BLOCKS.filter(b => b && b.emit > 0).map(b => b.id));
   assert.ok(LIGHTS.has(BLOCK.torch.id) && LIGHTS.has(BLOCK.lantern.id));
-  // 8 blocks out from the walls on every side, from 8 under the yard up to the sky
+  // 8 blocks out from the walls on every side, from 8 under the yard up to the sky (the kid's mine, deep
+  // under the meadow, keeps its torches farther off than that)
   for (let y = c.y - 8; y < world.sy; y++) for (let z = h.z0 - 8; z <= h.z1 + 8; z++) for (let x = h.x0 - 8; x <= h.x1 + 8; x++) {
     assert.ok(!LIGHTS.has(world.get(x, y, z)), 'seed ' + seed + ': a ' + BLOCKS[world.get(x, y, z)].key + ' at ' + [x, y, z]);
   }
+  for (const t of res.mine.torches) assert.ok(Math.max(h.x0 - t.x, t.x - h.x1, h.z0 - t.z, t.z - h.z1, c.y - t.y) > 8, 'a mine torch near the house');
   assert.equal(c.torch, undefined);
   assert.equal(c.doorTorch, undefined);
   // the log by the door is still there, with nothing on it
