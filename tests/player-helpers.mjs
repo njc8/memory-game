@@ -33,6 +33,7 @@ export function fakeInput() {
     pressed: c => edges.has(c), clicked: b => clicks.has(b),
     tap(code) { this.keys[code] = true; edges.add(code); },
     click(b) { this.buttons[b] = true; clicks.add(b); },
+    release(b) { this.buttons[b] = false; },
     endFrame() { edges.clear(); clicks.clear(); this.wheel = 0; this.lookDelta.x = this.lookDelta.y = 0; },
   };
 }

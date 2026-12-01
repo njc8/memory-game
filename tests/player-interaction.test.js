@@ -6,6 +6,7 @@ import { items } from '../src/items/items.js';
 import { createInventory } from '../src/items/inventory.js';
 import { BLOCK, BLOCKS, AIR } from '../src/world/blocks.js';
 import { CONFIG } from '../src/config.js';
+import { createMemories } from '../src/items/memories.js';
 import { flatWorld, makeGame, run, DT } from './player-helpers.mjs';
 
 // The player stands at (16.5, 10, 16.5) looking straight along -z at a wall of `wall` blocks at z = 14,
@@ -208,6 +209,118 @@ test('place: right click puts the held block in front of the face; holding repea
   assert.equal(s.game.sounds.filter(x => x.name === 'place').length, 3);
 });
 
+// ---------------------------------------------------------------- clicks made for trackpads
+test('a block in hand: a left press places it exactly as a right press does, repeat and all', () => {
+  const trace = button => {
+    const s = setup({ held: 'oak_planks' });
+    s.p.body.pos.z = 18.5; s.game.renderer.camera.position.z = 18.5;    // step back from the wall
+    s.inp.click(button);
+    run(s.game, DT, { interaction: s.it });
+    assert.equal(s.world.get(16, 11, 15), BLOCK.oak_planks.id, button + ': down at once');
+    run(s.game, 0.18, { interaction: s.it });
+    assert.equal(s.world.get(16, 11, 16), AIR, button + ': not yet');
+    run(s.game, 0.06, { interaction: s.it });
+    assert.equal(s.world.get(16, 11, 16), BLOCK.oak_planks.id, button + ': repeats at 0.22 s');
+    run(s.game, 0.72, { interaction: s.it });
+    assert.equal(s.world.get(16, 11, 17), BLOCK.oak_planks.id);
+    assert.equal(s.world.get(16, 11, 18), AIR, button + ': never into the player');
+    s.inp.release(button);
+    run(s.game, 0.3, { interaction: s.it });
+    return { fx: s.fx.calls, sounds: s.game.sounds, swings: s.swings, wall: s.world.get(16, 11, 14) };
+  };
+  const left = trace('left'), right = trace('right');
+  assert.deepEqual(left, right, 'the same blocks, pops, chips, sounds and swings at the same moments');
+  assert.equal(left.sounds.filter(x => x.name === 'place').length, 3);
+  assert.equal(left.swings.length, 3);
+  assert.equal(left.wall, BLOCK.dirt.id);
+});
+
+test('a block in hand: a two-second left hold breaks nothing, not even a flower', () => {
+  const s = setup({ held: 'oak_planks' });
+  holdLeft(s);
+  run(s.game, 2, { interaction: s.it, each: () => assert.equal(s.it.breaking, null) });
+  assert.equal(s.world.get(16, 11, 14), BLOCK.dirt.id, 'the wall stands (dirt by hand would be gone in 0.5 s)');
+  assert.equal(s.world.get(16, 11, 15), BLOCK.oak_planks.id, 'the press placed the block instead');
+  assert.equal(breaks(s).length, 0);
+  assert.ok(!s.fx.calls.some(c => c[0] === 'setBreaking' && c[1]), 'no cracks');
+  assert.ok(!s.game.sounds.some(x => x.name === 'hit' || x.name === 'break'), 'no mining sounds');
+
+  const f = setup({ held: 'cobblestone' });
+  f.world.setRaw(16, 10, 15, BLOCK.flower_red.id);
+  f.game.renderer.camera.rotation.set(-0.9, 0, 0);
+  f.inp.click('left');
+  run(f.game, 0.5, { interaction: f.it });
+  assert.equal(f.world.get(16, 10, 15), BLOCK.flower_red.id, 'a one-click block is safe too');
+});
+
+test('a tool, any other thing, or nothing in hand: left hold breaks, and never places', () => {
+  for (const [held, seconds] of [[null, 0.5], ['stick', 0.5], ['wood_sword', 0.5], ['wood_shovel', 0.25]]) {
+    const s = setup({ held });
+    holdLeft(s);
+    run(s.game, seconds - 0.05, { interaction: s.it });
+    assert.equal(s.world.get(16, 11, 14), BLOCK.dirt.id, held + ': not yet');
+    run(s.game, 0.1, { interaction: s.it });
+    assert.equal(s.world.get(16, 11, 14), AIR, held + ': dirt is gone after ' + seconds + ' s');
+    assert.equal(s.world.get(16, 11, 15), AIR, held + ': nothing placed');
+    assert.ok(!s.fx.calls.some(c => c[0] === 'popBlock' && c[5] === true));
+  }
+});
+
+test('a creature is hit by a left click with a block in hand, and nothing is placed', () => {
+  const s = setup({ held: 'oak_planks' });
+  const hits = [], asked = [];
+  const sheep = { id: 'sheep-1', type: 'sheep' };
+  // the sheep stands 1 m away, in front of the wall (1.5 m): a block could be placed against the wall behind it
+  s.game.entities = { raycast: () => ({ entity: sheep, dist: 1 }), damage: (id, n) => { hits.push([id, n]); return true; }, occupies: () => false, interact: (...a) => asked.push(a) };
+  s.inp.click('left');
+  run(s.game, DT, { interaction: s.it });
+  assert.equal(s.it.target.kind, 'entity');
+  assert.deepEqual(hits, [['sheep-1', 1]], 'a block hits like a bare hand');
+  assert.ok(s.game.sounds.some(x => x.name === 'swing'));
+  run(s.game, 1, { interaction: s.it });                 // still holding, the sheep still in the crosshair
+  assert.equal(hits.length, 1, 'one hit per click');
+  assert.deepEqual(asked, [], 'naming stays on the right button');
+  assert.equal(s.world.get(16, 11, 15), AIR);
+  assert.ok(!s.game.sounds.some(x => x.name === 'place'));
+});
+
+test('a left press keeps its job: a block that lands in the hand mid-hold is not put straight back', () => {
+  const s = setup();
+  for (let x = 0; x < 32; x++) for (let y = 10; y <= 13; y++) s.world.setRaw(x, y, 13, BLOCK.dirt.id);   // a wall two thick
+  s.game.memories = createMemories(s.game);              // the real thing: a new memory goes into the first empty slot
+  holdLeft(s);
+  run(s.game, 0.6, { interaction: s.it });
+  assert.equal(s.world.get(16, 11, 14), AIR, 'broken by hand');
+  assert.equal(s.p.inventory.held(), 'dirt', 'and it landed in the hand');
+  run(s.game, 2, { interaction: s.it });
+  assert.equal(s.world.get(16, 11, 14), AIR, 'the same hold does not place it back');
+  assert.equal(s.world.get(16, 11, 13), BLOCK.dirt.id, 'and breaks nothing more with a block in hand');
+  assert.equal(s.it.breaking, null);
+  s.inp.release('left'); run(s.game, DT, { interaction: s.it });
+  s.inp.click('left'); run(s.game, DT, { interaction: s.it });
+  assert.equal(s.world.get(16, 11, 14), BLOCK.dirt.id, 'a new press places it');
+
+  // the other way round: letting go of the block (Q) while placing does not start breaking
+  s.inp.tap('KeyQ');
+  run(s.game, 2, { interaction: s.it });
+  assert.equal(s.p.inventory.held(), null);
+  assert.equal(s.world.get(16, 11, 14), BLOCK.dirt.id);
+  assert.equal(s.it.breaking, null);
+  s.inp.release('left'); run(s.game, DT, { interaction: s.it });
+  holdLeft(s); run(s.game, 0.6, { interaction: s.it });
+  assert.equal(s.world.get(16, 11, 14), AIR, 'a new press with an empty hand breaks');
+});
+
+test('a block in hand and nothing in the crosshair: a left click is still a swipe at the air', () => {
+  const s = setup({ held: 'oak_planks' });
+  s.game.renderer.camera.rotation.set(1.2, 0, 0);        // up at the sky
+  s.inp.click('left');
+  run(s.game, DT, { interaction: s.it });
+  assert.equal(s.it.target, null);
+  assert.equal(s.swings.length, 1);
+  assert.ok(s.game.sounds.some(x => x.name === 'swing'));
+});
+
 test('place: tall grass gives way; non-block items place nothing', () => {
   const s = setup({ held: 'cobblestone' });
   s.world.setRaw(16, 10, 15, BLOCK.tall_grass.id);
@@ -246,6 +359,21 @@ test('signs: right click writes on one, Shift + right click places; lanterns are
   run(l.game, DT, { interaction: l.it });
   assert.deepEqual(l.notes, [], 'no special interaction on a lantern');
   assert.equal(l.world.get(16, 11, 15), BLOCK.oak_planks.id);
+});
+
+test('signs: writing stays on the right button; a left press with a block in hand places against the sign', () => {
+  const s = setup({ wall: 'sign', held: 'oak_planks' });
+  s.inp.click('left');
+  run(s.game, DT, { interaction: s.it });
+  assert.deepEqual(s.notes, [], 'the editor does not open');
+  assert.equal(s.world.get(16, 11, 15), BLOCK.oak_planks.id);
+  assert.equal(s.world.get(16, 11, 14), BLOCK.sign.id);
+
+  const e = setup({ wall: 'sign' });                       // an empty hand still breaks a sign (1 s by hand)
+  holdLeft(e);
+  run(e.game, 1.1, { interaction: e.it });
+  assert.equal(e.world.get(16, 11, 14), AIR);
+  assert.deepEqual(e.notes, []);
 });
 
 test('placing a sign opens the editor for it right away', () => {

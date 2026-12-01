@@ -2,13 +2,23 @@
 // pick block and writing on signs. Shared state changes only through game.authority. No three.js
 // import, so node tests drive it with the real authority and world.
 //
-//   Left (hold)     break the targeted block; progress += dt / breakTime(block, tool, config.creative)
-//   Left (click)    hit the targeted entity (or swipe at the air); other players only while PvP is on
-//   Right           place the held block (repeats every 0.22 s while held); on a sign, write on it;
-//                   on a creature, game.entities.interact (a sheep asks for a name)
-//   Shift + Right   place even on a sign. Placing a sign opens its editor straight away.
-//   Middle          pick the targeted block into your hand, if remembered
-//   1-9, wheel, Q   choose a hotbar slot; empty the selected slot (it stays remembered)
+// The clicks are made for trackpads (docs/STORY.md "Clicks, the satchel and chests"): only writing on a sign
+// and naming a sheep need a right click. Story mode and multiplayer follow the same rules.
+//
+//   Holding a block   Left or Right places it (repeats every 0.22 s while held). Left never breaks anything.
+//   Holding a tool, any other thing, or nothing
+//                     Left (hold) breaks the targeted block; progress += dt / breakTime(block, tool,
+//                     config.creative). Right places nothing.
+//                     A left press keeps the job it went down with. When the hand changes between a block and
+//                     not a block while the button is held (the block you just broke lands in an empty hand),
+//                     that press does nothing more: it never puts the block straight back.
+//   A creature        Left (click) always hits it, whatever is held (other players only while PvP is on); with
+//                     nothing in the crosshair it is a swipe at the air. Right: game.entities.interact (a sheep
+//                     asks for a name).
+//   A sign            Right writes on it. Left with a block in hand places against it, as Shift + Right does.
+//                     Placing a sign opens its editor straight away.
+//   Middle            pick the targeted block into your hand, if remembered
+//   1-9, wheel, Q     choose a hotbar slot; empty the selected slot (it stays remembered)
 //
 // Story mode: nothing here runs in the office layer or while a cinema move or wipe holds the player.
 // After the ending the office desk stands in the meadow (places.meadowDesk): a left or right click on it
@@ -17,7 +27,7 @@ import { BLOCKS, breakInfo } from '../world/blocks.js';
 import { raycastVoxels } from '../world/raycast.js';
 
 const HIT_EVERY = 0.22;        // seconds between mining ticks (sound + swing)
-const PLACE_EVERY = 0.22;      // seconds between placements while right is held
+const PLACE_EVERY = 0.22;      // seconds between placements while a button is held
 const NEXT_BLOCK_DELAY = 0.15; // pause after breaking a block before the next one starts
 const INSTANT = 0.05;          // blocks this quick (flowers, grass, torches) break on a single click
 
@@ -83,12 +93,15 @@ export function createInteraction(game) {
   const swing = () => { if (game.hand && game.hand.swing) game.hand.swing(); };
   const heldKey = p => (p.inventory && p.inventory.slots[p.inventory.selected]) || null;
   const toolOf = key => (key && game.items && game.items.toolOf ? game.items.toolOf(key) : null);
+  const blockOf = key => (key && game.items ? game.items.blockOf(key) : null);   // the block a held thing places, or null
   const shiftHeld = inp => !!(inp.keys.ShiftLeft || inp.keys.ShiftRight);
 
   let dir = null;
   let breaking = null;                                  // { x, y, z, id, progress, tick }
   const crackFx = { x: 0, y: 0, z: 0, progress: 0 };    // reused object handed to effects.setBreaking
   let nextBlockDelay = 0, placeTimer = 0, highlightKey = '';
+  // The left press in progress: a placing press or a breaking press, by what the hand held when it went down.
+  let leftDown = false, leftPlaces = false;
 
   const interaction = { target: null, desk: false, update, clear, get breaking() { return breaking; } };
 
@@ -111,6 +124,7 @@ export function createInteraction(game) {
     interaction.desk = false;
     setHighlight(null);
     placeTimer = 0; nextBlockDelay = 0;
+    leftDown = false;
   }
   if (game.bus) {
     game.bus.on('mode', ({ mode }) => { if (mode !== 'play') clear(); });
@@ -197,8 +211,9 @@ export function createInteraction(game) {
   }
 
   // ---------------------------------------------------------------- breaking
-  function mine(p, inp, dt) {
-    const held = inp.buttons.left || inp.clicked('left');
+  // `placing`: the hand holds a block, so the left button puts it down (see use) and never breaks.
+  function mine(p, inp, dt, placing) {
+    const held = leftDown && !leftPlaces && !placing;
     const t = interaction.target;
     if (!held) { nextBlockDelay = 0; stopBreaking(); return; }
     if (!t || t.kind !== 'block') { stopBreaking(); return; }
@@ -251,28 +266,29 @@ export function createInteraction(game) {
     if (game.openOverlay && game.openOverlay('note') && game.notes && game.notes.openEditor) game.notes.openEditor(x, y, z);
   };
 
-  function use(p, inp, dt) {
-    const click = inp.clicked('right');
-    if (!inp.buttons.right && !click) { placeTimer = 0; return; }
-    if (click) placeTimer = 0;
+  // `key` is the held thing and `blockId` the block it places (null for a tool, any other thing or nothing).
+  // A held block goes down on a left press too: the same path and the same repeat as the right button.
+  function use(p, inp, dt, key, blockId) {
+    const rightClick = inp.clicked('right'), right = inp.buttons.right || rightClick;
+    const left = leftDown && leftPlaces && blockId != null, leftClick = left && inp.clicked('left');
+    if (!right && !left) { placeTimer = 0; return; }
+    if (rightClick || leftClick) placeTimer = 0;
     placeTimer -= dt;
     if (placeTimer > 0) return;
     placeTimer = PLACE_EVERY;
 
     const t = interaction.target;
-    if (t && t.kind === 'entity') {
+    if (t && t.kind === 'entity') {                       // a left click on a creature is a hit (see attack)
       const ents = game.entities;
-      if (click && ents && ents.interact) ents.interact(t.entity.id, p.id);
+      if (rightClick && ents && ents.interact) ents.interact(t.entity.id, p.id);
       return;
     }
     if (!t || t.kind !== 'block') return;
     const hit = BLOCKS[t.id];
-    if (hit.key === 'sign' && !shiftHeld(inp)) {
-      if (click) write(t.x, t.y, t.z);
+    if (hit.key === 'sign' && right && !shiftHeld(inp)) { // writing stays on the right button
+      if (rightClick) write(t.x, t.y, t.z);
       return;
     }
-    const key = heldKey(p);
-    const blockId = key && game.items ? game.items.blockOf(key) : null;
     if (blockId == null) return;
     // Tall grass gives way to the new block instead of the block landing in front of it.
     const [x, y, z] = hit.replaceable ? [t.x, t.y, t.z] : [t.px, t.py, t.pz];
@@ -300,17 +316,26 @@ export function createInteraction(game) {
     A.setSlot(p.id, sel, key);
   }
 
+  // Once a frame: is the left button down, and which job did this press go down with.
+  function track(inp, placing) {
+    const down = inp.buttons.left || inp.clicked('left');
+    if (down && (inp.clicked('left') || !leftDown)) leftPlaces = placing;
+    leftDown = down;
+  }
+
   function update(dt) {
     const p = game.localPlayer, inp = game.input;
     if (!p || !inp || p.dead) { clear(); return; }
     if ((game.layer && game.layer !== 'game') || (game.cinema && game.cinema.active)) { clear(); return; }
     hotbar(p, inp);
     retarget(p);
+    const key = heldKey(p), blockId = blockOf(key);
+    track(inp, blockId != null);
     if (aimsAtDesk()) { useDesk(inp); return; }
     interaction.desk = false;
-    mine(p, inp, dt);
+    mine(p, inp, dt, blockId != null);
     attack(p, inp);
-    use(p, inp, dt);
+    use(p, inp, dt, key, blockId);
     pick(p, inp);
   }
 
