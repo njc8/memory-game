@@ -243,8 +243,14 @@ After the last chapter comes the ending: the window will not close.
   When a step is done it gets a crayon tick and the next one slides in.
   Nothing waits until you are stuck.
 - **The crayon ring (new):** the exact thing to act on (the trunk, the dark flecks, the sketched blocks, the chest) is circled in wobbly crayon in the world.
+  In chapter 5 it circles the mouth of the right cave, big enough to read from across the meadow, until you are past it.
   If it is out of view, a crayon arrow at the edge of the screen points the way to turn.
-- **The painted path:** as in v2, the ground toward the goal brightens into colour.
+  While a crayon trail shows, the arrow points at the trail's next stretch instead (never at a far place behind a hill), and when that stretch is in view there is no arrow.
+- **The crayon trail (new):** whenever a step sends you somewhere (the tree, the old chest, the cave's doorway) and whenever the night calls you back to your house, the way is drawn on the ground in the ring's red crayon: hand-drawn dashes with a small arrowhead every few blocks.
+  It shows the next twenty blocks ahead of you and follows you as you go; stray a few blocks off it and it finds the way again from where you are.
+  It lies on the ground and climbs the steps, reads on grass that is already in colour, by day and by night, and never shows through a wall.
+  Never in the office.
+- **The painted path:** as in v2, the ground toward the goal brightens into colour, under the trail.
 - **In the satchel:** when the step is "press E, click the planks", the planks are circled too.
 - **The tallies (chapter 4):** four crayon tallies under the goal, one per kind of monster.
 
@@ -256,7 +262,7 @@ After the last chapter comes the ending: the window will not close.
 | 2 | making | Make planks, then a wooden pickaxe. | Press E. / Click the planks. / Click the wooden pickaxe. | the pickaxe is in your hand | "I used to be good at this." |
 | 3 | a place of your own | Build a little house of your own before dark, and light it. | Hold left click to place blocks: four walls and a roof. / The old chest in the yard has a torch: click it. / Take the torch. / Put the torch inside your house. | a torch you placed has walls round it and a roof of yours over it | "Mine." |
 | 4 | courage | Make it through the night. | Press E, then click the wooden sword. / Hold the sword and left click the monsters (the four tallies). | ten of each kind are beaten, and the sun comes up | "I wasn't scared of this before." |
-| 5 | wonder | Go down into the cave and find something that shines. | Follow the colour to the cave. / The way in is blocked: hold your pickaxe, then hold left click on the rubble. / Follow the old torches down. / Open the old chest: click it. / Take what is inside. | the kid's diamond is remembered | (no words) |
+| 5 | wonder | Go down into the cave and find something that shines. | Follow the red line to the cave. / The way in is blocked: hold your pickaxe, then hold left click on the rubble. / Follow the old torches down. / Open the old chest: click it. / Take what is inside. | the kid's diamond is remembered | (no words) |
 
 Between chapters the character closes the game ("Back to work.").
 In chapter 5 the cave holds the kid's old mine: a cramped hand-dug tunnel, torches in a wobbly line, a chest with a single diamond and a sign in a child's spelling: "DONT TELL ANYONE".

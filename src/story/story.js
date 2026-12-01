@@ -59,9 +59,9 @@ import {
   rememberedLog, holdsPickaxe, foundShine, placedLights, sheltered, houseClusterBox, placedCentre,
 } from './triggers.js';
 import { BLOCK, BLOCKS } from '../world/blocks.js';
-import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell } from './route.js';
+import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell, joinWalk, clearSight } from './route.js';
 import { ARRIVALS } from './arrivals.js';
-import { currentStep, satchelRingFor, PLANKS } from './steps.js';
+import { currentStep, satchelRingFor, ringFor, trailFor, PLANKS } from './steps.js';
 import { FIGHT, createTally } from './fight.js';
 import { OPENING, lineFor, WORK, workLine } from './office-words.js';
 import { todoLine } from '../office/desktop-words.js';
@@ -101,8 +101,9 @@ export function createStory(game, places = game.places) {
     chapter: 0, layer: 'office', step: 'start', done: false,
     goal: '', goalDone: false, nudge: '', thought: '',
     // the help that is always there while a chapter is played (lane J draws it; all null outside `play`):
-    // the step line under the goal, the crayon ring in the world, the ring on a satchel item, the fight's tallies
-    stepLine: null, ring: null, satchelRing: null, tallies: null,
+    // the step line under the goal, the crayon ring in the world, the ring on a satchel item, the fight's
+    // tallies, and the crayon trail on the ground along the walk the step sends you on ({id, cells, end})
+    stepLine: null, ring: null, satchelRing: null, tallies: null, trail: null,
     items: freshItems(), ticks: 0,
   };
 
@@ -379,7 +380,7 @@ export function createStory(game, places = game.places) {
       if (ch === 3) return isCell(P.oldChest) ? P.oldChest : null;
       if (ch === 5) {
         const walk = mineWalk();
-        if (walk) { const n = nearestOnRoute(walk, at, 0); return walk[Math.min(walk.length - 1, Math.max(0, n.i) + STORY.aimAhead)]; }
+        if (walk) return alongWalk(walk, at);
         const m = P.mine && (P.mine.mouth || P.mine.entrance);
         return m && finite(m.x, m.z) ? m : null;
       }
@@ -796,8 +797,9 @@ export function createStory(game, places = game.places) {
       if (id === 'place' && build && build.mid) return { x: build.mid.x, y: build.mid.y, z: build.mid.z, kind: 'point', r: STORY.placeRing };
     }
     if (ch === 5) {
-      // the lowest block of rubble still in the doorway; then the kid's chest (nothing while the path or the
-      // torches lead the way)
+      // the mouth of the right cave (then its doorway) while the trail leads there; the lowest block of
+      // rubble still in the doorway; then the kid's chest (nothing while the torches lead the way)
+      if (id === 'cave') return caveRing(p);
       if (id === 'rubble') return cellRing(rubble[0], 'block');
       if (id === 'chest') return cellRing(P.mine && P.mine.chest, 'block');
     }
@@ -838,7 +840,7 @@ export function createStory(game, places = game.places) {
   // What counts as getting somewhere on a step that has no count of its own: in the fight, another stroke.
   const progress = ch => (ch === 4 ? strokes : 0);
   function clearHints() {
-    state.stepLine = null; state.ring = null; state.satchelRing = null;
+    state.stepLine = null; state.ring = null; state.satchelRing = null; state.trail = null;
     facts = null; stepKey = '';
   }
   function finishChapter(ch) {
@@ -1034,15 +1036,38 @@ export function createStory(game, places = game.places) {
     const from = p.body.pos;
     route = { key, targets, leg: 0, search: createRouteSearch(world, from, targets[0]), path: [], tail: null, i: 0, ready: false, at: clock, off: 0 };
   }
-  // Along a walk someone already found (lane W's way into the kid's mine): from its nearest cell, or
-  // first walking to that cell when the player is off it.
+  // Along a walk someone already found (lane W's way into the kid's mine): from its nearest cell when you
+  // stand on it, else first a walk of your own to a step of it a little ahead (route.js joinWalk), past any
+  // stretch of it a house of yours now stands across. (The rubble in the doorway is meant to shut it.)
+  const shutByRubble = c => { const r = P.mine && P.mine.rubble; return Array.isArray(r) && r.some(b => b && b.x === c.x && b.z === c.z && (b.y === c.y || b.y === c.y + 1)); };
+  const joinMine = (cells, pos) => joinWalk(world, cells, pos, { open: shutByRubble });
   function startRouteAlong(key, cells, p) {
-    const n = nearestOnRoute(cells, p.body.pos, 0);
-    const rest = cells.slice(Math.max(0, n.i)).map(c => ({ x: c.x, y: c.y, z: c.z }));
-    if (!rest.length) { route = null; return; }
+    const j = joinMine(cells, p.body.pos);
+    if (j.k < 0) { route = null; return; }
+    const rest = cells.slice(j.k).map(c => ({ x: c.x, y: c.y, z: c.z }));
     const end = rest[rest.length - 1];
-    if (n.d <= 3) { route = { key, targets: [end], leg: 1, search: null, path: rest, tail: null, i: 0, ready: true, at: clock, off: 0 }; return; }
+    if (j.on) { route = { key, targets: [end], leg: 1, search: null, path: rest, tail: null, i: 0, ready: true, at: clock, off: 0 }; return; }
     route = { key, targets: [rest[0], end], leg: 0, search: createRouteSearch(world, p.body.pos, rest[0], { near: 1, nearY: 2 }), path: [], tail: rest, i: 0, ready: false, at: clock, off: 0 };
+  }
+  // Coming back into the island for chapter 5: the step of the way ahead to face, the furthest of the next
+  // few you can see from where you stand (from inside your house: its doorway, not the wall beside the old
+  // walk). The join is found here and now (a short search, once, under the paint).
+  function alongWalk(cells, at) {
+    const j = joinMine(cells, at);
+    if (j.k < 0) return null;
+    let way = cells.slice(j.k);
+    if (!j.on) {
+      const search = createRouteSearch(world, at, cells[j.k], { near: 1, nearY: 2, maxNodes: STORY.path.aimNodes });
+      search.step(Infinity);
+      if (search.path && search.path.length) way = search.path.slice(1).concat(way);
+    }
+    const eye = { x: at.x, y: at.y + 1.6, z: at.z };
+    let best = way[Math.min(way.length - 1, STORY.aimAhead)];
+    for (let i = Math.min(way.length - 1, STORY.aimAhead); i >= 0; i--) {
+      const c = way[i];
+      if (clearSight(world, eye, { x: c.x + 0.5, y: c.y + 0.4, z: c.z + 0.5 })) { best = c; break; }
+    }
+    return best;
   }
   const mineWalk = () => {
     const r = P.mine && P.mine.route;
@@ -1083,6 +1108,7 @@ export function createStory(game, places = game.places) {
     } else route.ready = true;
   }
   function updatePath(dt, p) {
+    updateTrail(state.chapter);
     if (!route) return;
     stepRoute();
     if ((stampTimer -= dt) > 0) return;
@@ -1107,6 +1133,63 @@ export function createStory(game, places = game.places) {
         if (route.key === 'house') startRoute('house', route.targets, p); else planRoute(state.chapter, p);
       }
     } catch (e) { warn('painting the path failed', e); route = null; }
+  }
+
+  // ---------------------------------------------------------------- the crayon trail
+  // While the step line sends you somewhere (steps.js trailFor: the tree, the old chest, the cave) or the
+  // night calls you home (chapter 4's 'house' walk), the walk the painted path follows is drawn on the
+  // ground as a crayon line too (src/ui/story-trail.js): state.trail = {id, cells, end}. A new walk takes
+  // its place only once it is found, so the line never blinks while the way is being found again.
+  // Chapter 5's line ends in front of the mine's doorway (from there the rubble, then the old torches).
+  // Only cells a body can stand in are drawn: a walk that could not be found all the way (a partial search
+  // runs on to its goal in a straight line, through a hill or over a drop) has that stretch left out.
+  let trailId = 0, trailOf = null;
+  function updateTrail(ch) {
+    const line = state.stepLine;
+    const want = !!route && (route.key === 'house' || (!!line && !line.done && trailFor(ch, line.instead || line.id)));
+    if (!want) { if (state.trail) state.trail = null; trailOf = null; return; }
+    if (!route.ready || (state.trail && trailOf === route.path)) return;
+    trailOf = route.path;
+    const cells = route.path.slice(0, trailEnd(ch, route.path) + 1).filter(c => standable(world, c.x, c.y, c.z));
+    state.trail = cells.length > 1 ? { id: ++trailId, cells, end: cells.length - 1 } : null;
+  }
+  // the doorway's step on a walk (its rubble's lowest cell, or the nearest step to it), else -1
+  function doorwayOn(path) {
+    const e = P.mine && P.mine.entrance;
+    if (!isCell(e) || !path.length) return -1;
+    const k = path.findIndex(c => sameCell(c, e));
+    return k >= 0 ? k : nearestOnRoute(path, { x: e.x + 0.5, y: e.y, z: e.z + 0.5 }, 0).i;
+  }
+  function trailEnd(ch, path) {
+    if (ch === 5) { const k = doorwayOn(path); if (k > 0) return k - 1; }
+    return path.length - 1;
+  }
+  // Chapter 5's ring while the step is to go to the cave: the mouth of the right cave (over the step of the
+  // walk nearest lane W's mouth, before the doorway, and never lower than the ground at the mouth: a pit's
+  // mouth is circled over the hole, where it shows from across the meadow), until you are nearly there
+  // (close by, or that far along the walk: by then the trail on the ground leads in); then the doorway.
+  let mouthOf = null;           // {path, k}: the mouth's step on the current walk
+  function caveRing(p) {
+    const m = P.mine;
+    if (!m || !route || route.key !== 'ch5' || !route.ready) return null;
+    const path = route.path;
+    if (!mouthOf || mouthOf.path !== path) {
+      const door = doorwayOn(path);
+      let k = door;
+      if (isCell(m.mouth) && door > 0) {
+        let bd = Infinity;
+        for (let i = 0; i < door; i++) { const d = Math.hypot(path[i].x - m.mouth.x, path[i].z - m.mouth.z); if (d < bd) { bd = d; k = i; } }
+      }
+      mouthOf = { path, k };
+    }
+    const k = mouthOf.k;
+    const c = k >= 0 ? path[k] : null;
+    const close = !!c && Math.hypot(p.body.pos.x - c.x - 0.5, p.body.pos.z - c.z - 0.5) <= STORY.path.mouthNear;
+    if (c && !close && route.i < k - STORY.path.pastMouth) {
+      const top = isCell(m.mouth) ? m.mouth.y + 1 : c.y;
+      return ringFor(5, { id: 'cave' }, { cave: { x: c.x, y: Math.max(c.y, top), z: c.z } });
+    }
+    return cellRing(rubble[0] || m.entrance, 'block');
   }
 
   // ---------------------------------------------------------------- the ending

@@ -105,7 +105,7 @@ export const STEPS = [
     { id: 'fight', text: 'Hold the sword and left click the monsters.', keys: ['left click'], met: fightOver },
   ],
   [
-    { id: 'cave', text: 'Follow the colour to the cave.', keys: ['W'], met: f => stage(f) >= 1 || !!f.diamondTaken },
+    { id: 'cave', text: 'Follow the red line to the cave.', keys: ['W'], met: f => stage(f) >= 1 || !!f.diamondTaken },
     {
       // The rubble fills the mine's doorway, which you reach before the tunnel's torches. Decided by the
       // rubble itself, never by how far along you seem to be: only its being gone means the way in is open.
@@ -165,7 +165,9 @@ export function stepLine(step) {
 //   chest    {x, y, z}    the chapter's chest block (3: the kid's old chest in the yard, 5: the mine's)
 //   build    {x, y, z}    the middle of your house, in metres (chapter 3: where the torch goes;
 //                         triggers.js placedCentre)
-//   cave     {x, y, z}    the cell where the way goes underground (chapter 5)
+//   cave     {x, y, z}    the cell of the walk at the mouth of the right cave, where the way goes in (chapter 5):
+//                         ringed big, and never smaller than `min` px, so it reads from across the meadow;
+//                         `sight`: only while you could see it (not over the hill or the wall in front of it)
 //   rubble   [{x, y, z}]  the rubble blocks still there (chapter 5)
 //   from     {x, y, z}    where the player is, to pick the nearest of several
 // kind 'block' and 'cell' rings take a cell's whole-number corner; a 'point' ring takes metres.
@@ -193,12 +195,22 @@ export function ringFor(chapter, step, at) {
     }
   }
   if (chapter === 5) {
-    if (id === 'cave' && at.cave) return { x: at.cave.x + 0.5, y: at.cave.y + 1, z: at.cave.z + 0.5, kind: 'point', r: 1.6 };
+    if (id === 'cave' && at.cave) return { x: at.cave.x + 0.5, y: at.cave.y + CAVE_RING.lift, z: at.cave.z + 0.5, kind: 'point', r: CAVE_RING.r, min: CAVE_RING.min, sight: true };
     if (id === 'rubble') return cell(nearest(at.rubble), 'block');
     if (id === 'chest') return cell(at.chest, 'block');
   }
   return null;
 }
+
+// The cave's mouth is ringed this big (metres, about head height over the walk) and never under `min` px.
+export const CAVE_RING = Object.freeze({ r: 2.2, lift: 1.1, min: 34 });
+
+// The steps that send you somewhere along a walk. While one of them is current, the walk the painted path
+// follows is also drawn on the ground as a crayon trail (src/ui/story-trail.js): to the tree, to the old
+// chest, to the mine's doorway (from there the old torches lead). Chapter 4's way back to your house is the
+// director's own: it is drawn whenever the night calls you home, whatever the step.
+export const TRAIL_STEPS = Object.freeze({ 1: Object.freeze(['walk']), 3: Object.freeze(['chest']), 5: Object.freeze(['cave']) });
+export const trailFor = (chapter, id) => !!TRAIL_STEPS[chapter] && TRAIL_STEPS[chapter].includes(id);
 
 // The thing to circle on the satchel or chest screen for a step (state.satchelRing), or null.
 export function satchelRingFor(chapter, step, facts) {
