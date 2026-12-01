@@ -232,6 +232,7 @@ test('a fresh story opens on black: the two lines, then the lights stutter on an
   assert.equal(s.story.state.chapter, 1);
   assert.deepEqual(calls(s, 'lightsOn'), [['lightsOn', STORY.opening.lights]]);
   assert.equal(STORY.opening.lights, 2.5);
+  assert.ok(s.story.debug.clock >= STORY.opening.dark + STORY.opening.after - 0.1 && STORY.opening.dark >= 0.5, 'a moment of dark floor before the first row strikes');
   assert.deepEqual(calls(s, 'lock'), [['lock', true], ['lock', false]], 'and let go when it is over');
   const n = s.names(), at = name => n.indexOf(name);
   assert.ok(at('showOpening') > at('lock') && at('lightsOn') > at('showOpening') && at('desktop.open') > at('lightsOn'), n.join(' '));
@@ -274,7 +275,7 @@ test('a restored save skips the opening; one from inside the opening plays it ag
 test('the opening never stalls: lines that never end, lights that never come on, no words at all', async () => {
   const a = setup({ never: ['showOpening', 'lightsOn'] });
   const took = await until(a, () => step(a) === 'office', 60);
-  assert.ok(took <= STORY.opening.lines + STORY.opening.lights + 2 * STORY.slack + STORY.opening.after + 0.5, 'let go after ' + took.toFixed(1) + ' s');
+  assert.ok(took <= STORY.opening.lines + STORY.opening.dark + STORY.opening.lights + 2 * STORY.slack + STORY.opening.after + 0.5, 'let go after ' + took.toFixed(1) + ' s');
   assert.deepEqual(calls(a, 'lock').pop(), ['lock', false]);
 
   const b = setup({ ui: false, walker: false, haunt: false });

@@ -397,6 +397,7 @@ export function createStory(game, places = game.places) {
       hold('opening', () => poke(ui, 'showOpening', []));       // cut off: the black lifts at once
       await cue(ui, 'showOpening', [OPENING], STORY.opening.lines);
       release('opening');
+      await wait(STORY.opening.dark);                           // the black lifts onto a dark floor
       await cue(props, 'lightsOn', [STORY.opening.lights], STORY.opening.lights);
       putAway('dark');                                          // (for a room whose lights did not answer)
       await wait(STORY.opening.after);

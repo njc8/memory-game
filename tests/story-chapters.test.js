@@ -201,7 +201,7 @@ test('the office never waits on you: every stretch has a longest time, and the f
   assert.ok(o.max >= o.breakAt + o.seated, 'someone on their feet gets longer than someone who never stood');
   assert.equal(STORY.reach, 2, 'within 2 m of the cooler');
   // the opening and stretch 1 come to about 75 s (docs/STORY.md "Pacing"): the worst case is not far over it
-  const worst = STORY.opening.lines + STORY.opening.lights + STORY.opening.after + o.max;
+  const worst = STORY.opening.lines + STORY.opening.dark + STORY.opening.lights + STORY.opening.after + o.max;
   assert.ok(worst < 75, 'the first colour starts within ' + worst.toFixed(1) + ' s');
 });
 

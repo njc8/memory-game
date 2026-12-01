@@ -176,9 +176,10 @@ export const STORY = {
   // you have walked to a thing (the cooler, the printer) within this many metres of its spot on the floor
   reach: 2,
   // the opening (a fresh story only): the two lines on black are waited for no longer than `lines` (the page
-  // takes about 3 s a line: src/ui/office-ui.js), then lane R's strip lights stutter on over `lights`, and
-  // the computer wakes `after` that
-  opening: { lines: 8, lights: 2.5, after: 0.6 },
+  // takes about 3 s a line: src/ui/office-ui.js); the black lifts onto a dark floor for `dark` seconds (the
+  // page's black takes 1.4 s to go, so the first row is seen to strike); then lane R's strip lights stutter
+  // on over `lights`, and the computer wakes `after` that
+  opening: { lines: 8, dark: 1, lights: 2.5, after: 0.6 },
   // the flat line a thing gets when you use it stays this long, then fades (src/ui/office-ui.js)
   sayHold: 2.5,
   // lane C's walker sits you down in about this long (the story does it before every dive)
