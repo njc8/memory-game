@@ -112,3 +112,114 @@ The island's chapters are untouched (part 2).
 ## Useful for
 
 Future work on the office's choreography and timing (`src/story/arrivals.js`, `STORY` in `chapters.js`), the opening, the office's words, part 2's wiring into the director, and anyone writing evals against `story.debug`.
+
+# Part 2: the island's chapters wired into the director
+
+Task: docs/PHASE4.md "Part 2: the island", lane S's share.
+The step line, the ring and the satchel ring for every chapter; `game.sketch` and the old house's ending for chapter 3; the fight for chapter 4; the mine's stages for chapter 5; save `v: 3`; the nudges gone.
+Decisions carried over from part 1's questions: the shredder says "Nothing to shred." (and nothing when it has just ended the errand), and the step line lives in `state.stepLine` (`state.step` stays the phase word).
+
+## Files touched (part 2)
+
+- `src/story/story.js`: the play half rewritten (facts, hints, the house, the two chests, the fight, the mine's stages), `toJSON` / `fromJSON` at `v: 3`.
+- `src/story/chapters.js`: `NUDGES` removed; chapter 3's goal text; chapter 4's `time` (`t, hold, dawn, fall, rise`); `STORY.stepAllow`, `treeNear`, `treeFar`, `fillSplash`, `placeRing`, `houseCall`, `fightLate`, `mineLevel`; `shelterCall` gone.
+- `src/story/office-words.js`: the shredder's line.
+- `tests/story-engine.test.js` (61), `tests/story-chapters.test.js` (21), `tests/office-words.test.js` (5), `tests/story-arrivals.test.js` (13, unchanged).
+  The engine test's game now has the real items, memories and authority, so placing, breaking, crafting and chest takes are the game's own; only the office lanes, the chest card and the horde are fakes.
+  Its player arrives at chapter 3 the way the game leaves them: planks crafted for real, so all of woodworking is remembered.
+
+## Key decisions (part 2)
+
+- **`state.stepLine`** is lane J's `currentStep(chapter, facts)` plus `done` and `pulse`.
+  The object is replaced only when something in it changes, so the UI is not told again every frame.
+  `pulse` comes when the same step has gone its allowance (`STORY.stepAllow`: 25 s, longer for `3:sketch`, `4:fight`, `5:cave`, `5:torches`) without progress; a new count or a new stroke in the fight is progress.
+  `done: true` is used once: in chapter 4, between the last stroke and the dawn, the fight's line stays, ticked.
+  Everywhere else the last step and the goal are met in the same frame, and the UI ticks the line off on `goalDone`.
+- **`facts`** are gathered every frame of play (`debug.facts` shows the last).
+  What costs anything is looked at only when a block changes (the house: the empty cells, lane J's `sketchLeft`, `lightInside`).
+- **`nearTree`** has slack: true within 3.5 blocks of the trunk, false beyond 5.
+- **Rings** as briefed.
+  The ring of a stand-in "scroll" step stays on the thing it wants broken.
+- **`game.sketch`** is `{has, fill, cells}` from the moment chapter 3's play starts until the last cell is filled, else null.
+  `has` is a Set lookup plus one `world.get`.
+  A cell counts as empty when it is air, the same rule as lane J's `sketchLeft`, so the count and the clicks cannot disagree.
+  `fill` goes through `authority.placeBlock`; on success: the permanent splash, and the pop, chips and place sound an ordinary placing gets (lane P leaves those to the story).
+  `cells()` (not in the brief) lists the still-empty cells for whoever draws their outlines.
+- **Planks for someone who has none.** `placeBlock` only places what is remembered, so a player who reaches chapter 3 with no planks at all (a debug jump) would never fill a cell.
+  The story then hands over `oak_planks` once (`memories.collect`, source `story`).
+- **Chapter 3 ends** when no sketched cell is air and `lightInside(world, house.inside, true)`.
+  The painted path and the turn on arrival lead to `house.door`.
+- **`torchTaken` is read from the chest, not from memory.**
+  The brief said "taken when a `chest:taken` came from that chest, or `torch` is remembered".
+  Remembering comes in groups in this game (see Gotchas), so "remembered" says nothing about the chest; `facts.torchTaken` is `!keeps[0]`: the torch has left the kid's chest, by a take or by the safety net.
+  It also survives a reload, which an event flag would not.
+- **The two story chests.**
+  `keeps[i]` is whether each still held its thing when the story last looked (first frame, each `startPlay`, every `chest:changed` there).
+  A broken chest's shelf is deleted, and `chest:changed` emitted, before `block:broken`; so when either event finds the chest block gone and `keeps` still true, the thing is handed over (`source: 'story'`).
+  A story chest that was never filled at all counts as still holding its thing until you remember it.
+- **The fight.**
+  `game.entities.horde({types: tally.left(), alive: 14, around: <house centre>, ring: [9, 20], twoHits: true})` when a sword is first in hand or 25 s in; again, with fewer kinds, each time a tally fills; `horde(null)` when the last one does.
+  `state.tallies` from then until the goal line goes (through the sunrise and the thought), not only until the last stroke.
+  The sky: dusk (0.655) falls to 0.8 in 25 s and `time.speed` is 0 there until `tally.done`; then it runs so that dawn (0.96) is 12 s away, and keeps running until it is morning, so what is left of the horde dissolves while the thought is up.
+  The hold is at 0.8, not 0.78: the moon is nearer the top of its arc.
+  The chapter ends on the existing dawn watch, alive.
+  A fresh arrival at chapter 4 starts the tally at nothing; a save or `debug.goto(4)` keeps its strokes.
+- **Chapter 5's stages are kept once reached** (`cave`, `rubble`, `torches`, `chest`), and "at the doorway" also asks that you be within 3 blocks of its height.
+  Without that, walking the meadow over the mine (7 blocks above the doorway, inside the 9) showed "The way in is blocked".
+- **Save** `{v: 3, chapter, done, items, track: {gamePos, tally, sunset, night}}`; `shelter` is gone.
+
+## For evals: what plays each chapter
+
+- Every chapter: `story.debug.goto(n)`, `.office()`, `.arrived`, `.play()` (or the desktop's `debug.pressPlay()`), `.goal()`, `.skip()`, `.hurry(k)`, `.facts`, `.route`, `.clock`; `state.chapter`, `.step`, `.layer`, `.goal`, `.goalDone`, `.thought`, `.stepLine`, `.ring`, `.satchelRing`, `.tallies`, `.done`.
+- 1: `debug.route.targets[0]` (and `state.ring`) is the trunk; ends when a log is remembered.
+- 2: the satchel open (`inventoryScreen.isOpen`) moves the line on; ends with a pickaxe in hand.
+- 3: `places.house`, `game.sketch.cells()` and `.fill(x, y, z, id)` (or a real click with `interaction.target.kind === 'sketch'`), `game.openChest`, `authority.chestTake(id, x, y, z, 'torch')`, `authority.placeBlock(id, x, y, z, 'torch')` inside `house.inside`.
+  `debug.facts.sketchLeft`, `.chestOpen`, `.torchTaken`, `.torchInside`.
+- 4: `authority.craft(id, 'wood_sword')` (it lands in hand) starts the horde; `entities.damage(monster, dmg, {by: id})` twice each; `state.tallies`; `game.time.t` and `.speed`; ends at dawn.
+- 5: `places.mine.route`, `.entrance`, `.rubble`, `.chest`; `debug.facts.mineStage` and `.rubbleLeft`; `authority.breakBlock` on the rubble with the pickaxe selected; `game.openChest`; `authority.chestTake(..., 'diamond')`.
+
+## Gotchas (part 2)
+
+- **Planks remember all of woodworking at once** (`src/items/memories.js` GROUPS): the stick, the crafting table, the chest, the sign and the four wooden tools, the sword among them.
+  After that `authority.craft(id, 'wood_pickaxe')` returns false: the tools are picked out of what you remember (`authority.setSlot` then `selectSlot`, which is what a click on the satchel's card does), not crafted.
+  So "is it remembered" is never a test for "has the player made it"; only "is it in the hand" is.
+  The rubble is cobblestone, and breaking it remembers stoneworking the same way.
+- `chest:changed` for a broken chest arrives before `block:broken`, with the shelf already deleted.
+- `game.sketch` is set inside `startPlay(3)`, so it is there on the first frame the chapter can be played.
+- A fill is refused from the yard point: nothing is in reach there. That is by design (the painted path leads to the doorway first).
+- The fight's hold is only reached if the fight lasts longer than the 25 s the night takes to fall; a faster fight goes straight to the sunrise, still 12 s long.
+- The engine test's island puts the yard 50 blocks from the house; the real one is 9. Tests that care stand the player where they need them.
+
+## Proof (part 2)
+
+- Unit: my four files 100 of 100 (engine 61, arrivals 13, chapters 21, office words 5).
+  The whole suite: 1056 of 1057; the one failure is `tests/story-triggers.test.js` "the generated old house: nine or so cells" (lane J's), against lane W's uncommitted rework of the ruin, which has 12 sketched cells.
+- Smoke, twice (`node tests/smoke.mjs --lane S4 --port 8405 --out /private/tmp/claude-501/gallery-S4/part2 --eval /private/tmp/claude-501/gallery-S4/island-look.eval.js`), both with no page errors and 61 fps; boot 630 ms and 752 ms.
+  The second run: 29 of 30 checks.
+  The one that failed asks to see the moon held; that run beat forty monsters in 11.9 s, before the night had fallen, so there was no hold to see.
+  The first run (a 34.5 s fight) saw it: `time.speed` 0 at t 0.8 from 22.8 s into the fight.
+  In both, dawn came 12.0 s after the last stroke and no monster was left when the thought had gone.
+- In the page: a real left click on a sketched cell filled it with planks and the line went from "(0 of 12)" to "(1 of 12)"; the other eleven filled through `game.sketch.fill` with no refusal; the real chest card showed "Take the torch." with the torch circled; the torch placed in the room ended chapter 3 with "Mine.".
+  The sword in hand called the horde in the same frame (`alive: 14, around: the house's middle, ring: [9, 20], twoHits: true`); the kinds dropped out as their tallies filled (`zombie+skeleton+spider+blot`, then three, two, one, `off`); forty kills, two hits each, no deaths.
+  Chapter 5: "Scroll to something that is not a block." with the torch in hand at the doorway, then "The way in is blocked ..." with the pickaxe, the ring on the lower block, then on the upper, then "Follow the old torches down.", the chest, "Take what is inside." with the diamond circled, and the ending to free play.
+  Standing on the meadow 5 and 11 blocks over the doorway read as `cave`, not `rubble`.
+- Cost: `story.update` median 0 ms, p95 0.1 ms, p99 0.1 to 0.2 ms over 8337 and 4150 frames.
+  The worst frame (2.3 ms and 7.4 ms) was in the ending both times, in phase 3's meadow painting as the walls peel, not in the hints.
+- Screenshots in `/private/tmp/claude-501/gallery-S4/part2/`: `p2-30-chapter-3-arrives-in-the-yard`, `p2-31-a-sketched-cell-under-the-crosshair`, `p2-32-one-filled-the-count-goes-up`, `p2-33-the-house-mended`, `p2-34-the-old-chest-circled`, `p2-35-take-the-torch`, `p2-36-where-the-torch-goes`, `p2-37-mine`, `p2-40-dusk-before-the-sword`, `p2-41-they-come`, `p2-42-the-tallies-fill`, `p2-43-four-full-tallies-the-sun-comes-up`, `p2-44-i-was-not-scared-of-this-before`, `p2-50-follow-the-colour`, `p2-51-the-rubble-circled`, `p2-52-the-old-torches`, `p2-53-the-kids-chest`, `p2-54-take-what-is-inside`, `p2-60-free-in-the-meadow`.
+  The first run's are in `/private/tmp/claude-501/gallery-S4/part2-run1/`.
+
+## For the orchestrator and the other lanes (part 2)
+
+- **Lane J, `src/story/steps.js`, one line: chapter 4's first step never shows in a real game.**
+  `STEPS[4][0].met` is `f => !!f.swordHeld || has(f, 'wood_sword') || fightOver(f)`.
+  The sword is remembered from the moment planks are made in chapter 2, so the step is always already met: at dusk the line reads "Hold the sword and left click the monsters." while the torch is in your hand, and nothing circles the sword on the satchel's card (seen in the page, `p2-40-dusk-before-the-sword.png`).
+  It should be `f => !!f.swordHeld || fightOver(f)`.
+  The director's side is as briefed (the horde comes when a sword is first in hand, or after 25 s) and does not change.
+  If the line should not go back to "Press E ..." when the player scrolls away from the sword mid-fight, I can add a fact for "a sword has been in hand this chapter"; say so.
+- **Nobody draws the sketched cells.**
+  docs/STORY.md has the missing blocks "sketch themselves in as pencil outlines"; lane P outlines only the one under the crosshair and lane J rings only the nearest.
+  `game.sketch.cells()` gives the cells still empty (with the block each had) for whichever lane draws them.
+- **Lane W's ruin has 12 sketched cells in its working copy**; the spec says 8 to 10 and lane J's test holds it to that.
+- **Lane C's e2e**: the list under "For evals" above is everything it needs.
+  Tools are taken to hand with `setSlot` and `selectSlot`, not `craft`.
+- Things I did beyond the letter of the brief, all small: `sketch.cells()`; oak planks handed over once to a player with none; the pop, chips and place sound on a fill; `torchTaken` from the chest; the hold at 0.8; the tallies shown through the sunrise and the thought; "at the doorway" needing to be about level with it.
