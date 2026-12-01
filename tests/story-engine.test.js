@@ -325,7 +325,9 @@ test('stretch 1: twenty seconds in, the movement break; the first colour starts 
   await run(s, 0.2);
   assert.equal(step(s), 'window');
   assert.ok(s.story.debug.clock - t0 < CHAPTERS[1].office.breakAt + 6);
-  assert.deepEqual(calls(s, 'hideBreak'), [['hideBreak']], 'the pop-up goes as the room does');
+  assert.equal(calls(s, 'hideBreak').length, 0, 'the pop-up stays while the lights die');
+  await until(s, () => calls(s, 'dot').length === 1, 20);
+  assert.deepEqual(calls(s, 'hideBreak'), [['hideBreak']], 'and goes as your screen does');
 
   // using the cooler counts as being there, however the crosshair reached it
   const u = setup();
@@ -391,9 +393,9 @@ test('arrival 1, the first colour, on your feet at the cooler: every call in ord
   assert.ok(s.rec.sounds.findIndex(([n]) => n === 'office:hush') < s.rec.sounds.findIndex(([n]) => n === 'story:first-colour'));
   const seq = s.rec.calls.slice(from).filter(c => !/setStage/.test(c[0]));
   assert.deepEqual(seq, [
-    ['hideBreak'],
     ['lightsOut', 4],
     ['monitors', 'dot', undefined],
+    ['hideBreak'],
     ['dot', true],
     ['monitors', 'off', { seconds: 2.5, order: 'far' }],
     ['live', true],
@@ -1042,7 +1044,7 @@ test('the whole office, in order: five stretches and five arrivals for a player 
   await boot(s);
   const p = await playThrough(s);
   // 1: the break, the walk to the cooler, the first colour, the walk back
-  inOrder(p[1].names, ['showBreak', 'hideBreak', 'lightsOut', 'monitors', 'dot', 'monitors', 'live', 'show', 'bleed', 'pathTo',
+  inOrder(p[1].names, ['showBreak', 'lightsOut', 'monitors', 'hideBreak', 'dot', 'monitors', 'live', 'show', 'bleed', 'pathTo',
     'clearPath', 'dolly', 'live', 'setStage', 'desktop.setStage', 'haunt.setStage', 'wipe'], 'office 1:');
   assert.deepEqual(p[1].calls.filter(c => c[0] === 'leaves'), [['leaves', 1], ['leaves', 0]]);
   assert.ok(p[1].names.indexOf('leaves') < p[1].names.indexOf('dolly') && p[1].names.lastIndexOf('leaves') > p[1].names.indexOf('dolly'), 'leaves from coming close until the island is all you see');

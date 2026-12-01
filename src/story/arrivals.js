@@ -37,11 +37,11 @@ function live(c) {
 // (the director starts it as the colour first shows: desktop:opening).
 export async function firstColour(c, variant) {
   const A = c.STORY.first;
-  c.putAway('break');                                               // the pop-up goes with everything else
   c.poke(c.audio, 'play', 'office:hush', { seconds: A.hush });
   await c.wait(A.still);
   await c.cue(c.props, 'lightsOut', [A.lightsOut], A.lightsOut);
   c.poke(c.props, 'monitors', 'dot');
+  c.putAway('break');                                               // the pop-up goes as your screen does
   c.poke(c.desktop, 'dot', true);
   c.hold('dot', () => c.poke(c.desktop, 'dot', false));
   await c.wait(A.dots);
@@ -110,21 +110,29 @@ export async function sheep(c, variant) {
 // paper lit from behind with the island's night horizon showing through it, paint drips from the bottom of
 // your screen onto the keys, and the window opens. The strip lights never come back on: the room rests at
 // stage 4 before the black lifts, so what lifts it is only the fireflies, the wall and the screen.
+// (Lane D runs the bar and says when it passes zero, desktop:sync {below}; it holds its window until the
+// story's black has come and gone.)
 export async function dark(c, variant) {
   const A = c.STORY.dark;
   live(c);
+  let under = false;
+  const off = c.bus.on('desktop:sync', e => { if (e && e.below) under = true; });
+  const heard = () => { if (typeof off === 'function') off(); };
+  c.hold('sync', heard);
   const shown = c.cue(c.desktop, 'showGameWindow', [variant], A.open);
-  await c.wait(A.below);                                            // the bar is under zero by now
+  await c.wait(A.below, () => under);                               // the bar reaches zero ...
+  c.putAway('sync');
+  if (under) await c.wait(A.under);                                 // ... and keeps going
   c.poke(c.props, 'blackout', true);
   c.poke(c.desktop, 'blackout', true);
   c.hold('dark', () => { c.poke(c.props, 'blackout', false); c.poke(c.desktop, 'blackout', false); });
   await c.wait(A.black);
   c.poke(c.office, 'setStage', 4, { instant: true });
   c.putAway('dark');
-  const rise = c.tween(v => { c.poke(c.haunt, 'fireflies', v); c.poke(c.haunt, 'wallGlow', v); }, 0, 1, A.rise);
+  c.poke(c.haunt, 'fireflies', 1);                                  // lane H brings both up gently
+  c.poke(c.haunt, 'wallGlow', 1);
   const drips = c.tween(v => c.poke(c.props, 'drips', v), 0, 1, A.drips);
   await shown;
-  await rise;
   await drips;
 }
 

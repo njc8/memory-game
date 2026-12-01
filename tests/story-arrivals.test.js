@@ -22,8 +22,14 @@ const LANES = {
 // added up), lane calls are recorded as ['lane.method', ...args] and resolve at once. `without` names lanes
 // that are not there at all.
 function context({ without = [], feet = null } = {}) {
-  const log = [], held = new Map(), near = [];
+  const log = [], held = new Map(), near = [], heard = new Map();
   let waited = 0;
+  // a bus like the game's: on() returns the way to stop listening
+  const bus = {
+    on(name, fn) { if (!heard.has(name)) heard.set(name, new Set()); heard.get(name).add(fn); return () => heard.get(name).delete(fn); },
+    emit(name, e) { for (const fn of [...(heard.get(name) || [])]) fn(e); },
+    listeners: name => (heard.get(name) ? heard.get(name).size : 0),
+  };
   const rec = (...a) => { log.push(a); };
   const lanes = {};
   for (const [name, methods] of Object.entries(LANES)) {
@@ -34,10 +40,10 @@ function context({ without = [], feet = null } = {}) {
   }
   const get = name => () => lanes[name];
   const c = {
-    STORY, state: { chapter: 1, step: 'window' }, bus: { emit() {}, on() { return () => {}; } },
+    STORY, state: { chapter: 1, step: 'window' }, bus,
     cue: async (g, name, args = []) => { const o = g(); if (!o || typeof o[name] !== 'function') return false; await o[name](...args); return true; },
     poke: (g, name, ...args) => { const o = g(); return o && typeof o[name] === 'function' ? o[name](...args) : undefined; },
-    wait: async seconds => { waited += seconds; },
+    wait: async (seconds, pred) => { waited += pred && pred() ? 0 : seconds; },
     tween: async (fn, from, to, seconds) => { fn(from); fn(to); },
     hold: (key, undo) => { held.set(key, undo); },
     release: key => { held.delete(key); },
@@ -49,7 +55,7 @@ function context({ without = [], feet = null } = {}) {
     whenNearChair: (r, fn) => { rec('whenNearChair', r); near.push(fn); },
   };
   return {
-    c, log, held, lanes,
+    c, log, held, lanes, bus,
     get waited() { return waited; },
     names: () => log.map(a => a[0]),
     of: name => log.filter(a => a[0] === name),
@@ -78,10 +84,10 @@ test('arrival 1, the first colour: hush, the lights, a dot on every monitor, the
   await k.play(1);
   const A = STORY.first;
   assert.deepEqual(k.log, [
-    ['the break is put away'],
     ['audio.play', 'office:hush', { seconds: A.hush }],
     ['props.lightsOut', 4],
     ['props.monitors', 'dot'],
+    ['the break is put away'],                             // with the screen it was on
     ['desktop.dot', true],
     ['props.monitors', 'off', { seconds: 2.5, order: 'far' }],
     ['haunt.live', true],
@@ -197,14 +203,41 @@ test('arrival 4, the dark: the bar under zero, two seconds of black, then firefl
     ['office.setStage', 4, { instant: true }],    // under the black: the strip lights are gone for good
     ['props.blackout', false],
     ['desktop.blackout', false],
-    ['haunt.fireflies', 0], ['haunt.wallGlow', 0], ['haunt.fireflies', 1], ['haunt.wallGlow', 1],    // rising together
+    ['haunt.fireflies', 1], ['haunt.wallGlow', 1],
     ['props.drips', 0], ['props.drips', 1],
   ]);
+  assert.equal(k.bus.listeners('desktop:sync'), 0, 'it stops listening for the bar');
   // exactly two seconds between the black falling and lifting
   const black = waits.find(([, at]) => at === k.names().indexOf('desktop.blackout') + 1);
   assert.deepEqual(black && black[0], 2);
   assert.equal(STORY.dark.black, 2);
   assert.ok(!k.held.has('dark'), 'the black is put away by the arrival itself');
+});
+
+test('arrival 4 goes black a moment after the bar passes zero, or after a while if nobody says it has', async () => {
+  // lane D says so: the wait for the bar ends there, then a second below zero
+  const a = context();
+  const waits = [];
+  let said = null;
+  a.c.wait = (seconds, pred) => {
+    waits.push(seconds);
+    if (pred && !said) return new Promise(resolve => { said = () => resolve(); });
+    return Promise.resolve();
+  };
+  const playing = a.play(4);
+  for (let i = 0; i < 3; i++) await new Promise(r => setImmediate(r));
+  assert.equal(a.of('props.blackout').length, 0, 'not while the bar is still above zero');
+  a.bus.emit('desktop:sync', { below: true });
+  said();
+  await playing;
+  assert.deepEqual(waits.slice(0, 3), [STORY.dark.below, STORY.dark.under, STORY.dark.black]);
+  // nobody says so (no lane D): black after the longest wait, with no extra beat
+  const b = context({ without: ['desktop'] });
+  const w2 = [];
+  b.c.wait = async seconds => { w2.push(seconds); };
+  await b.play(4);
+  assert.deepEqual(w2, [STORY.dark.below, STORY.dark.black]);
+  assert.deepEqual(b.of('props.blackout'), [['props.blackout', true], ['props.blackout', false]]);
 });
 
 test('arrival 4 cut off in the dark: the lights and the screen come back', async () => {

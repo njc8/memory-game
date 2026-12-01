@@ -114,10 +114,10 @@ export const STORY = {
     dots: 1.6,         // every monitor on the floor shows its one dot this long
     othersOff: 2.5,    // then the other eleven go dark one by one, the farthest first
     alone: 0.9,        // only yours is left, this long, before its dot blooms
-    bloom: 6,          // the longest lane D's bloom into the window is waited for
-    bleedAfter: 1.8,   // this far into the bloom the colour runs out of the screen ...
+    bloom: 6,          // the longest lane D's bloom into the window is waited for (it takes about 5.3 s)
+    bleedAfter: 2.8,   // this far in, the bloom has all but reached the edge of the screen: the colour runs on ...
     bleed: 3,          // ... over the desk, down its legs and onto the carpet (lane H), taking this long
-    pathAfter: 1.4,    // then the painted path sets out from the chair toward your feet ...
+    pathAfter: 2.2,    // as it pools on the carpet, the painted path sets out from the chair toward your feet ...
     path: 3,           // ... and reaches them this much later
     leavesNear: 4,     // metres from your chair where leaves start to drift out of the screen
   },
@@ -130,20 +130,21 @@ export const STORY = {
   },
   // arrival 3, the sheep (seconds, in order, from the moment the cells start to paint themselves):
   sheep: {
-    bleatAfter: 2.6,   // a bleat from under the desk
-    grassAfter: 0.8,   // then grass and small flowers start through the carpet round your chair ...
+    bleatAfter: 1.6,   // a bleat from under the desk (lane D's cells have been colouring for a second)
+    grassAfter: 0.6,   // then grass and small flowers start through the carpet round your chair ...
     grass: 5,          // ... spreading down the aisle over this long (lane H)
-    flowerAfter: 1.2,  // a flower grows out of the pencil cup
-    walkAfter: 0.6,    // the sheep steps out from behind the filing cabinets ...
+    flowerAfter: 1.0,  // a flower grows out of the pencil cup
+    walkAfter: 0.3,    // the sheep steps out from behind the filing cabinets (it walks about 6 s, so it stops and
+                       // looks at you as the window finishes growing out of the grid) ...
     walk: 9,           // ... and its walk to your chair is waited for no longer than this
-    grow: 8,           // the longest lane D's cells and the window growing out of them are waited for
+    grow: 10,          // the longest lane D's cells and the window growing out of them are waited for (about 9.7 s)
   },
   // arrival 4, the dark (seconds):
   dark: {
-    below: 4.2,        // after the Sync bar starts running backwards (lane D), everything goes black: it is under zero by then
+    below: 4.2,        // the Sync bar is waited for this long to pass zero (lane D says when: about 2.9 s) ...
+    under: 1.0,        // ... and keeps going this long below it before everything goes black
     black: 2,          // two full seconds of black: every light, every monitor, your own screen and its cursor
-    rise: 3.5,         // then the fireflies rise out of the grass and the far wall's glow comes up, over this long
-    drips: 4,          // paint drips from the bottom of your screen onto the keys over this long
+    drips: 4,          // then paint drips from the bottom of your screen onto the keys over this long
     open: 12,          // the longest lane D's window is waited for, from the bar's first step backwards
   },
   // arrival 5, the morning (seconds):
