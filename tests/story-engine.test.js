@@ -1,6 +1,7 @@
 // The story director end to end in node (src/story/story.js): a small island with a tree, a rock with
-// coal, the kid's chest and a meadow desk; fake lanes O, D and C that record what the story asked of
-// them; the real bus, time, inventory and chapter checks.
+// coal, the kid's chest and a meadow desk; fake lanes that record what the story asked of them (the room
+// and its props, the haunt, the desktop, the camera, the walker, the office's words); the real bus, time,
+// inventory and chapter checks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/world/world.js';
@@ -26,7 +27,12 @@ function island() {
   return world;
 }
 
-function setup({ lanes = true, never = [], throws = [], t = 0.3 } = {}) {
+// The office floor of the fakes, in island coordinates: your desk near the front, the cooler in the back
+// west corner, the printer against the back wall on the east side, the shredder on the west wall.
+const SEAT = { x: 6, y: 2, z: 6, yaw: 0, pitch: -0.1 };
+const SPOTS = { cooler: { x: 1.5, y: 1, z: 15.5 }, printer: { x: 16.5, y: 1, z: 15.5 }, shredder: { x: 1.5, y: 1, z: 4.5 } };
+
+function setup({ lanes = true, walker = true, haunt = true, ui = true, never = [], throws = [], t = 0.3 } = {}) {
   const world = island();
   const places = {
     yard: { x: 70, y: G + 1, z: 64, yaw: 1.2 },
@@ -60,22 +66,66 @@ function setup({ lanes = true, never = [], throws = [], t = 0.3 } = {}) {
   };
   if (lanes) {
     game.office = {
-      seat: { x: 6, y: 2, z: 6, yaw: 0, pitch: -0.1 }, blinds: { x: 6, y: 3, z: 10 },
+      seat: { ...SEAT }, blinds: { x: 6, y: 3, z: 10 }, stand: { x: 6, y: 1, z: 7, yaw: 0 },
+      monitor: { x: 6, y: 2.2, z: 5 }, spots: SPOTS,
+      things: [
+        { id: 'desk-1', kind: 'desk', x0: 5, y0: 1, z0: 4.5, x1: 7, y1: 2, z1: 5.5 },        // yours: the monitor stands on it
+        { id: 'desk-2', kind: 'desk', x0: 9, y0: 1, z0: 4.5, x1: 11, y1: 2, z1: 5.5 },
+        { id: 'cooler', kind: 'cooler', x0: 1, y0: 1, z0: 15, x1: 2, y1: 2.5, z1: 16 },
+        { id: 'printer', kind: 'printer', x0: 16, y0: 1, z0: 15, x1: 17, y1: 2, z1: 16 },
+        { id: 'shredder', kind: 'shredder', x0: 1, y0: 1, z0: 4, x1: 2, y1: 2, z1: 5 },
+      ],
       setStage: guard('setStage', n => log('setStage', n)),
       props: {
         blindsGlow: v => { rec.glow = v; }, cupFlower: on => log('cupFlower', on), drips: v => { rec.drips = v; },
         lamp: on => log('lamp', on), peel: v => rec.peel.push(v), dawn: v => { rec.dawn = v; },
+        lightsOut: sec => { log('lightsOut', sec); return promise('lightsOut'); },
+        lightsOn: sec => { log('lightsOn', sec); return promise('lightsOn'); },
+        blackout: on => log('blackout', on),
+        monitors: (mode, opts) => { log('monitors', mode, opts); return promise('monitors'); },
       },
     };
+    if (haunt) {
+      game.office.haunt = {
+        paint: { stamp: (...a) => log('paint.stamp', ...a), clear: () => log('paint.clear') },
+        setStage: (n, o) => log('haunt.setStage', n, o),
+        bleed: sec => { log('bleed', sec); return promise('bleed'); },
+        pathTo: (to, sec) => { log('pathTo', { ...to }, sec); return promise('pathTo'); },
+        clearPath: () => log('clearPath'),
+        live: on => log('live', on), leaves: rate => log('leaves', rate),
+        pages: sec => { log('pages', sec); return promise('pages'); },
+        grass: sec => { log('grass', sec); return promise('grass'); },
+        sheep: action => { log('sheep', action); return promise('sheep'); },
+        fireflies: v => { rec.fireflies = v; }, wallGlow: v => { rec.wallGlow = v; }, sunlight: v => { rec.sunlight = v; },
+        rush: sec => { log('rush', sec); return promise('rush'); },
+      };
+    }
     game.desktop = {
       open: () => log('desktop.open'), close: () => log('desktop.close'),
       showGameWindow: guard('showGameWindow', v => { log('show', v); return promise('showGameWindow'); }),
       hideGameWindow: () => log('hide'),
       nextTask: name => log('nextTask', name),
+      finishTask: name => log('finishTask', name),
       setStage: n => log('desktop.setStage', n),
       autoClose: () => { log('autoClose'); return promise('autoClose'); },
       refuseClose: () => { log('refuseClose'); return promise('refuseClose'); },
+      dot: on => log('dot', on), blackout: on => log('desktop.blackout', on),
+      showBreak: () => log('showBreak'), hideBreak: () => log('hideBreak'),
     };
+    if (walker) {
+      game.walker = {
+        posture: 'seated', pos: { x: SEAT.x, y: 1, z: SEAT.z },
+        standUp() { log('standUp'); this.posture = 'standing'; this.pos = { ...game.office.stand }; bus.emit('office:posture', { posture: 'standing' }); return promise('standUp'); },
+        sitDown() { log('sitDown'); this.posture = 'seated'; bus.emit('office:posture', { posture: 'seated' }); return promise('sitDown'); },
+        lock: on => log('lock', on),
+      };
+    }
+    if (ui) {
+      game.officeUi = {
+        showOpening: lines => { log('showOpening', lines); return promise('showOpening'); },
+        say: (text, sec) => log('say', text, sec), update() {},
+      };
+    }
     game.cinema = {
       seat: () => { log('seat'); return promise('seat'); }, stand: (sec, to) => { log('stand', sec, to); return promise('stand'); },
       look: (y, p, s) => { log('look', y, p); return promise('look'); }, lookAt: (at, s) => { log('lookAt', at); return promise('lookAt'); },
@@ -104,6 +154,14 @@ async function until(s, pred, max = 120, dt = 1 / 20) {
   assert.fail('timed out waiting (' + max + ' s): chapter ' + s.story.state.chapter + ' step ' + s.story.state.step);
 }
 const step = s => s.story.state.step;
+// The player gets up (as a W keydown does through lane C's walker) and walks somewhere on the floor.
+function walkTo(s, at) {
+  const w = s.game.walker;
+  if (w.posture !== 'standing') { w.posture = 'standing'; s.bus.emit('office:posture', { posture: 'standing' }); }
+  w.pos = { x: at.x, y: 1, z: at.z };
+}
+const use = (s, id) => { const t = s.game.office.things.find(q => q.id === id); s.bus.emit('office:use', { id, kind: t.kind, x: t.x0, y: t.y0, z: t.z0 }); };
+const calls = (s, name) => s.rec.calls.filter(c => c[0] === name);
 // From the office into the chapter: the window opens and the player clicks Play.
 async function intoChapter(s) {
   s.story.debug.office();
@@ -520,4 +578,56 @@ test('Things to do keeps count all along: the log of chapter 1 is already ticked
   s.bus.emit('block:broken', { x: 70, y: G + 1, z: 52, id: ID('oak_log'), by: 'local', harvest: true });
   assert.equal(s.story.state.items.punch_tree.done, true);
   assert.ok(s.events.some(([n, e]) => n === 'story:tick' && e.id === 'punch_tree'));
+});
+
+test('using a thing on the floor gets its one flat line, in the office\'s words', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  use(s, 'cooler');
+  assert.deepEqual(calls(s, 'say').pop(), ['say', 'Lukewarm.', STORY.sayHold]);
+  use(s, 'desk-2');
+  assert.deepEqual(calls(s, 'say').pop().slice(1), ['Same as mine.', STORY.sayHold]);
+  const said = calls(s, 'say').length;
+  use(s, 'desk-1');
+  use(s, 'shredder');
+  s.bus.emit('office:use', { id: 'chair', kind: 'chair', x: 6, y: 1, z: 6 });
+  s.bus.emit('office:use', { id: 'ghost', kind: 'nothing we know' });
+  s.bus.emit('office:use', null);
+  assert.equal(calls(s, 'say').length, said, 'your own desk, the shredder, the chair and anything unknown say nothing');
+  assert.ok(STORY.sayHold > 2 && STORY.sayHold < 3.1, 'about 2.5 s');
+});
+
+test('the two errands end at their machines: the printer finishes "print", the shredder "shred"', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  use(s, 'printer');
+  assert.deepEqual(calls(s, 'finishTask'), [['finishTask', 'print']]);
+  assert.equal(calls(s, 'say').pop()[1], 'Paper jam. There is no paper in it.');
+  use(s, 'shredder');
+  assert.deepEqual(calls(s, 'finishTask'), [['finishTask', 'print'], ['finishTask', 'shred']]);
+});
+
+test('a stage reaches the haunt too, at once when a chapter starts there', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  s.story.debug.goto(3);
+  assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', 2, { instant: true }]);
+  assert.deepEqual(calls(s, 'setStage').pop(), ['setStage', 2]);
+  assert.deepEqual(calls(s, 'desktop.setStage').pop(), ['desktop.setStage', 2]);
+  await intoChapter(s);
+  assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', 3, { instant: false }], 'after its arrival, what it left stays');
+});
+
+test('a chapter always starts in the chair, even if you were on your feet', async () => {
+  const s = setup();
+  await run(s, 0.1);
+  walkTo(s, SPOTS.printer);
+  s.story.debug.goto(2);
+  assert.equal(s.game.walker.posture, 'seated');
+  const n = s.names();
+  assert.ok(n.lastIndexOf('sitDown') > 0 && n.lastIndexOf('seat') > n.lastIndexOf('sitDown'), 'sat down, then the camera in the chair');
+  // ... and never an extra sitDown for someone who is already sitting
+  const sat = calls(s, 'sitDown').length;
+  s.story.debug.goto(3);
+  assert.equal(calls(s, 'sitDown').length, sat);
 });

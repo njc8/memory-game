@@ -116,4 +116,8 @@ export const STORY = {
   },
   // chapter 4: back to the shelter at night if you wandered this far from it
   shelterCall: 12,
+
+  // ---- story mode v3: the office floor (docs/STORY.md "The office", docs/PHASE4.md "S")
+  // the flat line a thing gets when you use it stays this long, then fades (src/ui/office-ui.js)
+  sayHold: 2.5,
 };

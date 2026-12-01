@@ -28,6 +28,8 @@ import {
 } from './triggers.js';
 import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell } from './route.js';
 import { ARRIVALS } from './arrivals.js';
+import { lineFor } from './office-words.js';
+import { createOfficeUi } from '../ui/office-ui.js';
 
 export { ITEM_IDS } from './triggers.js';
 export { CHAPTERS, STORY } from './chapters.js';
@@ -51,6 +53,8 @@ export function createStory(game, places = game.places) {
   const isMe = id => !!me() && id === me().id;
   const office = () => game.office, desktop = () => game.desktop, cinema = () => game.cinema;
   const props = () => (game.office && game.office.props) || null;
+  const haunt = () => (game.office && game.office.haunt) || null;
+  const walker = () => game.walker || null;
   const audio = () => game.audio;
 
   const state = {
@@ -161,6 +165,20 @@ export function createStory(game, places = game.places) {
       return r;
     } catch (e) { warn(name + '() threw', e); return undefined; }
   }
+  // What a scene has put up that is not part of a stage (a pop-up, a black screen, a lock on the chair, the
+  // leaves): hold(key, undo) says how to put it away. The scene puts it away itself when its moment comes
+  // (putAway) or hands it on (release); whatever is still held when a scene is cut off or breaks is put
+  // away then, so nothing of it is left in the room.
+  const held = new Map();
+  const hold = (key, undo) => { held.set(key, undo); };
+  const release = key => { held.delete(key); };
+  function putAway(key) {
+    const undo = held.get(key);
+    if (!undo) return;
+    held.delete(key);
+    try { undo(); } catch (e) { warn('could not put away ' + key, e); }
+  }
+  const putAwayAll = () => { for (const key of [...held.keys()]) putAway(key); };
   // One scene at a time: a new one cancels whatever was running. onFail keeps the story moving if a
   // scene breaks for a reason other than being cancelled.
   function run(scene, onFail) {
@@ -171,6 +189,7 @@ export function createStory(game, places = game.places) {
     Promise.resolve().then(scene).catch(e => {
       if (e === CANCEL || tok !== token) return;
       console.error('[story] a scene failed; moving on', e);
+      putAwayAll();
       if (onFail) { try { onFail(); } catch (e2) { console.error('[story] could not move on', e2); } }
     });
   }
@@ -178,6 +197,42 @@ export function createStory(game, places = game.places) {
     token++;
     for (const w of timers.splice(0)) w.reject(CANCEL);
     for (const w of tweens.splice(0)) w.reject(CANCEL);
+    putAwayAll();
+  }
+
+  // ---------------------------------------------------------------- the office floor: you, and its words
+  // On your feet (lane C's walker), and where; seated, or with no walker at all, there are no feet to find.
+  const standing = () => { const w = walker(); return !!w && w.posture === 'standing'; };
+  const feet = () => { const w = walker(), p = w && w.pos; return standing() && p && finite(p.x, p.z) ? p : null; };
+  // The office's own words on screen (src/ui/office-ui.js). main.js makes it as game.officeUi; where it has
+  // not, the story makes one for itself and drives it, and lets go of it the moment main.js's is there.
+  let ownUi = null;
+  function dropOwnUi() {
+    const mine = ownUi;
+    ownUi = null;
+    if (mine) { try { mine.dispose(); } catch (e) { warn('could not put away the office words', e); } }
+  }
+  function ui() {
+    if (game.officeUi) { dropOwnUi(); return game.officeUi; }
+    if (ownUi === null && typeof document !== 'undefined') {
+      try { ownUi = createOfficeUi(game); } catch (e) { warn('could not make the office words', e); ownUi = false; }
+    }
+    return ownUi || null;
+  }
+  // Is this thing your own desk? ("Same as mine." is for the other eleven.) Yours is the one your monitor
+  // stands on.
+  function ownDesk(e) {
+    const O = office(), mon = O && O.monitor;
+    const t = O && Array.isArray(O.things) ? O.things.find(q => q && q.id === e.id) : null;
+    return !!t && !!mon && finite(mon.x, mon.z) && mon.x >= t.x0 && mon.x <= t.x1 && mon.z >= t.z0 && mon.z <= t.z1;
+  }
+  // Using a thing gets its one flat line; the two errands end at their machines.
+  function used(e) {
+    if (!e || state.layer !== 'office') return;
+    const text = e.kind === 'desk' && ownDesk(e) ? '' : lineFor(e.kind);
+    if (text) poke(ui, 'say', text, STORY.sayHold);
+    if (e.kind === 'printer') poke(desktop, 'finishTask', 'print');
+    else if (e.kind === 'shredder') poke(desktop, 'finishTask', 'shred');
   }
 
   // ---------------------------------------------------------------- state changes
@@ -284,8 +339,13 @@ export function createStory(game, places = game.places) {
 
   // ---------------------------------------------------------------- the office stretch
   let officeTime = 0, task = null, taskSince = 0, forceOffice = false, played = false, wantAt = 0;
-  // the office as strange as the interruptions so far have made it: the room (O) and the computer (D)
-  function stage(n) { poke(office, 'setStage', n); poke(desktop, 'setStage', n); }
+  // The office as the arrivals so far have left it: the room (lane R), the computer (lane D) and what
+  // crossed over from the island (lane H; `instant` when the story starts there, nothing to watch arrive).
+  function stage(n, instant = false) {
+    poke(office, 'setStage', n);
+    poke(desktop, 'setStage', n);
+    poke(haunt, 'setStage', n, { instant });
+  }
   function begin(ch, restored) {
     cancel();
     state.chapter = ch;
@@ -294,7 +354,8 @@ export function createStory(game, places = game.places) {
     state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
     officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false; wantAt = 0;
     flip('office');
-    stage(ch - 1);
+    stage(ch - 1, true);
+    if (standing()) poke(walker, 'sitDown');
     poke(cinema, 'seat');
     poke(desktop, 'open');
     bus.emit('story:chapter', { chapter: ch, restored: !!restored });
@@ -648,6 +709,7 @@ export function createStory(game, places = game.places) {
     }),
     bus.on('desktop:play', () => { if (state.step === 'window') played = true; }),
     bus.on('desktop:opening', () => windowAppears()),
+    bus.on('office:use', used),
     bus.on('item:unlocked', e => { if (isMe(e.id)) { const id = itemForKey(e.key); if (id && open(id)) tick(id); } }),
     bus.on('block:broken', e => {
       if (!isMe(e.by)) return;
@@ -686,6 +748,7 @@ export function createStory(game, places = game.places) {
     get route() { return route ? route.path : null; },
 
     update(dt) {
+      if (ownUi) { if (game.officeUi) dropOwnUi(); else ownUi.update(dt); }
       if (IDLE_MODES.has(game.mode)) return;
       dt *= hurry;
       clock += dt;
@@ -769,7 +832,7 @@ export function createStory(game, places = game.places) {
       get shelter() { return shelterLit || shelter; },
     },
 
-    dispose() { cancel(); for (const off of offs) off(); },
+    dispose() { cancel(); dropOwnUi(); for (const off of offs) off(); },
   };
   return story;
 }
