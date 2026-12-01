@@ -156,3 +156,53 @@ export function trySwim(world, tube, to, { dt = 1 / 60, max = 12 } = {}) {
   }
   return { ok: false, seconds: max, pos: { x: b.pos.x, y: b.pos.y, z: b.pos.z } };
 }
+
+// Where a player aims on stone s from pos: the middle of the nearest cell (a walk onto a long beam goes to
+// its near end), or for a jump that cell and one more toward the stone's middle.
+export function aimAt(s, pos, jump) {
+  const cx = Math.min(s.x1, Math.max(s.x0, Math.floor(pos.x))), cz = Math.min(s.z1, Math.max(s.z0, Math.floor(pos.z)));
+  const m = centre(s);
+  let x = cx + 0.5, z = cz + 0.5;
+  if (jump) { x += Math.max(-1, Math.min(1, m.x - x)); z += Math.max(-1, Math.min(1, m.z - z)); }
+  return { x, z };
+}
+
+// A practised climb: one body through the whole path without stopping, the way someone who knows the course
+// plays it. Each frame it faces the middle of the next stone and holds W (tapped twice first for a sprint
+// jump); it jumps on the last frame before it would step off the stone it is on, lets go of W once it is over
+// a small target, and swims the tower holding W and Space. -> { ok, seconds, failedAt, falls }
+export function climb(world, path, { dt = 1 / 60, limit = 400 } = {}) {
+  const game = simGame(world), p = game.localPlayer, b = p.body, inp = game.input;
+  const a0 = centre(path[0]);
+  b.pos.x = a0.x; b.pos.y = path[0].top; b.pos.z = a0.z; b.onGround = true;
+  let i = 1, f = 0, phase = 'go', since = 0;
+  const frames = Math.round(limit / dt);
+  for (; f < frames && i < path.length; f++) {
+    const from = path[i - 1], to = path[i], t = aimAt(to, b.pos, to.move !== 'walk');
+    p.yaw = Math.atan2(-(t.x - b.pos.x), -(t.z - b.pos.z));
+    since++;
+    if (phase === 'go') {
+      inp.up('Space');
+      if (to.move === 'swim') { inp.down('KeyW'); inp.down('Space'); }
+      else if (to.move === 'sprint' && !p.sprinting) {
+        // W down, up, down: two frames each, inside the tap window
+        if (since % 6 < 2) inp.down('KeyW'); else if (since % 6 < 4) inp.up('KeyW'); else inp.down('KeyW');
+      } else inp.down('KeyW');
+      // about to leave the stone: jump now (not for walks and the swim)
+      if ((to.move === 'jump' || to.move === 'sprint') && b.onGround && (to.move !== 'sprint' || p.sprinting)) {
+        const nx = b.pos.x + b.vel.x * dt * 2, nz = b.pos.z + b.vel.z * dt * 2;
+        if (!standsOn(from, { x: nx, y: b.pos.y, z: nz }) || standsOn(to, { x: nx, y: to.top, z: nz })) { inp.down('Space'); phase = 'air'; since = 0; }
+      }
+    } else if (since > 6) inp.up('Space');
+    const small = Math.min(to.x1 - to.x0, to.z1 - to.z0) < 2;
+    if (phase === 'air' && small && over(to, b.pos)) inp.up('KeyW');
+    game.controller.update(dt);
+    inp.endFrame();
+    const here = standsOn(to, b.pos) && b.onGround;
+    if (here && (phase === 'air' ? since > 2 : true)) {
+      if (to.move === 'walk' || to.move === 'swim' || phase === 'air' || standsOn(to, b.pos)) { i++; phase = 'go'; since = 0; inp.up('Space'); }
+    }
+    if (b.pos.y < Math.min(from.top, to.top) - 3 || (since > 4 / dt)) return { ok: false, seconds: f * dt, failedAt: i };
+  }
+  return { ok: i >= path.length, seconds: f * dt, failedAt: i < path.length ? i : -1 };
+}

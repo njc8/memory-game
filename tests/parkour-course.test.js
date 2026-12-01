@@ -9,7 +9,7 @@ import { generate } from '../src/world/gen.js';
 import { configFor, parseLaunch } from '../src/config.js';
 import { BLOCK, BLOCKS } from '../src/world/blocks.js';
 import { SECTIONS } from '../src/world/gen-parkour.js';
-import { jumpWindow, tryWalk, trySwim, standsOn } from './parkour-sim.mjs';
+import { jumpWindow, tryWalk, trySwim, standsOn, climb } from './parkour-sim.mjs';
 
 const CFG = configFor(parseLaunch('?mode=parkour'));
 const build = (seed = CFG.parkour.seed) => {
@@ -135,4 +135,13 @@ test('the trophy is reachable: the summit stone is the last of the path and you 
   const t = C.trophy, toward = { x0: Math.floor(t.x) - 2, x1: Math.floor(t.x) - 2, z0: Math.floor(t.z), z1: Math.floor(t.z), top: C.summit.y };
   const r = tryWalk(W, last, toward);
   assert.ok(r.ok, "walked to the trophy's side at " + JSON.stringify(r.pos));
+});
+
+test('a practised climb: one body up the whole course without a stop or a fall, well under a minute and a half', () => {
+  for (const dt of [1 / 60, 1 / 30]) {
+    const r = climb(W, PATH, { dt });
+    assert.ok(r.ok, 'stuck at ' + name(Math.max(1, r.failedAt)) + ' after ' + r.seconds.toFixed(1) + ' s');
+    // the bot is perfect; a person who knows the course is slower, and still under 1:30
+    assert.ok(r.seconds > 40 && r.seconds < 70, 'climbed in ' + r.seconds.toFixed(1) + ' s');
+  }
 });
