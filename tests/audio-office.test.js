@@ -267,7 +267,7 @@ test('every event the office emits maps to its sound', () => {
   assert.equal(soundForEvent('office:page', pos).name, 'office:page');
   assert.equal(soundForEvent('office:clack', { row: 1, ...pos }).name, 'office:clack');
   assert.deepEqual(soundForEvent('office:lights', { lit: 3, of: 5 }), { name: 'office:lights', opts: { lit: 3, of: 5 } });
-  assert.deepEqual(soundForEvent('office:printer', { on: 1 }), { name: 'office:printer', opts: { on: true } });
+  assert.equal(soundForEvent('office:printer', { on: true, ...pos }).name, 'office:printer');
   assert.equal(soundForEvent('office:sheep', { kind: 'bleat', ...pos }).name, 'mob:sheep');
   assert.equal(soundForEvent('office:sheep', { kind: 'step', ...pos }).name, 'office:hoof');
   assert.equal(soundForEvent('office:sheep', { kind: 'blink', ...pos }), null);
@@ -305,13 +305,18 @@ test('the printer runs faster and faster, and never faster than a page every thi
   assert.equal(printerPeriod(-3), printerPeriod(0));
 });
 
-test('the printer is on or off as its event says', () => {
+test('the printer is on or off as its event says, and stands where its event says', () => {
   const r = createRoomModel();
   assert.equal(r.mix(0).printer, false);
-  r.hear('office:printer', { on: true }, 1);
+  assert.equal(r.state.printerPos, null);
+  r.hear('office:printer', { on: 1 }, 1);
   assert.equal(r.mix(1).printer, true);
+  assert.equal(r.state.printerPos, null, 'no place given: the office\'s own spot is used');
+  r.hear('office:printer', { on: true, x: 7, y: 1, z: 3 }, 1.5);
+  assert.deepEqual(r.state.printerPos, { x: 7, y: 1, z: 3 });
   r.hear('office:printer', { on: false }, 2);
   assert.equal(r.mix(2).printer, false);
+  assert.deepEqual(r.state.printerPos, { x: 7, y: 1, z: 3 }, 'it has not moved');
 });
 
 test('the wind rises, peaks before the middle, and falls away to nothing', () => {

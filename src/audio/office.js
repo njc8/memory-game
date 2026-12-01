@@ -154,7 +154,9 @@ export function createOfficeSound(E, game, S, model = createRoomModel(), { clock
     if (m.warm !== st.warm) { st.warm = m.warm; soft(warm.gain, WARM * m.warm, now, 1.2); }
   }
 
+  // where the printer is heard from: where its event said, else the office's own spot for it
   const printerAt = () => {
+    if (model.state.printerPos) return model.state.printerPos;
     const sp = game.office && game.office.spots, p = sp && (sp.printer || sp.tray);
     return p && isFinite(p.x + p.y + p.z) ? p : null;
   };

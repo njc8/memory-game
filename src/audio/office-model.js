@@ -51,7 +51,7 @@ export function soundForEvent(type, e, places = {}) {
   switch (type) {
     case 'office:lights': case 'office:clack': case 'office:step': case 'office:page': return { name: type, opts: e };
     case 'office:use': return USE_KINDS.includes(e.kind) ? { name: 'office:use', opts: e } : null;
-    case 'office:printer': return { name: 'office:printer', opts: { on: !!e.on } };
+    case 'office:printer': return { name: 'office:printer', opts: e };
     case 'office:sheep': return e.kind === 'bleat' ? { name: 'mob:sheep', opts: e } : e.kind === 'step' ? { name: 'office:hoof', opts: e } : null;
     case 'desktop:task': return e.done === true ? { name: 'office:chime', opts: at(places.monitor) } : null;
     case 'desktop:break': return e.open === true ? { name: 'office:alert', opts: at(places.monitor) } : null;
@@ -67,7 +67,7 @@ export function createRoomModel() {
     dir: 0, lightsAt: -1e9,      // which way the last lights event went (+1 on, -1 out) and when
     hushed: false, holdUntil: 0, waking: false, hushes: 0,
     clackAt: -1e9, clackPos: null,   // a clack still waiting to learn whether its row came on
-    printer: false,
+    printer: false, printerPos: null,   // running, and where its event said it stands (else the office's spot)
   };
   // one object, rewritten by mix(): office.js reads it every frame
   const M = { hushed: false, hushes: 0, hum: 0, air: 1, hiss: 1, fan: 1, shimmer: 0, warm: 0, birds: 0, printer: false };
@@ -137,7 +137,11 @@ export function createRoomModel() {
       const o = opts || {};
       if (name === 'office:hush') { hush(o.seconds, now); return NONE; }
       if (name === 'office:lights') return lights(o, now);
-      if (name === 'office:printer') { st.printer = !!o.on; return NONE; }
+      if (name === 'office:printer') {
+        st.printer = !!o.on;
+        if (isFinite(o.x + o.y + o.z)) st.printerPos = { x: o.x, y: o.y, z: o.z };
+        return NONE;
+      }
       if (name === 'office:clack') return clack(o, now);
       return null;
     },

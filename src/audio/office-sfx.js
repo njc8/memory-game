@@ -14,7 +14,8 @@
 //   office:use {kind}          cooler, door, printer, shredder, cabinet; any other kind is silent
 //   office:chime               a task is done: two notes, the same every time, pleased with itself
 //   office:alert               the system alert (the movement break)
-//   office:page {kind?}        one page: 'flutter' or 'slap' (picked at random when not given)
+//   office:page {kind?}        one page: 'print' or 'flutter' (loose in the air), 'slap' (flat against glass),
+//                              'land' (down on the carpet); picked at random when not given
 //   office:hoof                a small hoof on carpet
 //   office:wind {seconds}      the wind with no source, rising and falling over that long
 // The printer's run is scheduled by office.js from the pieces at the bottom (start, one cycle a page, stop).
@@ -230,14 +231,22 @@ export const OFFICE_SOUNDS = {
     for (const dt of [0, 0.17]) { beep(v, out, 622.25, v.t + dt, 0.036, 0.15); beep(v, out, 880, v.t + dt, 0.036, 0.15); }
   },
 
-  // One page: loose in the air (two or three flaps, each a breath of paper), or flat against glass or carpet
-  // (one smack, and the sheet settling).
+  // One page. Loose in the air as it leaves the printer or blows past (two or three flaps, each a breath of
+  // paper); flat against a screen (one smack, and the sheet settling); or down on the carpet (a last flap and
+  // a soft pat). The haunt says which (kind 'print' | 'slap' | 'land'); with no kind it is one or the other.
   'office:page'(E, o) {
-    const slap = o.kind === 'slap' || (o.kind !== 'flutter' && Math.random() < 0.45);
+    const kind = o.kind === 'slap' || o.kind === 'land' ? o.kind : o.kind === 'print' || o.kind === 'flutter' ? 'flutter' : Math.random() < 0.45 ? 'slap' : 'flutter';
     const r = vary(0.08), v = begin(E, o, { peak: 0.08, dur: 0.6, wet: 0 });
     if (!v) return;
     const t = v.t;
-    if (slap) {
+    if (kind === 'land') {
+      const f = rand(2600, 4200) * r;
+      burst(v, v.out, { t, f, f2: f * 0.7, q: 0.8, peak: 0.14, a: 0.012, d: 0.05 });
+      burst(v, v.out, { t: t + 0.07, f: 420 * r, q: 0.9, peak: 0.1, a: 0.004, d: 0.035 });
+      burst(v, v.out, { t: t + 0.08, f: 3000, q: 0.8, peak: 0.04, a: 0.01, d: 0.05 });
+      return;
+    }
+    if (kind === 'slap') {
       burst(v, v.out, { t, type: 'highpass', f: 1400 * r, q: 0.7, peak: 0.1, a: 0.001, d: 0.014, buf: 'white' });
       burst(v, v.out, { t, f: 620 * r, q: 1.2, peak: 0.12, a: 0.002, d: 0.035 });
       tone(v, v.out, { f: 210 * r, f2: 150, t, peak: 0.012, a: 0.002, d: 0.035 });

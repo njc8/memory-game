@@ -107,7 +107,7 @@ if (game.office && !game.office.isStub && game.layer === 'office' && audio.offic
   const once = async (label, t, e, want = 1) => { const p = plays(); emit(t, e); await sleep(60); O.events[label] = plays() - p; return plays() - p === want; };
   let eventsOk = true;
   eventsOk = await once('step', 'office:step', pos(0, -1.6, 0)) && eventsOk;
-  eventsOk = await once('page', 'office:page', pos(1, 0, -2)) && eventsOk;
+  eventsOk = await once('page', 'office:page', { kind: 'land', ...pos(1, 0, -2) }) && eventsOk;
   eventsOk = await once('sheep bleat', 'office:sheep', { kind: 'bleat', ...pos(-2, -1, -2) }) && eventsOk;
   eventsOk = await once('sheep step', 'office:sheep', { kind: 'step', ...pos(-2, -1.5, -2) }) && eventsOk;
   eventsOk = await once('sheep other', 'office:sheep', { kind: 'blink', ...pos(-2, -1.5, -2) }, 0) && eventsOk;
@@ -116,10 +116,10 @@ if (game.office && !game.office.isStub && game.layer === 'office' && audio.offic
   { const p = plays(); audio.play('office:wind', { seconds: 1.5 }); await sleep(60); O.events.wind = plays() - p; eventsOk = O.events.wind === 1 && eventsOk; }
   O.eventsOk = eventsOk;
   // the printer: pages while it is on, faster and faster, and it stops when it is told to
-  emit('office:printer', { on: true });
+  emit('office:printer', { on: true, ...pos(2, -0.5, -2) });
   await sleep(3200);
   const pages = off.state.pages, printing = off.state.printing;
-  emit('office:printer', { on: false });
+  emit('office:printer', { on: false, ...pos(2, -0.5, -2) });
   await sleep(400);
   O.printer = { pages, printing, stopped: !off.state.printing, ok: printing && pages >= 3 && !off.state.printing };
   // per-frame cost in the office, and the most voices it has had at once
@@ -293,6 +293,7 @@ if (ALL) {
     ['alert', 'office:alert', P(0, -0.2, -0.6), 1.5],
     ['page-flutter', 'office:page', each(3, k => ({ kind: 'flutter', ...P(-2 + k * 2, 0, -2), at: 0.1 + k * 0.8 })), 3],
     ['page-slap', 'office:page', each(3, k => ({ kind: 'slap', ...P(-2 + k * 2, 0, -2), at: 0.1 + k * 0.8 })), 3],
+    ['page-land', 'office:page', each(3, k => ({ kind: 'land', ...P(-2 + k * 2, -1.5, -2), at: 0.1 + k * 0.8 })), 3],
     ['sheep-hooves', 'office:hoof', each(8, k => ({ ...P(-4 + k * 0.6, -1.5, -3), at: 0.1 + k * 0.3 + (k % 2) * 0.08 })), 3.2],
     ['sheep-bleat', 'mob:sheep', P(-2, -1, -2.5), 2],
     ['wind', 'office:wind', { seconds: 6 }, 7.5],
@@ -335,7 +336,8 @@ if (ALL) {
       ...rows(2.5, (k, t) => [{ t, bus: 'office:clack', e: { row: k, on: true, ...rowAt(k) } }, { t, bus: 'office:lights', e: lit(k + 1) }], 0.42), { t: 5.2, opening: false }], {}],
     ['lights-out', 10, rows(3, (k, t) => [{ t, bus: 'office:clack', e: { row: k, on: false, ...rowAt(k) } }, { t, bus: 'office:lights', e: lit(4 - k) }]), {}],
     ['hush', 8, [{ t: 4, name: 'office:hush' }], {}],
-    ['printer-running', 11, [{ t: 0.5, bus: 'office:printer', e: { on: true } }, { t: 8.5, bus: 'office:printer', e: { on: false } }], { spots: { printer: P(1.5, -0.5, -2) } }],
+    // (lane H's event says where the tray is)
+    ['printer-running', 11, [{ t: 0.5, bus: 'office:printer', e: { on: true, ...P(1.5, -0.5, -2) } }, { t: 8.5, bus: 'office:printer', e: { on: false, ...P(1.5, -0.5, -2) } }], {}],
     ['stage-4-fireflies', 14, [], { stage: 4 }],
     ['stage-5-morning', 16, [], { stage: 5, glow: 1, dawn: 1 }],
     // arrival 1: the room, the cooler's glug, the hush, the five rows going out a second apart, silence,
@@ -390,7 +392,7 @@ if (ALL) {
     'printer button < placing a block': [loudest('use-printer'), ref.place.peak],
     'shredder < placing a block': [loudest('use-shredder'), ref.place.peak],
     'cabinet < placing a block': [loudest('use-cabinet'), ref.place.peak],
-    'page < placing a block': [Math.max(loudest('page-flutter'), loudest('page-slap')), ref.place.peak],
+    'page < placing a block': [Math.max(loudest('page-flutter'), loudest('page-slap'), loudest('page-land')), ref.place.peak],
     'hooves < grass step': [loudest('sheep-hooves'), ref.step.peak],
     'bleat in the room <= bleat in the meadow': [s['sheep-bleat'].peak, ref.sheep.peak * 1.3],
     'wind < breaking stone': [s.wind.peak, ref.break.peak],
