@@ -218,6 +218,7 @@ test('stretch 2 is one short task, then "Print the report.": the printer starts 
 test('nothing waits long: Play pulls you in after 15 s, the last close button blooms by itself after 10', () => {
   assert.equal(STORY.autoPlay, 15);
   assert.equal(STORY.refuseWait, 10);
+  assert.equal(STORY.dolly, 1.2, 'the dive is fast');
   assert.ok(STORY.autoPlayAlone < STORY.autoPlay);
 });
 

@@ -83,8 +83,8 @@ export const NUDGES = {
 };
 
 export const STORY = {
-  // camera and wipes (lane C), seconds
-  dolly: 1.6, wipe: 1.1, pullOut: 1.6,
+  // camera and wipes (lane C), seconds; the dive is fast and windy (lane C tuned it for about 1.2 s)
+  dolly: 1.2, wipe: 1.1, pullOut: 1.6,
   // the ending: up out of the chair and a step out from behind the desk (the monitor would hide the lake)
   standUp: 3.4,
   // anything a lane promised that has not settled this long after its own length is let go
