@@ -19,10 +19,11 @@
 //   gpuBy      per render pass {mean, p95, max} ms on the GPU: shadow, island, view (the office screens'
 //              live island), office, hand, post, other
 //   calls, tris (island or office pass), built (columns meshed), heapMBs (JS heap growth per second), gcs
-//   sat        the real cost of one frame's drawing, which vsync hides: renderer.render is called k times per
-//              animation frame (k doubling from 4 until the frame interval is five vsyncs or more, so the GPU runs
-//              flat out and at its full clock) and {k, ms} is the median interval / k. The GPU timer above
-//              reads the time at whatever clock the GPU chose for a vsync-capped frame, so compare `sat`
+//   sat        the real cost of one frame's drawing, which vsync hides: renderer.render run k times back to
+//              back with its last draw (the post pass) sent to an offscreen target of the canvas's size, then a
+//              pixel read back from it, so the GPU runs flat out and at its full clock; {ms, min} per frame,
+//              median and best of 7 batches. The GPU timer above reads the time at whatever clock the GPU
+//              chose for a vsync-capped frame, so compare versions by `sat`
 //   compiles   shader programs linked while measuring (each one a hitch the first time a look is drawn);
 //              the time spent waiting on them is the cpu label 'compile'
 const q = new URLSearchParams(location.search);
@@ -204,23 +205,32 @@ async function measure(sec = SEC) {
     top, cpu, gpuBy,
   };
 }
-async function intervalWith(k, sec) {
-  const one = R.render;
-  if (k > 1) R.render = function (...a) { for (let i = 0; i < k; i++) one.apply(this, a); };
-  const ts = [];
-  await new Promise(res => { const t0 = performance.now(); const f = t => { ts.push(t); if (performance.now() - t0 < sec * 1000) rawRAF(f); else res(); }; rawRAF(f); });
-  R.render = one;
-  const d = ts.slice(2).map((t, i) => t - ts[i + 1]).sort((a, b) => a - b);
-  return d[Math.floor(d.length / 2)];
-}
-async function saturate(sec = 2) {
-  const vsync = await intervalWith(1, 0.6);
-  let k = 4, interval = 0;
-  for (; k <= 256; k *= 2) {
-    interval = await intervalWith(k, sec);
-    if (interval > vsync * 5) break;           // the interval comes in whole vsyncs: five or more keep that under 10%
+const THREE = await import('three');
+let satOut = null;
+const satPx = new Uint8Array(4);
+async function saturate(batches = 7, k = 16) {
+  // the renderer's own frame k times over, its last draw (the post pass to the screen) sent to a target of the
+  // canvas's size instead, then one pixel read back from it: the wall time of k frames with the GPU flat out
+  const w = ctx.drawingBufferWidth, h = ctx.drawingBufferHeight;
+  if (!satOut || satOut.width !== w || satOut.height !== h) { if (satOut) satOut.dispose(); satOut = new THREE.WebGLRenderTarget(w, h); }
+  const setRT = gl.setRenderTarget;
+  const times = [];
+  let warm = 0;
+  for (let b = 0; b < batches + 1; b++) {
+    await new Promise(r => rawRAF(() => setTimeout(r, 0)));      // between the game's frames
+    gl.setRenderTarget = function (t, ...a) { return setRT.call(this, t || satOut, ...a); };
+    try {
+      gl.readRenderTargetPixels(satOut, 0, 0, 1, 1, satPx);
+      // the first batch runs half a second, so the GPU has raised its clock before anything counts
+      if (!b) { const t0 = performance.now(); while (performance.now() - t0 < 500) { for (let i = 0; i < 4; i++) R.render(0); gl.readRenderTargetPixels(satOut, 0, 0, 1, 1, satPx); warm += 4; } continue; }
+      const t0 = performance.now();
+      for (let i = 0; i < k; i++) R.render(0);
+      gl.readRenderTargetPixels(satOut, 0, 0, 1, 1, satPx);
+      times.push((performance.now() - t0) / k);
+    } finally { gl.setRenderTarget = setRT; gl.setRenderTarget(null); }
   }
-  return { k, ms: r2(interval / k), interval: r2(interval), vsync: r2(vsync) };
+  times.sort((x, y) => x - y);
+  return { k, ms: r2(times[Math.floor(times.length / 2)]), min: r2(times[0]), warm };
 }
 // a scene: set it up, then for each ratio: prepare (a walk restarts from its start), measure, screenshot
 const effRatio = d => Math.min(d, game.config.render.pixelRatioMax);
