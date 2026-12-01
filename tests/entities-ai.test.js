@@ -1,11 +1,28 @@
-// Creature decisions (src/entities/ai.js) on a small hand-built world.
+// Creature decisions (src/entities/ai.js) on a small hand-built world, and the manager that carries them out
+// (src/entities/entities.js) with a stand-in view.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as nodeModule from 'node:module';
 import { World } from '../src/world/world.js';
 import { BLOCK, WATER } from '../src/world/blocks.js';
 import { makeBody } from '../src/player/physics.js';
+import { Events } from '../src/core/events.js';
+import { createAuthority } from '../src/core/authority.js';
+import { CONFIG } from '../src/config.js';
+import { items } from '../src/items/items.js';
 import { TYPES } from '../src/entities/types.js';
 import { probeGround, steer, yawTo, wrapAngle, turnToward, think, startFlee, aimArrow, rayBox } from '../src/entities/ai.js';
+
+// entities.js draws through view.js, which imports three.js by the bare name the page's import map resolves.
+// Node has no import map, so point 'three' at the vendored copy before loading the manager.
+const THREE_URL = new URL('../vendor/three.module.js', import.meta.url).href;
+if (typeof nodeModule.registerHooks === 'function') {
+  nodeModule.registerHooks({ resolve: (spec, ctx, next) => (spec === 'three' ? { url: THREE_URL, shortCircuit: true } : next(spec, ctx)) });
+} else {
+  nodeModule.register('data:text/javascript,' + encodeURIComponent(
+    `export const resolve = (s, c, n) => (s === 'three' ? { url: ${JSON.stringify(THREE_URL)}, shortCircuit: true } : n(s, c));`));
+}
+const { createEntities } = await import('../src/entities/entities.js');
 
 const GROUND = 10;     // grass at y = 10, feet stand at y = 11
 
@@ -151,4 +168,68 @@ test('rayBox hits, misses and respects range', () => {
   assert.equal(rayBox(o, d, 2, 1.5, -0.5, 3, 2, 0.5, 10), -1);
   assert.equal(rayBox(o, d, 12, 0, -0.5, 13, 2, 0.5, 10), -1);
   assert.equal(rayBox(o, d, -0.5, 0, -0.5, 0.5, 2, 0.5, 10), 0, 'starting inside');
+});
+
+// ------------------------------------------------------------------ the real manager
+// A game shaped like the one main.js builds, around the real manager, spawner and authority. The view is a
+// stand-in (the real one needs WebGL); everything a test wants to look at is written down on the stage.
+const DT = 1 / 60;
+function stage({ at = [16.5, 16.5], held = 'wood_sword' } = {}) {
+  const world = flatWorld();
+  world.spawn = { x: 16.5, y: GROUND + 1, z: 16.5, yaw: 0 };
+  const bus = new Events(), P = CONFIG.player;
+  const me = {
+    id: 'p', name: 'You', body: makeBody({ halfWidth: P.halfWidth, height: P.height }), yaw: 0, pitch: 0,
+    health: P.maxHealth, maxHealth: P.maxHealth, dead: false, lastHurt: -99, lastAttack: -9,
+    unlocked: new Set([held]), inventory: { slots: [held], selected: 0 },
+  };
+  me.body.pos.x = at[0]; me.body.pos.y = GROUND + 1; me.body.pos.z = at[1]; me.body.onGround = true;
+  const st = { world, bus, me, events: [], erased: [], edits: 0, night: true, clock: 0 };
+  for (const k of ['entity:hurt', 'entity:died', 'entity:burst', 'player:damaged']) bus.on(k, e => st.events.push([k, e]));
+  world.addListener(() => { st.edits++; });
+  const game = st.game = {
+    world, bus, items, config: { ...CONFIG, mobs: { ...CONFIG.mobs, hostileCap: 0, passiveCap: 0 } },
+    clock: () => st.clock, players: new Map([[me.id, me]]), localPlayer: me,
+    time: { day: 2, isNight: () => st.night, nightAmount: () => (st.night ? 1 : 0), sunDirection: o => o },
+    light: { getSky: () => 15, getBlock: () => 0 },
+    renderer: { memory: { erase: (x, z, r) => st.erased.push({ x, z, r }) } },
+    audio: { play() {} },
+    memories: { collect() {} },
+  };
+  game.authority = createAuthority(game);
+  const view = {
+    attach(e) { e.look = { light: [1, 1, 1], ground: e.body.pos.y }; },
+    particles: { puff() {}, tufts() {}, dust() {} },
+    sync() {},
+  };
+  const E = st.E = game.entities = createEntities(game, { view });
+  for (const e of [...E.list]) E.remove(e.id);                 // the meadow sheep the spawner lays down at boot
+  st.put = (type, x, z, o) => E.spawn(type, x, GROUND + 1, z, { yaw: 0, ...o });
+  // Run the manager for `seconds`; each(i) runs before every step and may return true to stop.
+  st.run = (seconds, each) => {
+    for (let i = 0, n = Math.round(seconds / DT); i < n; i++) {
+      if (each && each(i) === true) return (i * DT);
+      st.clock += DT;
+      E.update(DT);
+    }
+    return seconds;
+  };
+  st.of = name => st.events.filter(([k]) => k === name).map(([, e]) => e);
+  return st;
+}
+
+test('manager: a monster beaten by a player names them; one the dawn takes names no one', () => {
+  const st = stage(), z = st.put('zombie', 18.5, 16.5), far = st.put('zombie', 28.5, 28.5);
+  st.run(0.1);
+  assert.equal(z.state, 'chase');
+  let hits = 0;
+  st.run(6, () => { if (z.dying || z.gone) return true; if (st.game.authority.attackEntity('p', z.id)) hits++; });
+  assert.equal(hits, Math.ceil(TYPES.zombie.hp / items.damageOf('wood_sword')), 'a wooden sword takes four hits on an ordinary zombie');
+  assert.deepEqual(st.of('entity:died').map(e => [e.id, e.type, e.by]), [[z.id, 'zombie', 'p']]);
+  st.night = false;
+  st.run(5);
+  assert.equal(st.E.list.length, 0, 'the other one dissolved in the light');
+  assert.equal(st.of('entity:died').length, 1, 'and that is not a death anyone caused');
+  assert.equal(st.edits, 0);
+  assert.ok(far.gone);
 });

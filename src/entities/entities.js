@@ -1,6 +1,8 @@
 // Lane E entry point: animals, night monsters, arrows and remote-player models.
 // createEntities(game) -> { update(dt), list, raycast, damage, occupies, spawn, remove, get, stats,
 //   interact, setName, snapshot, applySnapshot, upsertPlayer, removePlayer }
+// A second argument is for tests only: {view} stands in for view.js (which needs WebGL), so the whole manager
+// runs in node (tests/entities-ai.test.js), and {rand} replaces Math.random.
 //
 // Phase 2 (lane V2):
 //   - naming: interact(entityId, playerId) opens the name editor on a sheep (it stands still and looks at
@@ -35,10 +37,10 @@ const NIGHT_GRADE_MONSTER = [0.86, 0.88, 1.0];
 const CALL_RANGE = 32;
 const solid = id => BLOCKS[id].solid;
 
-export function createEntities(game) {
+export function createEntities(game, opts = {}) {
   const { world, bus, config } = game;
   const list = [], byId = new Map();
-  const rand = Math.random;
+  const rand = opts.rand || Math.random;
   const between = (a, b) => a + (b - a) * rand();
   const now = () => game.clock();
   const netNow = () => performance.now() / 1000;    // the puppet clock: snapshots arrive between frames
@@ -46,7 +48,7 @@ export function createEntities(game) {
   // a client mirrors the host's creatures and never spawns its own
   let mirror = !!(game.net && game.net.role === 'client');
 
-  const view = createView(game);
+  const view = opts.view || createView(game);
   const sound = (name, x, y, z, extra) => { try { game.audio.play(name, { x, y, z, ...extra }); } catch (e) { /* audio is optional */ } };
 
   // ---------------------------------------------------------------- lifecycle
