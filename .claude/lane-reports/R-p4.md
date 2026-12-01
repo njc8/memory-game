@@ -17,6 +17,7 @@ That is the bigger room, twelve desks, the fixtures, strip lights and other moni
   - One light field per switch, a `Slot` per desk and per fixture, the screens' mesh and shader, the ground-aware peel.
 - `tests/office-props.test.js`: 19 tests (was 9).
 - `tests/office-stages.eval.js`: rewritten proof eval with checks.
+- `src/render/mesher.js`, `src/render/chunks.js`, `tests/render-mesher.test.js` (given to this lane for one thing): a hidden cell can be open to the sky, `chunks.hide(x, y, z, {open: true})`.
 
 ## Key decisions
 - **Coordinates.**
@@ -30,7 +31,7 @@ That is the bigger room, twelve desks, the fixtures, strip lights and other moni
 - **The cabinets stand one block off the west wall.**
   I read "a one-block gap behind them (the sheep comes out of it)" as a gap between the row and the wall, open at its back end toward the cooler's corner.
   `spots.gap` is the floor just outside that back end (a clear spot to walk from); `spots.gapInside` is a step inside it, hidden behind the last cabinet.
-  If the row should stand against the wall instead, it is `CABINETS.x0 / x1` and the two spots.
+  The orchestrator confirmed this reading.
 - **`ground`.**
   `get` is solid for every island cell that is not the room's inside, so a body can never leave whatever it does.
   Every box in `ground.boxes` is at least 1.2 m tall (`SOLID_MIN`), so a body with `stepUp` cannot climb the shredder or the plant.
@@ -58,13 +59,18 @@ That is the bigger room, twelve desks, the fixtures, strip lights and other moni
   The dot matches lane D's (`.dk-dot`): warm gold with a soft halo on near-black.
   `'island'` shows `office.haunt.texture` when it is a texture, else a small painted stand-in.
 - **Stage rest.**
-  Rows on for stages 0 to 3 and off from 4; the other screens `'inbox'` for 0 to 4 and `'island'` at 5.
-  Stage 4 keeps `'inbox'` because the contract names only stage 5; STORY.md's "lit by the monitor" would want `'off'` there, which is one word in `STAGES[4]`.
+  Rows on for stages 0 to 3 and off from 4; the other screens `'inbox'` for 0 to 3, `'off'` at 4 and `'island'` at 5.
+  Stage 4 is `'off'` on the orchestrator's word: from arrival 4 the room is lit only by your own monitor, the fireflies and the painted things.
+  A played step to stage 4 turns them off with the rows; arrival 5 lights them one by one with the island.
 - **The peel on real ground.**
   Under the bigger footprint the island is rarely level: a 12-seed survey found hills up to 7 blocks above the floor (through the ceiling), ground up to 3 blocks below it, and trees in up to 38 columns.
   So each half-block square of floor goes down whole, as far as the ground under it; each other desk and each fixture goes down in one piece (its height plus the drop under it), all of them gone before the floor is.
   A column of the island with anything inside the room is hidden all the way up (no floating hilltops once the ceiling has rolled away) and comes back in 10 bands, each just before the floor there starts down.
   Hiding follows the peel both ways, so scrubbing it back is safe.
+- **The hidden island is open air.**
+  A face the island only shows because its neighbour is hidden used to sample that hidden block's light, 0 inside a hill, and drew as the island's indigo dark: a dark cliff wherever the room cut a hillside.
+  `chunks.hide(x, y, z, {open: true})` gives the hidden cell sky light 15 in the mesher's padded copy, and the office hides its cells that way.
+  Without the option `hide` is exactly what it was (a block popping into place in a cave must not flash daylight); `tests/render-mesher.test.js` holds both.
 - **Bending cost.**
   Sheets are cut only along the way they roll (`tessellate(sheet, 1, 4)`): a quarter of the vertices phase 3's 4 x 4 would need at this size.
 
@@ -81,9 +87,8 @@ That is the bigger room, twelve desks, the fixtures, strip lights and other moni
 - **`officeWorld.js` cannot be imported in node** (it needs `three`): anything worth a unit test lives in `props.js`.
 - **The seed is random every boot** (`main.js`), so every smoke run is another island; the eval returns `seed`.
 - **A mesh built with the `PROBE` light** says which vertices take the room's light (block byte 255); painted and glowing materials (a `sky` override) do not.
-- **The island's light on cut faces.**
-  Faces the island only shows because a neighbour is hidden sample that hidden cell's light, which is 0 inside a hill, so they draw as the island's indigo dark.
-  It shows as a dark cliff where the room cuts a hillside, behind you, for the seconds between a wall going and the floor going there (see Seams).
+- **To run a chosen seed headless** (the seed is only read from a save): in the eval, write `{v: 1, seed}` under `game.config.save.key`, boot a second game in a same-origin iframe over the page, and drive its `contentWindow.__game`.
+  The confirmation of the open-air flag ran the `s2` seed that way.
 - `tessellate(m, ku, kv)`: a wall face's v is the way it rolls.
 
 ## Numbers (1280 x 800)
@@ -93,14 +98,10 @@ That is the bigger room, twelve desks, the fixtures, strip lights and other moni
 - Screens changing over 3 s: p95 0.6 to 1.3 ms.
 - An animating peel: 60 fps, `office.update` median 0.8 to 1.0 ms, p95 1.9 to 2.9 ms, worst 8.4 ms (the frame that reads the ground and hides the island's columns).
 - `createOffice`: about 50 ms.
-- Seeds the peel was watched on: 127814435, 2018357542, 476457874, 1042638362, 201238160.
-- `node --test tests/office-props.test.js`: 19 / 19.
+- Seeds the peel was watched on: 127814435, 2018357542, 476457874, 1042638362, 201238160; 2018357542 (a hillside through the room, 493 blocks hidden) again with the open-air flag.
+- `node --test tests/office-props.test.js`: 19 / 19. `tests/render-mesher.test.js`: 17 / 17.
 
 ## Seams for the orchestrator
-- **Mesher light for hidden cells (not my file).**
-  `chunks.hide` meshes a hidden cell as empty but keeps its light, so the faces it exposes are pitch dark.
-  For the peel they should be lit as open air.
-  A flag would do it (`chunks.hide(x, y, z, {open: true})` setting sky 15 in the mesher's padded copy); a plain change would flash daylight in a cave for the fraction of a second a placed block pops in.
 - **Lane A:** `state.lamp` is false from the end of arrival 1's `lightsOut` until stage 1 is set, and phase 3's `office.js` read "lamp out" as night (crickets).
 - **Lane H:** the other screens show `haunt.texture` whenever any of them is in `'island'` (`state.monitors`), so the view must be rendering then; it is black otherwise.
 - **Lane C:** `noOffice` in `main.js` still needs the new fields.
