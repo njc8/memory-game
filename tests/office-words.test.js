@@ -37,7 +37,7 @@ test('the lines are docs/STORY.md\'s table, word for word', () => {
 
 test('one short flat line each: no em dash, under 48 characters', () => {
   for (const s of [...OPENING, ...Object.values(USE_LINES)]) {
-    assert.ok(!s.includes('—'), 'no em dash: ' + s);
+    assert.ok(!s.includes('\u2014'), 'no em dash: ' + s);
     assert.ok(s.length < 48, 'short: ' + s + ' (' + s.length + ')');
     assert.equal(s, s.trim());
     assert.ok(!/\n/.test(s), 'one line: ' + s);
