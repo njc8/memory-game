@@ -154,6 +154,35 @@ test('arrival 2 waits for the last page before the window, however long the page
   before(k, 'haunt.pages', 'desktop.showGameWindow');
 });
 
+test('arrival 3, the sheep: the cells, a bleat under the desk, grass, a flower in the cup, the sheep walks out', async () => {
+  const k = context();
+  await k.play(3);
+  assert.deepEqual(k.log, [
+    ['haunt.live', true],
+    ['desktop.showGameWindow', 'spreadsheet'],
+    ['audio.play', 'mob:sheep', { x: SEAT.x, y: SEAT.y + 0.3, z: SEAT.z - 0.7 }],     // under the desk, in front of the chair
+    ['haunt.grass', 5],
+    ['props.cupFlower', true],
+    ['haunt.sheep', 'walk'],
+  ]);
+  assert.ok(Math.abs(k.waited - (STORY.sheep.bleatAfter + STORY.sheep.grassAfter + STORY.sheep.flowerAfter + STORY.sheep.walkAfter)) < 1e-9);
+});
+
+test('arrival 3 is over only when both the window and the sheep are there', async () => {
+  for (const slow of ['desktop.showGameWindow', 'haunt.sheep']) {
+    const k = context();
+    let arrive = null;
+    const [lane, method] = slow.split('.');
+    k.lanes[lane][method] = (...a) => { k.log.push([slow, ...a]); return new Promise(r => { arrive = r; }); };
+    let over = false;
+    const playing = k.play(3).then(() => { over = true; });
+    for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r));
+    assert.equal(over, false, 'still waiting for ' + slow);
+    arrive();
+    await playing;
+  }
+});
+
 test('every arrival plays with no haunt, no walker, no room, or nothing at all', async () => {
   for (let n = 1; n <= 5; n++) {
     for (const without of [['haunt'], ['walker'], ['props', 'office'], ['audio', 'ui'], Object.keys(LANES)]) {

@@ -79,19 +79,30 @@ export async function printer(c, variant) {
   await glow;
 }
 
-// 3. The spreadsheet paints itself into a tree and a sheep; a bleat from under the desk; a flower in the cup.
-export async function spreadsheet(c, variant) {
-  const S = c.STORY, O = c.office();
-  const shown = c.cue(c.desktop, 'showGameWindow', [variant], 8);
-  await c.wait(S.bleatAfter);
+// 3. The sheep. The cells you are filling with zeros fill with colours by themselves, into a little picture of
+// a tree and a sheep; a bleat from under the desk; grass and small flowers push up through the carpet round
+// your chair and spread down the aisle, and a flower grows out of the pencil cup; a sheep in full colour walks
+// out from behind the filing cabinets, crosses the floor, stops and looks at you; and the window grows out
+// of the grid. (Lane D paints the cells and grows the window in one call, so the room's part runs beside
+// it; the arrival is over when both the window and the sheep are there.)
+export async function sheep(c, variant) {
+  const A = c.STORY.sheep, O = c.office();
+  live(c);
+  const shown = c.cue(c.desktop, 'showGameWindow', [variant], A.grow);
+  await c.wait(A.bleatAfter);
   const seat = O && O.seat;
   if (seat && finite(seat.x, seat.y, seat.z)) {
     const yaw = Number.isFinite(seat.yaw) ? seat.yaw : 0;
     c.poke(c.audio, 'play', 'mob:sheep', { x: seat.x - Math.sin(yaw) * 0.7, y: seat.y + 0.3, z: seat.z - Math.cos(yaw) * 0.7 });
   } else c.poke(c.audio, 'play', 'mob:sheep');
-  await c.wait(S.flowerAfter);
+  await c.wait(A.grassAfter);
+  c.poke(c.haunt, 'grass', A.grass);
+  await c.wait(A.flowerAfter);
   c.poke(c.props, 'cupFlower', true);
+  await c.wait(A.walkAfter);
+  const walk = c.cue(c.haunt, 'sheep', ['walk'], A.walk);
   await shown;
+  await walk;
 }
 
 // 4. The lamp flickers out, paint drips from the screen, the progress bar runs back to zero.
@@ -117,4 +128,4 @@ export async function morning(c, variant) {
 }
 
 // By chapter: ARRIVALS[n] opens chapter n's window.
-export const ARRIVALS = [null, firstColour, printer, spreadsheet, lamp, morning];
+export const ARRIVALS = [null, firstColour, printer, sheep, lamp, morning];

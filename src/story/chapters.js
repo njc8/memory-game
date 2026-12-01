@@ -119,8 +119,16 @@ export const STORY = {
     glow: 4,           // ... the glow rising over this long
     soak: 5,           // the longest lane D's page soaking into the window is waited for
   },
-  // interruption 3: the spreadsheet
-  bleatAfter: 2.6, flowerAfter: 1.2,
+  // arrival 3, the sheep (seconds, in order, from the moment the cells start to paint themselves):
+  sheep: {
+    bleatAfter: 2.6,   // a bleat from under the desk
+    grassAfter: 0.8,   // then grass and small flowers start through the carpet round your chair ...
+    grass: 5,          // ... spreading down the aisle over this long (lane H)
+    flowerAfter: 1.2,  // a flower grows out of the pencil cup
+    walkAfter: 0.6,    // the sheep steps out from behind the filing cabinets ...
+    walk: 9,           // ... and its walk to your chair is waited for no longer than this
+    grow: 8,           // the longest lane D's cells and the window growing out of them are waited for
+  },
   // interruption 4: the lamp
   flicker: [0.12, 0.22, 0.1, 0.45], dripRise: 4,
   // interruption 5: the morning comes through the blinds, then the window opens
