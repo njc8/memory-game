@@ -845,7 +845,8 @@ test('a save mid-chapter resumes at the start of that chapter, where you were in
   s.me.unlocked.add('oak_log');
   s.bus.emit('item:unlocked', { id: 'local', key: 'oak_log', source: 'block' });
   const saved = JSON.parse(JSON.stringify(s.story.toJSON()));
-  assert.equal(saved.v, 2);
+  assert.equal(saved.v, 3);
+  assert.deepEqual(Object.keys(saved.track).sort(), ['gamePos', 'night', 'sunset', 'tally']);
   assert.equal(saved.chapter, 3);
   assert.equal(saved.items.punch_tree.done, true);
 
@@ -868,6 +869,12 @@ test('a save mid-chapter resumes at the start of that chapter, where you were in
   assert.equal(u.story.state.done, true);
   assert.equal(u.game.layer, 'game');
   assert.equal(u.story.fromJSON({ v: 1, phase: 'outside' }), false, 'a v1 save starts the new story');
+  // ... and so does a v2 one (the island has changed under it: the ruin, the rubble, the chests)
+  const w = setup();
+  assert.equal(w.story.fromJSON({ ...saved, v: 2 }), false);
+  assert.equal(w.story.state.chapter, 0);
+  await run(w, 0.1);
+  assert.equal(step(w), 'opening', 'it plays from the start');
 });
 
 test('with no office, desktop or camera at all, the story still plays to the end', async () => {
@@ -1172,7 +1179,7 @@ test('a Promise that never settles in any of the new calls never stalls the offi
 test('a save restored at each chapter starts in the chair, in the room as the arrivals before it left it', async () => {
   for (let ch = 1; ch <= 5; ch++) {
     const s = setup({ tasks: true });
-    assert.equal(s.story.fromJSON({ v: 2, chapter: ch, done: false, items: {}, track: {} }), true);
+    assert.equal(s.story.fromJSON({ v: 3, chapter: ch, done: false, items: {}, track: {} }), true);
     s.game.walker.posture = 'standing';                       // wherever the page left you
     await run(s, 0.1);
     assert.equal(s.story.state.chapter, ch);

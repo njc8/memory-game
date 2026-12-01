@@ -1,14 +1,25 @@
 // The story director: the office, the game on its screen, five chapters and the ending.
-// docs/STORY.md is the design, docs/PHASE4.md ("S") the contract for the office (docs/PHASE3.md "S" for the
-// island's chapters), chapters.js every number, arrivals.js the five arrivals, office-words.js the office's
-// words.
+// docs/STORY.md is the design, docs/PHASE4.md the contract ("S: the office director" for the office, "Part
+// 2: the island" for the chapters); chapters.js has every number, arrivals.js the five arrivals,
+// office-words.js the office's words, steps.js and fight.js (lane J) the step line's sentences and the
+// fight's tally.
 //
 // createStory(game, places?) -> { state, update(dt), toJSON(), fromJSON(o), debug, dispose() }
-//   state  {chapter 0..6, layer 'office' | 'game', step, done, goal, goalDone, nudge, thought, items, ticks}
+//   state  {chapter 0..6, layer 'office' | 'game', step, done, goal, goalDone, thought, items, ticks,
+//           stepLine, ring, satchelRing, tallies, nudge}
 //          chapter 0 before the story starts (the opening), 1..5 the chapters, 6 after the ending (the whole
 //          game, free). A chapter is its office stretch, the arrival that opens the window, the play and
 //          the way back out.
-//          Steps: opening -> office -> window -> enter -> play -> thought -> leave (chapter 5: ending -> free).
+//          step: the director's own phase word:
+//            opening -> office -> window -> enter -> play -> thought -> leave (chapter 5: ending -> free).
+//          While a chapter is played (step 'play'), the help that is always there, for the story UI to draw:
+//            stepLine     {id, text, keys, n, of, index, total, instead?, done, pulse} the one thing to do now
+//                         (steps.js currentStep(), from the `facts` gathered every frame); `pulse` once it
+//                         has dragged on; `done` on the last step while the chapter waits to end (the sunrise)
+//            ring         {x, y, z, kind: 'block' | 'cell' | 'point', r} the exact thing that step is about
+//            satchelRing  an item key to circle on the satchel's or a chest's card
+//            tallies      [{type, n, of}] the fight's four tallies (chapter 4, until the goal line goes)
+//          All four are null otherwise. nudge is always '' (phase 3's nudges are gone).
 //
 // It sequences the office's lanes: the room and its props (game.office, lane R), what crosses over from the
 // island (game.office.haunt, lane H), the computer (game.desktop, lane D), the camera (game.cinema) and you
@@ -19,16 +30,22 @@
 // And the office never waits on you: every stretch has a longest time, an arrival made for someone standing
 // by the cooler plays for someone who never left the chair, and Play pulls you in after STORY.autoPlay.
 //
+// In the island it sets, besides the state above: game.sketch (chapter 3's missing blocks, for lane P's
+// clicks: {has(x, y, z), fill(x, y, z, playerId)} or null), the horde of the fight (game.entities.horde,
+// lane E2), the time of day each chapter is played at, and the painted path to where each one leads.
+//
 // The story owns the layer flip (game.layer = l; renderer.setLayer(l)) and the player's place in the
 // island: it remembers where you were in the game and puts you back there on each way in (the yard,
 // facing a tree, the first time; by the desk in the meadow after the ending).
 //
-// Saves resume at the start of the current chapter (its office stretch, seated, the room as the earlier
-// arrivals left it); after the ending, free play. Only a fresh story (or a save from inside the opening)
-// plays the opening.
+// Saves ({v: 3, chapter, done, items, track}) resume at the start of the current chapter (its office
+// stretch, seated, the room as the earlier arrivals left it), the fight with the strokes it had; after the
+// ending, free play. Only a fresh story (or a save from inside the opening) plays the opening. A save of
+// an older story (v 1 or 2) is not read: this one starts fresh.
 // Events: story:chapter {chapter, restored}, story:step {chapter, step}, story:goal {chapter, text, done},
 // story:thought {chapter, text}, story:layer {layer}, story:music {name, full}, story:done {},
-// story:tick {id, ticks} (Things to do). It listens for desktop:task / play / opening and office:use.
+// story:tick {id, ticks} (Things to do). It listens for desktop:task / play / opening, office:use,
+// block:placed / broken, chest:changed / taken, entity:died and item:unlocked.
 // Debug hooks (story.debug, for the evals): office(), play(), goal(), skip(), hurry(k), goto(ch),
 // arrival(n), and route / clock / facts / arrived to read.
 import { CHAPTERS, LAST_CHAPTER, FREE, STORY } from './chapters.js';
@@ -1193,7 +1210,7 @@ export function createStory(game, places = game.places) {
 
     toJSON() {
       return {
-        v: 2,
+        v: 3,
         chapter: state.chapter, done: state.done,
         items: JSON.parse(JSON.stringify(state.items)),
         track: {
@@ -1205,7 +1222,7 @@ export function createStory(game, places = game.places) {
     },
 
     fromJSON(o) {
-      if (!o || typeof o !== 'object' || o.v !== 2) return false;
+      if (!o || typeof o !== 'object' || o.v !== 3) return false;        // an older story's save starts this one fresh
       cancel();
       const ch = Math.max(0, Math.min(FREE, Number.isFinite(o.chapter) ? o.chapter | 0 : 0));
       state.items = freshItems();
