@@ -55,34 +55,44 @@ const noNet = (game, { role, room }) => ({ isStub: true, role, room: room || nul
 // the office's words): the story still runs, there is just less to see. Every method of each contract
 // (docs/PHASE4.md) is here as a no-op; the ones that take time return a settled Promise.
 const done = () => Promise.resolve();
+// The haunt (lane H, src/office/haunt.js): live(on, view) takes the eye to render from, and nothing is shown.
 const noHaunt = () => ({
-  isStub: true, texture: null, paint: { stamp() {}, clear() {} },
+  isStub: true, texture: null, stage: 0, state: null, screenMaterial: () => null,
+  paint: { stamp() {}, clear() {}, at: () => 0 },
   bleed: done, pathTo: done, clearPath() {}, live() {}, leaves() {}, pages: done, grass: done, sheep: done,
   fireflies() {}, wallGlow() {}, sunlight() {}, rush: done, setStage() {}, update() {},
 });
+// The room (lane R, src/office/officeWorld.js): no room to sit or walk in, and no desk left in the meadow.
 const noOffice = () => ({
-  isStub: true, world: null, seat: null, monitor: null, blinds: null, setStage() {}, update() {},
+  isStub: true, world: null, seat: null, monitor: null, blinds: null, update() {},
   bounds: null, desks: [], spots: {}, things: [], ground: null, stand: null,
+  stage: 0, placed: false, state: null, setStage: done, playEnding: done,
+  meadowDesk: null, placeMeadowDesk() { return false; }, hitMeadowDesk() { return null; },
   props: {
     blindsGlow() {}, cupFlower() {}, drips() {}, lamp() {}, peel() {}, dawn() {},
     lightsOut: done, lightsOn: done, blackout() {}, monitors: done,
   },
   haunt: noHaunt(),
 });
+// The computer (lane D, src/office/desktop.js). screenMode is null, not 'work': no computer has said what its
+// screen shows, so the room and the haunt keep their own defaults (the island shows whenever it is live).
 const noDesktop = () => ({
-  isStub: true, isOpen: false, open() {}, close() {}, nextTask() {}, showGameWindow() {}, hideGameWindow() {},
-  autoClose: done, refuseClose: done, openFree() {}, update() {},
-  dot() {}, blackout() {}, showBreak() {}, hideBreak() {}, finishTask() {},
+  isStub: true, isOpen: false, covering: false, task: null, gameWindow: 'hidden', breakOpen: false,
+  away: false, dark: false, screenMode: null, rect: null, monitorRect: null,
+  open() {}, close() {}, setStage() {}, nextTask() {}, finishTask() { return false; },
+  showGameWindow: done, hideGameWindow() {}, autoClose: done, refuseClose: done, openFree() {}, update() {},
+  dot() {}, blackout() {}, showBreak() {}, hideBreak() {},
 });
 const noCinema = () => ({
-  isStub: true, active: false, drivesCamera: false, afoot: false, diving: false, seat: done, stand: done,
-  rise: done, settle: done, look: done, lookAt: done, dollyIntoMonitor: done, pullOut: done, wipe: done, update() {},
+  isStub: true, active: false, drivesCamera: false, afoot: false, diving: false, seated: false, covered: false,
+  view: null, wipeState: null, seat: done, stand: done, rise: done, settle: done, look: done, lookAt: done,
+  dollyIntoMonitor: done, pullOut: done, wipe: done, update() {},
 });
 const noWalker = () => ({
   isStub: true, posture: 'seated', locked: false, standUp: done, sitDown: done, lock() {},
   pos: null, eye: null, yaw: 0, pitch: 0, target: null, update() {},
 });
-const noOfficeUi = () => ({ isStub: true, update() {}, showOpening: done, say() {}, dispose() {} });
+const noOfficeUi = () => ({ isStub: true, opening: false, update() {}, showOpening: done, say() {}, dispose() {} });
 const OVERLAYS = new Set(['inventory', 'note', 'name']);
 // A client never loads or writes a save: its world lives with the host.
 const noSave = () => ({ load: () => null, write: () => false, clear() {} });
