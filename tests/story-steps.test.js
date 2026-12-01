@@ -131,13 +131,14 @@ test('chapter 4: make the sword, then the fight until every tally is full', () =
   const full = part.map(t => ({ ...t, n: t.of }));
   assert.equal(idOf(4, facts({ tallies: part })), 'sword');
   assert.deepEqual(currentStep(4, facts()).keys, ['E']);
-  assert.equal(idOf(4, facts({ tallies: part }, ['wood_sword'])), 'fight', 'made, even if something else is in hand');
+  assert.equal(idOf(4, facts({ tallies: part }, ['wood_sword'])), 'sword', 'remembered since chapter 2 is not in hand: the line still asks for it');
+  assert.equal(idOf(4, facts({ tallies: part, swordSeen: true })), 'fight', 'once it has been in hand, scrolling away does not send the line back');
   assert.equal(idOf(4, facts({ tallies: part, swordHeld: true })), 'fight');
   assert.equal(currentStep(4, facts({ swordHeld: true, tallies: part })).n, null, 'the tallies count, not the line');
   assert.equal(idOf(4, facts({ swordHeld: true, holdsBlock: true })), 'fight', 'hitting a creature never needs an empty hand');
   assert.equal(idOf(4, facts({ swordHeld: true, tallies: part, fightDone: true })), null);
   assert.equal(idOf(4, facts({ swordHeld: true, tallies: full })), null, 'full tallies end it even without the flag');
-  assert.equal(idOf(4, facts({ tallies: [] }, ['wood_sword'])), 'fight', 'no tallies yet is not a finished fight');
+  assert.equal(idOf(4, facts({ tallies: [], swordSeen: true })), 'fight', 'no tallies yet is not a finished fight');
 });
 
 test('chapter 5: the colour, the rubble in the doorway, the torches, the chest, what is inside', () => {

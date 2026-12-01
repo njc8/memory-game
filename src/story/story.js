@@ -675,6 +675,7 @@ export function createStory(game, places = game.places) {
       f.torchInside = houseLit;
     } else if (ch === 4) {
       f.swordHeld = !!held && held.endsWith('_sword');
+      f.swordSeen = swordSeen || f.swordHeld;
       f.tallies = state.tallies || undefined;
       f.fightDone = tally.done;
     } else if (ch === 5) {

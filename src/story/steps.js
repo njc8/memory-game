@@ -21,6 +21,8 @@
 //   torchTaken    boolean         chapter 3: the torch has left the house chest (it is yours now)
 //   torchInside   boolean         chapter 3: a torch or lantern you placed is inside the house (triggers.js lightInside)
 //   swordHeld     boolean         chapter 4: a sword is in your hand
+//   swordSeen     boolean         chapter 4: a sword has been in your hand this chapter (remembering it is not
+//                                   enough: woodworking brings the sword back in chapter 2, long before the night)
 //   tallies       [{type, n, of}] chapter 4: the four tallies (fight.js createTally().list())
 //   fightDone     boolean         chapter 4: every tally is full
 //   mineStage     'cave' | 'rubble' | 'torches' | 'chest'
@@ -91,7 +93,7 @@ export const STEPS = [
     { id: 'place', text: 'Put the torch inside the house.', keys: ['left click'], met: f => !!f.torchInside },
   ],
   [
-    { id: 'sword', text: 'Press E, then click the wooden sword.', keys: ['E'], met: f => !!f.swordHeld || has(f, 'wood_sword') || fightOver(f) },
+    { id: 'sword', text: 'Press E, then click the wooden sword.', keys: ['E'], met: f => !!f.swordSeen || !!f.swordHeld || fightOver(f) },
     { id: 'fight', text: 'Hold the sword and left click the monsters.', keys: ['left click'], met: fightOver },
   ],
   [
