@@ -1,11 +1,12 @@
-/* Lane D: the grey computer on the office desk, Memory Game's arrivals on it, and the office HUD.
+/* Lane D: the grey computer on the office desk, and Memory Game's arrivals on it.
    The desktop is the one deliberately digital thing in the game: a cool neutral grey OS in clean system type,
    with its own --dk-* greys (like the v1 work list), not paper and ink. Nothing on it is in colour, the
    cursor included, until Memory Game arrives: then colour soaks through the screen (src/office/desktop-soak.js)
    and the page becomes a hole onto the island, with only the game's thin title bar, its handwritten title and
    its crayon Play drawn over it. The handwriting uses --ink and --font-hand from base.css so it reads as the
    game's own paper.
-   Stacking inside #ui: HUD 0, notes 1, desktop 2, office HUD 3, ending card 3, toasts 4, menus 10.
+   Stacking inside #ui: HUD 0, notes 1, desktop 2, office HUD 3, ending card 3, toasts 4, menus 10. (The HUD's
+   own rules for the office, sitting and standing, are in hud.css.)
    Inside the screen: the cover (the grey computer) 0, the game's own things 8, the cursor 30. Inside the
    cover: "Back to work." 0, menu bar, Today and apps 1, the free inbox 5, the break 6, the painted page 7,
    the dark screen 8, running paint 9.
@@ -499,15 +500,3 @@
   .dk-win.is-opening, .dk-mail-row.is-new, .dk-dialog.is-new, .dk-game .dk-play.is-breathing, .dk-drip, .dk-game.is-writing .dk-gbar, .dk-game.is-writing .dk-gname, .dk-game.is-writing .dk-gstroke, .dk-game.is-writing .dk-play { animation: none !important; }
   .dk-word, .dk-gtitle { transition: none; }
 }
-
-/* ================================================================ the HUD in the office
-   At the desk the HUD shows only the office controls panel; the crosshair, hotbar, hearts, dial, toasts and
-   goal line belong to the game. While the desktop covers the game (closing it, the free desktop) the HUD is
-   out of the way entirely, and the panel steps aside while the camera is being moved for you. */
-#ui > .lh-hud[data-layer="office"] { z-index: 3; }
-.lh-hud[data-layer="office"] > :not(.lh-panel--office) { display: none !important; }
-.lh-hud:not([data-layer="office"]) > .lh-panel--office { display: none; }
-#ui > .lh-top[data-layer="office"] { display: none; }
-#ui > .lh-hud[data-cover="true"], #ui > .lh-top[data-cover="true"] { visibility: hidden; }
-.lh-panel--office { transition: opacity 0.45s ease; }
-.lh-hud[data-moving="true"] .lh-panel--office { opacity: 0; }

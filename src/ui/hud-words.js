@@ -18,12 +18,24 @@ export const CONTROLS = [
   { keys: ['Esc'], action: 'pause' },
 ];
 
-// The panel at the office desk (story mode, layer 'office'): you cannot walk, only use the computer and turn
-// your head. The pointer is free there, so the mouse is the cursor on the screen.
-export const OFFICE_CONTROLS = [
-  { keys: ['Mouse'], action: 'use the computer' },
-  { keys: ['Drag'], action: 'look around' },
-];
+// The panel in the office (story mode, layer 'office'). Seated, the pointer is free and the mouse is the
+// cursor on the computer's screen. Standing, the controls are the island's: the office teaches them before
+// the island needs them. `tag` here is the thing the click is on ("Click your chair: sit down").
+export const OFFICE_CONTROLS = {
+  seated: [
+    { keys: ['Mouse'], action: 'use the computer' },
+    { keys: ['W', 'A', 'S', 'D'], action: 'stand up' },
+  ],
+  standing: [
+    { keys: ['W', 'A', 'S', 'D'], action: 'walk' },
+    { keys: ['Mouse'], action: 'look' },
+    { keys: ['Click'], action: 'use' },
+    { keys: ['Click'], tag: 'your chair', action: 'sit down' },
+  ],
+};
+export const officeControls = posture => (posture === 'standing' ? OFFICE_CONTROLS.standing : OFFICE_CONTROLS.seated);
+// One row as the contract writes it: "W A S D: stand up", "Click your chair: sit down".
+export const controlLine = r => r.keys.join(' ') + (r.tag ? ' ' + r.tag : '') + ': ' + r.action;
 
 // The panel for this world's rules. Multiplayer (creative) flies: a double tap on Space, Shift to come down.
 export function controlsFor({ creative = false } = {}) {

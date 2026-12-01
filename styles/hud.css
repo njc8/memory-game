@@ -1,7 +1,8 @@
 /* Lane U: HUD, controls panel, menus and the words written on signs.
    Paper and ink come only from the tokens in base.css (--paper, --ink, --paper-rgb, --ink-rgb), which the
    renderer rewrites as the day turns, so everything here follows the time of day on its own.
-   Stacking inside #ui: HUD 0 (under the satchel screen), notes 1, toasts 4, note editor 6, menus 10.
+   Stacking inside #ui: HUD 0 (under the satchel screen), notes 1, toasts 4, note editor 6, menus 10. In the
+   story's office the HUD is 3, over the computer's page (2): see "the HUD in the office" below (lane D).
    No coloured strip on one edge of anything: colour is carried by fills, dots and glyphs. */
 
 /* ================================================================ shared paper card and buttons */
@@ -267,6 +268,25 @@
   .lh-slot, .lh-toast, .lh-held, .lh-context { transition: none; }
   .lh-toast, .lh-goal.is-new, .lh-menu, .lh-menu .lh-card, .lh-emblem .e-rays, .lh-hearts.is-low .lh-heart { animation: none !important; }
 }
+
+/* ================================================================ the HUD in the office
+   In the office the HUD shows only the office controls panel (what the keys do sitting, and what they do on
+   your feet) and, while you stand, the island's crosshair: a left click uses the thing under it. The hotbar,
+   hearts, dial, toasts and goal line belong to the game. While the desktop covers the game (closing it, the
+   free desktop) the HUD is out of the way entirely, and the panel steps aside while the camera is being moved
+   for you. */
+#ui > .lh-hud[data-layer="office"] { z-index: 3; }
+.lh-hud[data-layer="office"] > :not(.lh-panel--office):not(.lh-cross) { display: none !important; }
+.lh-hud[data-layer="office"]:not([data-posture="standing"]) > .lh-cross { display: none !important; }
+.lh-hud:not([data-layer="office"]) > .lh-panel--office { display: none; }
+#ui > .lh-top[data-layer="office"] { display: none; }
+#ui > .lh-hud[data-cover="true"], #ui > .lh-top[data-cover="true"] { visibility: hidden; }
+/* a little wider than the game's panel: four key chips and "use the computer" on one line */
+.lh-panel--office { width: 240px; transition: opacity 0.45s ease; }
+.lh-hud[data-moving="true"] .lh-panel--office { opacity: 0; }
+/* the crosshair is quiet until it is over a thing you can use, then it opens a little */
+.lh-hud[data-layer="office"] > .lh-cross { opacity: 0.62; transition: transform 0.14s ease-out, opacity 0.14s; }
+.lh-hud[data-layer="office"][data-aim="true"] > .lh-cross { opacity: 0.95; transform: scale(1.4); }
 
 /* ================================================================ words on signs */
 #ui > .lh-notes { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
