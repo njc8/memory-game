@@ -207,7 +207,7 @@ export function createSketch(THREE, game, scene, light, look) {
 
   const stats = { ms: 0, maxMs: 0, cells: 0, builds: 0 };
   const NONE = [], BLANK = { x: 0, y: 0, z: 0, start: 0, end: null, dark: 0 };
-  let state = { live: [], leaving: [] }, buffers = null, lit = 0, failed = false;
+  let state = { live: [], leaving: [] }, buffers = null, lit = 0, failed = false, held = null;
 
   function upload(list) {
     if (!buffers || buffers.capacity < list.length) {
@@ -251,7 +251,7 @@ export function createSketch(THREE, game, scene, light, look) {
     if (t - lit > 0.5 || lit < 0) { lit = t; if (relight(all)) rebuild = true; }
     if (rebuild) upload(all);
     mesh.visible = all.length > 0;
-    uniforms.uTime.value = t;
+    uniforms.uTime.value = held == null ? t : held;
     uniforms.uNight.value = look.night ? look.night() : 0;
     stats.cells = state.live.length;
     const ms = performance.now() - t0;
@@ -264,5 +264,9 @@ export function createSketch(THREE, game, scene, light, look) {
     if (c && Number.isFinite(c.x)) uniforms.uMark.value.set(c.x, c.y, c.z, 1); else uniforms.uMark.value.w = 0;
   }
 
-  return { update, mark, mesh, stats, get cells() { return state.live; }, get leaving() { return state.leaving; } };
+  // For proofs: draw the sketch as it stands at moment t of the renderer's clock (the draw-in caught half
+  // way), until hold(null). Only the picture is held; the set of cells goes on being followed.
+  function hold(t) { held = Number.isFinite(t) ? t : null; }
+
+  return { update, mark, hold, mesh, stats, get cells() { return state.live; }, get leaving() { return state.leaving; } };
 }
