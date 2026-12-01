@@ -10,7 +10,9 @@
 // widens a little while sprinting, tilts when hurt, and drifts on the title screen.
 // update(dt, {hold: true}) keeps the body under physics but takes no keys or looks: story mode's camera
 // moves and wipes (lane C) hold the player still while they run. Story mode's office layer never runs this:
-// the cinema seats the camera there, and the island player keeps its place on game.localPlayer.
+// the cinema seats the camera there, on your feet the office's own walker (src/office/walker.js) walks a
+// body of its own with moveIntent and wishVelocity from here, and the island player keeps its place on
+// game.localPlayer.
 import { moveBody, hitsWorld } from './physics.js';
 import { BLOCKS } from '../world/blocks.js';
 
