@@ -179,6 +179,9 @@ export function createStory(game, places = game.places) {
     try { undo(); } catch (e) { warn('could not put away ' + key, e); }
   }
   const putAwayAll = () => { for (const key of [...held.keys()]) putAway(key); };
+  // debug.arrival(n) is told how its arrival went: true when it has played, false if it was cut off.
+  let arrivalAsked = null;
+  const tellArrival = ok => { const tell = arrivalAsked; arrivalAsked = null; if (tell) tell(ok); };
   // One scene at a time: a new one cancels whatever was running. onFail keeps the story moving if a
   // scene breaks for a reason other than being cancelled.
   function run(scene, onFail) {
@@ -190,6 +193,7 @@ export function createStory(game, places = game.places) {
       if (e === CANCEL || tok !== token) return;
       console.error('[story] a scene failed; moving on', e);
       putAwayAll();
+      tellArrival(false);
       if (onFail) { try { onFail(); } catch (e2) { console.error('[story] could not move on', e2); } }
     });
   }
@@ -198,6 +202,7 @@ export function createStory(game, places = game.places) {
     for (const w of timers.splice(0)) w.reject(CANCEL);
     for (const w of tweens.splice(0)) w.reject(CANCEL);
     putAwayAll();
+    tellArrival(false);
   }
 
   // ---------------------------------------------------------------- the office floor: you, and its words
@@ -507,6 +512,7 @@ export function createStory(game, places = game.places) {
     await ARRIVALS[ch](ctx, CHAPTERS[ch].window);
     windowAppears();
     arrived = true;
+    tellArrival(true);
   }
   // Play is yours to click, from the chair (the computer ignores you on your feet). While the window waits
   // and you are standing, the way back to the chair is painted; after STORY.autoPlay seconds the window
@@ -967,6 +973,14 @@ export function createStory(game, places = game.places) {
         ch = Math.max(1, Math.min(FREE, ch | 0));
         if (ch >= FREE) { cancel(); freeNow(); return; }
         begin(ch, true);
+      },
+      // play arrival n (1..5) by itself, from the chair, in the room as the arrivals before it left it: for
+      // proofs. The Promise resolves true when it has played (the window is open and the story waits for
+      // Play as usual), false if something else took over first.
+      arrival(n) {
+        n = Math.max(1, Math.min(LAST_CHAPTER, n | 0));
+        begin(n, true);
+        return new Promise(resolve => { arrivalAsked = resolve; startWindow(n); });
       },
       get route() { return route ? { key: route.key, ready: route.ready, length: route.path.length, i: route.i, targets: route.targets } : null; },
       get clock() { return clock; },

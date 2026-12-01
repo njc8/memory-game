@@ -1162,3 +1162,34 @@ test('a save restored at each chapter starts in the chair, in the room as the ar
     assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', ch, { instant: false }]);
   }
 });
+
+test('debug.arrival(n) plays one arrival by itself from the chair, and says when it has played', async () => {
+  const s = setup({ never: ['showOpening'] });
+  await run(s, 0.1);                                           // even from inside the opening
+  walkTo(s, SPOTS.printer);
+  let told = null;
+  s.story.debug.arrival(4).then(v => { told = v; });
+  assert.equal(s.story.state.chapter, 4);
+  assert.equal(step(s), 'window');
+  assert.equal(s.game.walker.posture, 'seated');
+  assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', 3, { instant: true }]);
+  assert.deepEqual(calls(s, 'showOpening').pop(), ['showOpening', []], 'the opening it cut off lifts its black');
+  await until(s, () => told !== null, 40);
+  assert.equal(told, true);
+  assert.equal(s.story.debug.arrived, true);
+  assert.deepEqual(calls(s, 'show'), [['show', 'drips']]);
+  // another one cuts it off: the first is told so, its window is put away, and the room starts over
+  let second = null;
+  const first = s.story.debug.arrival(1);
+  first.then(v => { second = v; });
+  s.story.debug.arrival(2).then(() => {});
+  await run(s, 0.1);
+  assert.equal(second, false);
+  assert.ok(calls(s, 'hide').length >= 1);
+  assert.equal(s.story.state.chapter, 2);
+  // out of range is the nearest arrival
+  s.story.debug.arrival(99);
+  assert.equal(s.story.state.chapter, 5);
+  s.story.debug.arrival(-3);
+  assert.equal(s.story.state.chapter, 1);
+});
