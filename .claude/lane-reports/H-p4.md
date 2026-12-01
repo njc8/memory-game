@@ -112,5 +112,18 @@ One extra job from the orchestrator: `erase(x, z, r)` on the island's memory map
   That run was on a busier machine: the live view averaged 0.7 to 1.4 ms of CPU (worst 3.1 ms) and one `haunt.update` took 3 ms while the grass grew.
 - Unit tests: 28 of mine (paint 9, room 15, shader 4) and the 9 memory map tests pass.
 
+## The sketched cells of chapter 3 (a later job, in the island)
+- `src/render/sketch.js` (new): every still-empty cell of `game.sketch.cells()` drawn as a quick pencil cube.
+  Twelve edges, each drawn twice a little apart with a slight wobble, in `palette.ink` (chalk at night, and turned to chalk per cell where `light.darkAt` says the place is dark), with a wash on the front faces at a tenth opaque.
+  One mesh, one draw call: 312 vertices a cell (6 faces, 72 pieces of stroke), strokes widened across the screen in the vertex shader (0.022 m, never under 1.5 px).
+- The cube stands 0.012 inside its cell and every stroke wanders inward from its edge, so nothing fights the blocks beside it; depth-tested, no depth written, drawn before the island's other see-through things (`renderOrder -1`), so the highlight box, water and glass come after it.
+- Draw-in 0.5 s a cell, staggered 0.06 s in list order when a set appears where there was none; a filled cell fades in 0.2 s; they all fade when `game.sketch` goes null. The line weight breathes (not under reduced motion).
+- `renderer.effects.setHighlight` now also tells the sketch which cell is targeted (`sketch.mark`), and that cell is drawn firmer (wider strokes, no grain, a wash twice as strong). `effects.js` was not edited.
+- The pure half (edge list, strokes, stagger, buffers, the step from one frame's set to the next) is tested in node: `tests/render-sketch.test.js`, 5 tests. three.js is handed to `createSketch(THREE, ...)` rather than imported, so the file loads there.
+- Cost: `renderer.stats.sketch`. Nothing while `game.sketch` is null and nothing is fading. With 12 cells the update averaged 0.002 ms; a rebuild (only when the set changes) took up to 4.4 ms once, cold, on a CPU throttled by Low Power Mode.
+- Proven in one short run (`tests/render-sketch.eval.js`, 12 cells, fps 31 under the Low Power cap): every outline by day and at night, from the yard, from 12.4 blocks, from inside looking up, after four were filled, and all gone when the story let go.
+  Not proven in the page: the draw-in caught half way (the screenshot landed after it had finished) and the cell under the crosshair (the eval had frozen the cinema mid-dive, so lane P's targeting stood down).
+  The eval is fixed for both (`sketch.hold(t)` holds the picture at a moment; it waits for the dive to end, and asks for the highlight directly if lane P gives none), but that fix has not been run.
+
 ## Useful for
 Future work on anything that puts colour into the office (`officePaint.js`, `haunt.paint`), anything shown on a screen from the island (`renderer.islandView`), props drawn in the island's look that must move every frame (`PaintBatch`), walking something round the furniture (`findPath`), and the ending's hand-over from the office to the meadow.
