@@ -1,82 +1,98 @@
-# Multiplayer plan
+# Multiplayer
 
-The goal for the gallery: one laptop hosts the world, classmates scan a QR code or type a short room code and join from their own laptops, everyone builds in the same remembered island, fights a little if they want (PvP with keep-inventory), and writes on signs for each other.
-Single-player is built first, but its seams are already cut for this (see "What is already in place").
+There is one multiplayer world, the shared world, and everybody who chooses **Multiplayer** plays in it.
+This page says where it lives, how a page reaches it, what travels between them, and how the relay's rooms work.
+README.md "Multiplayer" has the short version and the deploy steps.
 
-## Hosting on GitHub Pages
+## The shape of it
 
-GitHub Pages serves static files only, so the game itself lives there and a tiny relay lives somewhere that can hold WebSockets.
+| Part | Where | What it does |
+|---|---|---|
+| The game | GitHub Pages (`.github/workflows/pages.yml`), or any static server | static files; a page is always a client |
+| The relay | `relay/server.js`, on Render (`render.yaml`) or `npm run serve` | serves the files and a WebSocket at `/relay`, routes frames between rooms' members |
+| The shared world | `server/world.js`, in the relay's own process | the world's host: world, time, authority, creatures, saves |
 
-| Option | How | Works on campus Wi-Fi | Cost | Verdict |
-|---|---|---|---|---|
-| **A. Cloudflare Worker + Durable Object relay** | One Durable Object per room forwards WebSocket messages between the host and clients. No game logic, about 150 lines. | Yes: plain WSS on port 443 gets through almost any network. | Free tier should cover a class-sized game (to verify on signup). | **Recommended.** |
-| B. Peer-to-peer WebRTC with public signalling (Trystero over Nostr or BitTorrent trackers) | No server at all. | Often not: campus networks commonly isolate clients and block peer connections; needs a TURN relay to be reliable. | Free without TURN. | Worth a quick try, not something to bet the gallery on. |
-| C. Small Node relay on Fly.io | Same relay protocol as A, on a VM. | Yes. | A few dollars a month while running. | Fallback if Cloudflare is a problem. |
-| D. Local relay on the host laptop | `node relay/local.js` plus the static server; classmates open `http://<laptop-ip>:8000`. | Only when the Wi-Fi lets devices see each other, or on a phone hotspot. | Free. | Emergency plan for the day of the gallery if the internet is down. |
+- **The world lives on the server.** `relay/server.js` starts `server/world.js` (through `server/node.js`) in its own process.
+  It runs the game's own modules, exactly as a page would: generation, light, time, `src/core/authority.js`, items, memories, `src/entities/*` with a stand-in for drawing, and the save format of `src/core/save.js`.
+  It hosts with the game's own `src/net/host.js`, which has no player of its own here (`game.localPlayer` is null).
+- **Browsers are always clients.** Nobody's tab has to stay open, and no page can host.
+- **It runs only while someone is there.** With nobody connected the world stands still and costs nothing.
+- **Fighting is off** unless the server says so (`--pvp`, `PVP=on`); the rule reaches every page in the welcome (`rules.pvp`).
 
-The relay is dumb on purpose: the host's browser runs the real game, so the relay never needs updating when the game changes, and options A, C and D share one protocol.
+## Keeping the world
 
-## Authority model
+- The world is kept in memory and written to the server's disk (`DATA_DIR`, default `<root>/.data/memory-game-world-v1.json`): every 30 s while anyone plays, when the last player leaves, and on SIGTERM or SIGINT.
+  A write goes to a temporary file first and is renamed over the old one, so a crash never leaves half a save.
+- A save holds the edits to the generated flat world, signs, chests, the time of day, and every player's state by name (satchel, what they remember, health, where they stood).
+  Coming back under the same name brings your satchel back.
+- **Render's free tier sleeps after 15 minutes without traffic and keeps no disk.**
+  The save survives a crash or a restart on the same instance, but not a sleep or a new deploy: then the world starts over from the flat world.
+  A world that must last needs a persistent disk (a paid Render plan, `DATA_DIR` on it) or another host.
 
-- **Host-authoritative.** The host's browser runs `world`, `time`, `authority` and `entities` (all mobs) exactly as single-player does today.
-- **Clients send intents, the host sends results.** Every `game.authority.*` method becomes a message from client to host with the same arguments: `breakBlock`, `placeBlock`, `attackEntity`, `damagePlayer` (host-only), `respawn`, `craft`, `setSlot`, `selectSlot`, `writeNote`. On a client, `game.authority` is replaced by a proxy object with the same methods that sends the intent.
-- **Movement is client-trusted with sanity checks.** Each client simulates its own body (no input lag) and streams its position; the host clamps impossible speeds and teleports.
-- **Mining is timed on the client** (cracks and sounds stay instant); the host only checks reach and that the block is still there.
-- **Per-player state lives on the host:** each player's `unlocked`, `inventory`, `health`. The host saves it by player name, so a classmate who reloads keeps their satchel.
+## Reaching the world
+
+A page in `?mode=multiplayer` (old `?mode=host` and `?mode=join&room=...` links land there too) does this (`src/main.js`):
+
+1. Builds the flat world from the fixed creative seed (`config.creative.seed`), the same one the server grew, before connecting.
+2. Takes a name: the URL's `&name=`, else the one this browser remembers (`localStorage` `memory-game-name`, set by the title card's Multiplayer), else asks once (`menus.askName`).
+3. Picks the relay: the URL's `&relay=` first; else this page's own server's `/relay` when it has one; else `config.net.relay` (`wss://memory-game-world.onrender.com/relay`).
+   A page knows its own server has a relay by a HEAD of its own address: `relay/server.js` marks everything it serves with the header `X-Memory-Relay: /relay` (`hasOwnRelay` in `src/net/transport.js`).
+   Nothing is ever asked of a static host that it does not have, so no request 404s on GitHub Pages or `npm start`.
+4. Connects as a client of room `WORLD` with `keepTrying`: it never gives up on a connection that does not come or that drops.
+   After 1.5 s without the world the menus show "Waking the shared world..." (a cold start on Render takes 30 to 60 s); once in, the first card says who you are and who else is here, and Begin.
+   A drop while playing shows a quiet note and the page comes back by itself; only a refusal ends it (`version`, `replaced` by the same player in another tab, `full`).
+5. On the welcome it bulk-loads the server's edits, signs, chests, time and its own satchel, and from then on plays as before: intents up, results down.
+
+Only pages from allowed sites may open a socket: the relay's own pages, any page on localhost, `https://njc8.github.io`, and `ALLOWED_ORIGINS`; any other site's page is refused with 403.
+Clients that are not browsers send no `Origin` and are let in.
+
+## Authority
+
+- **Server-authoritative.** The server runs `world`, `time`, `authority` and `entities` (all creatures).
+- **Pages send intents, the server sends results.** On a page, `game.authority` is a proxy with the authority's methods (`src/net/client.js`): `breakBlock`, `placeBlock`, `attackEntity`, `respawn`, `craft`, `setSlot`, `selectSlot`, `writeNote`, `nameEntity`, `chestTake`, `chestPut`.
+  Breaking, placing, crafting, satchel moves, waking up and naming also run at once on the page, so the game feels instant; the server's answer corrects anything it refused.
+- **Movement is client-trusted with sanity checks.** Each page simulates its own body and streams it; the server keeps it inside the world and sends back a jump no one could make.
+- **Per-player state lives on the server**, by name: `unlocked`, `inventory`, `health`, position.
 
 ## Protocol
 
-JSON messages over the WebSocket, with binary frames for the big join snapshot.
+JSON arrays of messages in text frames, and one binary frame for the welcome (`src/net/protocol.js`, `PROTOCOL` 2).
 
-Client to host:
-
-| Message | Payload | Rate |
-|---|---|---|
-| `join` | `{name, colour}` | once |
-| `intent` | `{method, args}` (an authority call) | on action |
-| `state` | `{pos, vel, yaw, pitch, held, sprinting, sneaking}` | 15 Hz |
-
-Host to clients:
+Page to world:
 
 | Message | Payload | Rate |
 |---|---|---|
-| `welcome` | `{playerId, seed, time, notes, players, entities}` + binary `{edits, memoryMap}` | once per join |
+| `join` | `{v, name, token}` | once per connection |
+| `intent` | `{seq, m, a}`: an authority method and its arguments | on action |
+| `state` | `{tp, p, v, yaw, pitch, sn, sp}`: its own body | 15 Hz while moving, 1 Hz still |
+
+World to pages:
+
+| Message | Payload | Rate |
+|---|---|---|
+| welcome (binary) | `{playerId, name, room, seed, rules, time, notes, chests, players, entities, you}` + the edits | once per join |
+| `reject` | `{reason: 'version'}` | instead of a welcome |
 | `block` | `{x, y, z, id}` | on change |
-| `you` | `{unlocked, inventory, health, dead}` (only to that player) | on change |
-| `event` | forwarded bus events everyone should see: `block:broken`, `block:placed`, `player:damaged`, `player:died`, `player:respawned`, `note:changed`, `memory:group` | on change |
-| `players` | `[{id, name, colour, pos, yaw, pitch, held, health}]` | 15 Hz |
-| `entities` | `[{id, type, x, y, z, yaw, health, state}]` | 10 Hz |
-| `time` | `{t, day}` | every 5 s |
-| `paint` | changed rows of the memory map | every 2 s |
+| `ev` | a bus event to replay: blocks, signs, chests, hurt and waking, creatures, players coming and going | on change |
+| `you` | `{ack, tp, health, maxHealth, dead, inventory, unlocked?, pos?}` (only to that player) | on change |
+| `players` | `[{id, name, x, y, z, yaw, pitch, held, health, dead, sneaking}]` | 15 Hz |
+| `entities` | `[{id, type, x, y, z, yaw, health, state, ...}]` | 10 Hz |
+| `time` | `{t, day, speed}` | every 5 s |
 
-The world is small (256 x 256) and a class is at most ~20 people, so everything goes to everyone; no interest management.
-A joining client regenerates the world from the seed and replays the edits, exactly like loading a save.
+The world is small (256 x 256), so everything goes to everyone; no interest management.
 
-## PvP with keep-inventory
+## The relay's rooms
 
-Remote players are entities of type `player` (lane E already builds the model with a name tag). Hitting one sends `attackEntity`; the host turns it into `damagePlayer` on that player. Dying never loses anything; the player wakes up at the cabin with 3 seconds of protection. The host can switch PvP off from the pause menu.
+The wire format is the relay's own (`relay/server.js`, its header): a text frame is `"<route>\n<body>"`, a binary frame `[route length][route][body]`.
+It has three kinds of room, all on `/relay`:
 
-## The shared memory
+- **The shared world**, room `WORLD`: hosted in the relay's own process (`relay.local.connect`, the same interface as `src/net/transport.js`), joined with `/relay?role=client&room=WORLD`.
+  `WORLD` is not a four-letter code, so no browser that hosts can ever be given it.
+- **Host rooms** (`/relay?role=host`, `/relay?role=client&room=ABCD`): a host on a socket and its clients, from before the shared world.
+  The game no longer opens them; the node tests still play through them.
+- **Peer rooms** (below): everyone equal, for parkour's ghosts.
 
-Everyone's footsteps paint the same memory map, so by the end of the gallery the island shows where the class went. Words on signs from every player float above their signs with "written by <name>".
-
-## Work to do (after single-player is solid)
-
-1. `src/net/transport.js`: `WebSocketTransport` (relay) and `LoopbackTransport` (two tabs on one machine, for testing).
-2. `src/net/host.js`: accept joins, run intents through the real authority, forward events, stream snapshots, save per-player state.
-3. `src/net/client.js`: the authority proxy, applying `block` / `you` / `event` messages to the local world (through `world.set`, so lighting and meshing just work), feeding `players` and `entities` snapshots into the entity manager in "puppet" mode (interpolated, no AI).
-4. Lane E addition: `entities.applySnapshot(list)` and a puppet flag that turns AI off on clients.
-5. UI: "Open this memory to the class" on the host (room code + QR code), "Join a memory" on the title screen (code + name), a player list, chat (T).
-6. `relay/worker.js` + `wrangler.toml` for Cloudflare, and `relay/local.js` for the offline plan.
-7. Test plan: two tabs on one laptop through the loopback transport, then two laptops through the relay, then a load test with 16 simulated clients.
-
-## What is already in place
-
-- Every shared-state change already goes through `game.authority` with plain JSON-able arguments.
-- The world regenerates deterministically from a seed plus an edit list (`world.serializeEdits` / `applyEdits`).
-- Per-player `unlocked` and `inventory` live on the player object, not in globals.
-- Mobs keep their state as plain data and are simulated in one place.
-- The memory map serialises to bytes.
+`/relay/health` answers `{ok, rooms, peers, peerRooms, inPeerRooms, world: {players, creatures, day, t}}` (Render's health check).
 
 ## Peer rooms
 
