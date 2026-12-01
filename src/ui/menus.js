@@ -171,7 +171,7 @@ export function createMenus(game) {
       who,
       stack,
       h('p.lh-fine', null, 'What anyone builds here stays for everyone. Best with headphones. Esc to pause.'),
-      h('div.lh-back', null, rename, leave));
+      h('div.lh-back', { style: 'display:flex;gap:22px;justify-content:center;flex-wrap:wrap' }, rename, leave));
     show('title', card, 'The shared world', null);
     roomTimer = setInterval(paintWho, 500);
   }
