@@ -45,7 +45,9 @@
 // Events: story:chapter {chapter, restored}, story:step {chapter, step}, story:goal {chapter, text, done},
 // story:thought {chapter, text}, story:layer {layer}, story:music {name, full}, story:done {},
 // story:tick {id, ticks} (Things to do). It listens for desktop:task / play / opening, office:use,
-// block:placed / broken, chest:changed, entity:died and item:unlocked.
+// errand:haunt, block:placed / broken, chest:changed, entity:died and item:unlocked. Every office:use goes to
+// game.office.errand first (the printer, the shredder, the page in your hand: src/office/errand.js); the
+// director sets errand.haunted while stretch 2's print errand is up, and resets the errand with every scene.
 // Debug hooks (story.debug, for the evals): office(), play(), goal(), skip(), hurry(k), goto(ch),
 // arrival(n), and route / clock / facts / arrived to read.
 import { CHAPTERS, LAST_CHAPTER, FREE, STORY } from './chapters.js';
@@ -87,6 +89,7 @@ export function createStory(game, places = game.places) {
   const props = () => (game.office && game.office.props) || null;
   const haunt = () => (game.office && game.office.haunt) || null;
   const walker = () => game.walker || null;
+  const errand = () => (game.office && game.office.errand) || null;     // the printer and the shredder (phase 5)
   const ui = () => game.officeUi || null;       // the office's words on screen (src/ui/office-ui.js)
   const entities = () => game.entities || null;
   const audio = () => game.audio;
@@ -244,6 +247,7 @@ export function createStory(game, places = game.places) {
     for (const w of timers.splice(0)) w.reject(CANCEL);
     for (const w of tweens.splice(0)) w.reject(CANCEL);
     putAwayAll();
+    poke(errand, 'reset');                                // no page in your hand, no job at the printer
     tellArrival(false);
   }
 
@@ -251,15 +255,14 @@ export function createStory(game, places = game.places) {
   // On your feet (lane C's walker), and where; seated, or with no walker at all, there are no feet to find.
   const standing = () => { const w = walker(); return !!w && w.posture === 'standing'; };
   const feet = () => { const w = walker(), p = w && w.pos; return standing() && p && finite(p.x, p.z) ? p : null; };
-  // Using a thing gets its one flat line (lane R lists only the eleven other desks as things, so "Same as
-  // mine." is never said of your own); the two errands end at their machines. A shredder that has just
-  // shredded the report (the errand was up: lane D's finishTask says so) has nothing to add.
+  // Using a thing goes to the errands first (game.office.errand: the printer and the shredder, the page in
+  // your hand); when the errand takes the click it has said or done its own thing, and the director adds no
+  // line. Otherwise the thing gets its one flat line (lane R lists only the eleven other desks as things, so
+  // "Same as mine." is never said of your own). Either way it counts as having reached the thing.
   function used(e) {
     if (!e || state.layer !== 'office') return;
-    let did = false;
-    if (e.kind === 'printer') poke(desktop, 'finishTask', 'print');
-    else if (e.kind === 'shredder') did = poke(desktop, 'finishTask', 'shred') === true;
-    const text = did ? '' : lineFor(e.kind);
+    const took = poke(errand, 'use', e) === true;
+    const text = took ? '' : lineFor(e.kind);
     if (text) poke(ui, 'say', text, STORY.sayHold);
     reachedBy(e.kind);
   }
@@ -509,6 +512,11 @@ export function createStory(game, places = game.places) {
     // stretches 3 and 4: a few seconds into the task it happens in (stretch 5 just runs its length)
     return !!o.task && officeTime >= o.min && taskReady(o);
   }
+  // errand.haunted is the director's to set, and only while stretch 2's print errand is up.
+  function haunted(on) {
+    const E = errand();
+    if (E && !E.isStub && E.haunted !== on) { try { E.haunted = on; } catch (e) { warn('could not tell the errand', e); } }
+  }
   function updateOffice(dt) {
     officeTime += dt;
     const o = CHAPTERS[state.chapter].office;
@@ -524,6 +532,8 @@ export function createStory(game, places = game.places) {
       errandAt = officeTime; reached = false;
       poke(desktop, 'nextTask', o.errand);
     }
+    // the printer is where arrival 2 happens: while its print errand is up, using it is the haunting
+    haunted(!!o.errand && errandAt >= 0);
     // an ordinary errand that nothing waits for ("Shred the report."): it ends at the shredder, if you go
     if (o.offer && !offered && officeTime >= o.offerAt) { offered = true; poke(desktop, 'nextTask', o.offer); }
     // the task the arrival happens in: a moment after a task is finished, or `wantAt` seconds in whatever
@@ -551,7 +561,7 @@ export function createStory(game, places = game.places) {
   // music even if it came without its event (no lane D).
   const ctx = {
     STORY, state, bus, cue, poke, wait, tween, hold, release, putAway,
-    office, desktop, cinema, props, haunt, walker, audio, ui,
+    office, desktop, cinema, props, haunt, walker, audio, ui, errand,
     standing, feet, followPath, whenNearChair,
   };
   async function arrive(ch) {
@@ -1163,6 +1173,7 @@ export function createStory(game, places = game.places) {
     bus.on('desktop:play', () => { if (state.step === 'window') played = true; }),
     bus.on('desktop:opening', () => windowAppears()),
     bus.on('office:use', used),
+    bus.on('errand:haunt', () => reachedBy('printer')),   // the haunted printer was used: as good as being there
     bus.on('item:unlocked', e => { if (isMe(e.id)) { const id = itemForKey(e.key); if (id && open(id)) tick(id); } }),
     bus.on('block:broken', e => {
       houseDirty = true;

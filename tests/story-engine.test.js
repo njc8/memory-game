@@ -71,7 +71,8 @@ const SPOTS = { cooler: { x: 1.5, y: 1, z: 15.5 }, printer: { x: 16.5, y: 1, z: 
 
 // `tasks: true` makes the fake desktop tell of its tasks as lane D's does (a task starts when it is asked
 // for, and an errand ends when the story finishes it).
-function setup({ lanes = true, walker = true, haunt = true, ui = true, tasks = false, never = [], throws = [], t = 0.3 } = {}) {
+// `errand: false` leaves the room with no errand module (main.js's stand-in answers nothing).
+function setup({ lanes = true, walker = true, haunt = true, ui = true, errand = true, tasks = false, never = [], throws = [], t = 0.3 } = {}) {
   const world = island();
   const places = {
     yard: { x: 70, y: G + 1, z: 64, yaw: 1.2 },
@@ -148,6 +149,25 @@ function setup({ lanes = true, walker = true, haunt = true, ui = true, tasks = f
         sheep: action => { log('sheep', action); return promise('sheep'); },
         fireflies: v => { rec.fireflies = v; }, wallGlow: v => { rec.wallGlow = v; }, sunlight: v => { rec.sunlight = v; },
         rush: sec => { log('rush', sec); return promise('rush'); },
+      };
+    }
+    if (errand) {
+      // as lane errand's module does in short: the printer with "Print the report." up collects it (or, while the
+      // director has it haunted, says so on the bus and nothing more), the shredder with "Shred the report." up
+      // shreds it; anything else is not the errand's
+      const E = game.office.errand = {
+        haunted: false, prompt: '',
+        use(e) {
+          log('errand.use', e && e.kind, E.haunted);
+          if (!e) return false;
+          if (e.kind === 'printer' && rec.task === 'print') {
+            if (E.haunted) { bus.emit('errand:haunt', { x: e.x, y: e.y, z: e.z }); return true; }
+            return game.desktop.finishTask('print');
+          }
+          if (e.kind === 'shredder' && rec.task === 'shred') return game.desktop.finishTask('shred');
+          return false;
+        },
+        reset() { log('errand.reset'); E.haunted = false; },
       };
     }
     game.desktop = {
@@ -630,10 +650,17 @@ test('stretch 2: one short task, then "Print the report."; the printer starts wh
   await run(u, 1);
   assert.deepEqual(calls(u, 'nextTask'), [['nextTask', 'print']]);
   walkTo(u, { x: SPOTS.printer.x - 2.3, z: SPOTS.printer.z });
+  assert.equal(u.game.office.errand.haunted, true, 'the print errand of stretch 2 is the haunting');
   use(u, 'printer');
-  assert.deepEqual(calls(u, 'finishTask'), [['finishTask', 'print']], 'the errand is done at the printer');
+  assert.deepEqual(calls(u, 'errand.use').pop(), ['errand.use', 'printer', true]);
+  assert.equal(calls(u, 'finishTask').length, 0, 'the director never finishes an errand itself');
+  assert.equal(calls(u, 'say').length, 0, 'the errand took the click: no "Paper jam."');
   await run(u, 0.1);
   assert.equal(step(u), 'window');
+  assert.deepEqual(calls(u, 'finishTask'), [['finishTask', 'print']], 'arrival 2 ends the errand as it starts');
+  assert.equal(u.game.office.errand.haunted, false);
+  const n = u.names();
+  assert.ok(n.lastIndexOf('errand.reset') > n.indexOf('finishTask'), 'and puts away what is left of it');
 });
 
 test('stretch 2 never waits on you: 20 s after the errand came up the printer starts, with you in the chair', async () => {
@@ -661,7 +688,7 @@ test('arrival 2, the printer: the pages, the wind, gold at the blinds and birds,
   s.story.debug.office();
   await until(s, () => s.story.debug.arrived, 40);
   const seq = s.rec.calls.slice(from).filter(c => !/setStage/.test(c[0])).map(c => c.slice(0, 2));
-  assert.deepEqual(seq, [['finishTask', 'print'], ['live', true], ['pages', 8], ['show', 'pages']]);
+  assert.deepEqual(seq, [['finishTask', 'print'], ['errand.reset'], ['live', true], ['pages', 8], ['show', 'pages']]);
   assert.deepEqual(s.rec.sounds.slice(heard).map(([n, o]) => [n, o && o.seconds]), [['office:wind', 8], ['story:birds', undefined], ['story:window', undefined]]);
   assert.equal(s.rec.glow, 1, 'the blinds blaze');
   assert.ok(!s.names().includes('lookAt'), 'nobody turns your head: you are on your feet, or free to look');
@@ -942,23 +969,46 @@ test('using a thing on the floor gets its one flat line, in the office\'s words'
   assert.ok(STORY.sayHold > 2 && STORY.sayHold < 3.1, 'about 2.5 s');
 });
 
-test('the two errands end at their machines: the printer finishes "print", the shredder "shred"', async () => {
+test('using the printer or the shredder asks the errand first: it takes the click, or the thing says its line', async () => {
   const s = setup();
   await boot(s);
   use(s, 'printer');
-  assert.deepEqual(calls(s, 'finishTask'), [['finishTask', 'print']]);
+  assert.deepEqual(calls(s, 'errand.use'), [['errand.use', 'printer', false]]);
+  assert.equal(calls(s, 'finishTask').length, 0, 'the director never finishes an errand itself');
   assert.equal(calls(s, 'say').pop()[1], 'Paper jam. There is no paper in it.');
   use(s, 'shredder');
-  assert.deepEqual(calls(s, 'finishTask'), [['finishTask', 'print'], ['finishTask', 'shred']]);
   assert.equal(calls(s, 'say').pop()[1], 'Nothing to shred.', 'no report to shred: it says so');
-  // with "Shred the report." up, the shredder shreds it and has nothing to say
+  // with "Shred the report." up, the errand shreds it and the director has nothing to say
   s.game.desktop.nextTask('shred');
   const said = calls(s, 'say').length;
   use(s, 'shredder');
-  assert.equal(calls(s, 'say').length, said, 'the errand is done: no line');
+  assert.equal(calls(s, 'say').length, said, 'the errand took it: no line');
+  assert.deepEqual(calls(s, 'finishTask'), [['finishTask', 'shred']]);
   assert.equal(s.rec.task, null);
   use(s, 'shredder');
   assert.equal(calls(s, 'say').length, said + 1, 'and after that there is nothing to shred again');
+  // everything goes through the errand, things it never takes included
+  use(s, 'cooler');
+  assert.equal(calls(s, 'errand.use').pop()[1], 'cooler');
+  assert.equal(calls(s, 'say').pop()[1], 'Lukewarm.');
+  // with no errand module at all, the flat lines are all there is
+  const u = setup({ errand: false });
+  await boot(u);
+  u.game.desktop.nextTask('print');
+  use(u, 'printer');
+  assert.equal(calls(u, 'say').pop()[1], 'Paper jam. There is no paper in it.');
+  assert.equal(calls(u, 'finishTask').length, 0);
+});
+
+test('the errand is reset whenever a stretch begins or a scene is cut off', async () => {
+  const s = setup();
+  await boot(s);
+  const r0 = calls(s, 'errand.reset').length;
+  assert.ok(r0 >= 1, 'the first stretch began with it');
+  s.story.debug.goto(3);
+  assert.equal(calls(s, 'errand.reset').length, r0 + 1);
+  s.story.debug.arrival(4);
+  assert.ok(calls(s, 'errand.reset').length >= r0 + 2);
 });
 
 test('a stage reaches the room, the computer and the haunt, always at once and never while you are in the room to see it', async () => {

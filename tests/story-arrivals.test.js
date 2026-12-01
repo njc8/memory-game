@@ -16,6 +16,7 @@ const LANES = {
   audio: ['play'],
   ui: ['say', 'showOpening'],
   office: ['setStage'],
+  errand: ['use', 'reset'],
 };
 
 // A context like the director's, with nothing behind it: waits and tweens pass at once (their seconds are
@@ -49,7 +50,7 @@ function context({ without = [], feet = null } = {}) {
     release: key => { held.delete(key); },
     putAway: key => { const u = held.get(key); if (u) { held.delete(key); u(); } },
     office: get('office'), desktop: get('desktop'), cinema: get('cinema'), props: get('props'),
-    haunt: get('haunt'), walker: get('walker'), audio: get('audio'), ui: get('ui'),
+    haunt: get('haunt'), walker: get('walker'), audio: get('audio'), ui: get('ui'), errand: get('errand'),
     standing: () => !!feet, feet: () => feet,
     followPath: seconds => rec('followPath', seconds),
     whenNearChair: (r, fn) => { rec('whenNearChair', r); near.push(fn); },
@@ -134,6 +135,7 @@ test('arrival 2, the printer: the errand ends, the pages blow in a wind with no 
   const A = STORY.printer;
   assert.deepEqual(k.log, [
     ['desktop.finishTask', 'print'],
+    ['errand.reset'],                                      // no job, no page in your hand, no light: the room takes over
     ['haunt.live', true],
     ['audio.play', 'office:wind', { seconds: 8 }],
     ['haunt.pages', 8],
@@ -294,7 +296,7 @@ test('arrival 5 is over only when the light is up, the screens have turned and t
 
 test('every arrival plays with no haunt, no walker, no room, or nothing at all', async () => {
   for (let n = 1; n <= 5; n++) {
-    for (const without of [['haunt'], ['walker'], ['props', 'office'], ['audio', 'ui'], Object.keys(LANES)]) {
+    for (const without of [['haunt'], ['walker'], ['props', 'office'], ['audio', 'ui'], ['errand'], Object.keys(LANES)]) {
       const k = context({ without });
       await k.play(n);
       if (!without.includes('desktop')) assert.equal(k.of('desktop.showGameWindow').length, 1, 'arrival ' + n + ' without ' + without);
