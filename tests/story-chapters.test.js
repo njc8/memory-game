@@ -9,6 +9,8 @@ import {
 } from '../src/story/triggers.js';
 import * as TABLE from '../src/story/chapters.js';
 import { STEPS } from '../src/story/steps.js';
+import { FIGHT } from '../src/story/fight.js';
+import { createTime } from '../src/core/time.js';
 const { CHAPTERS, LAST_CHAPTER, FREE, STORY } = TABLE;
 
 const G = 20;                                   // the grass is at y 20, feet stand at 21
@@ -253,4 +255,28 @@ test('a step may drag on for 25 s before its line breathes, longer for the steps
     assert.ok(A[key] > A.default && A[key] <= 90, key);
   }
   assert.ok(STORY.treeNear < STORY.treeFar, 'slack at the tree, so the line does not flicker');
+});
+
+test('the fight\'s night: dusk falls to deep night, holds with the moon near its height, and dawn comes in about 12 s', () => {
+  const c = CHAPTERS[4].time, T = createTime({ length: 450, start: c.t });
+  assert.equal(T.phase(c.t), 'dusk', 'it starts just before sunset');
+  assert.equal(T.phase(c.hold), 'night');
+  assert.ok(T.nightAmount(c.hold) === 1 && T.isNight(c.hold), 'deep night where it holds');
+  assert.ok(T.sunDirection({}, c.hold).y > 0.9 * T.sunDirection({}, 5 / 6).y, 'the moon near the top of its arc');
+  assert.equal(T.phase(c.dawn), 'dawn');
+  assert.ok(c.t < c.hold && c.hold < c.dawn);
+  assert.ok(c.fall >= 15 && c.fall <= 40, 'time to make the sword before it is dark');
+  assert.equal(c.rise, 12);
+  assert.equal(STORY.fightLate, 25, 'the horde comes after 25 s, sword or no sword');
+  assert.ok(STORY.fightLate >= c.fall, 'never before it is dark');
+  assert.equal(STORY.houseCall, 24);
+  assert.ok(STORY.houseCall > FIGHT.ring[1], 'the path back shows only beyond where the horde appears');
+});
+
+test('the old house and the mine: the small numbers of chapters 3 and 5', () => {
+  assert.equal(STORY.fillSplash, 1.2);
+  assert.equal(STORY.placeRing, 0.6);
+  assert.ok(STORY.mineNear > STORY.chestNear && STORY.mineLevel > 0 && STORY.mineLevel < STORY.mineNear);
+  // chapter 3 still holds at golden hour, and chapter 5 is the next morning
+  assert.ok(CHAPTERS[3].time.holdAt < 0.62 && CHAPTERS[5].time.nextDay === true && CHAPTERS[5].time.t < 0.2);
 });
