@@ -15,9 +15,16 @@
 //                               story put the player first.
 //   look(yaw, pitch, seconds)   turn the head to an absolute view (the Player.yaw / pitch convention)
 //   lookAt({x, y, z}, seconds)  turn to face a point in the current layer's space
-//   dollyIntoMonitor(seconds)   from wherever the head is, glide into office.monitor until the screen fills
-//                               the view; over the last part paint blooms out of the screen and holds, so the
-//                               story can flip game.layer to 'game' unseen, then call wipe('paint')
+//   rise(to, seconds)           the office, getting up (lane C's walker asks): from the chair the view rises
+//                               and moves to the eye pose `to` ({x, y, z, yaw, pitch}); when it gets there the
+//                               walker has the camera (afoot) and the cinema stops placing it
+//   settle(seconds)             ... and sitting down: the cinema takes the camera back where the walker has
+//                               it and glides into the chair's rest view, looking at the screen
+//   dollyIntoMonitor(seconds)   the dive: from the chair, fast, into office.monitor until the screen fills
+//                               the view, with a short kick of the field of view and office.haunt.rush();
+//                               over the last part paint blooms out of the screen and holds, so the story
+//                               can flip game.layer to 'game' unseen, then call wipe('paint'). It only
+//                               starts from the chair: on your feet you are sat down first.
 //   pullOut(seconds)            after the story flips to 'office': from the screen filling the view (where
 //                               the flip put the camera) back to the chair
 //   wipe(kind, seconds, opts)   'paint' | 'paper'. Reveals a held cover (the dolly's paint), otherwise covers
@@ -25,11 +32,15 @@
 //                               opts.onCovered(fn) runs when the screen is fully covered. The returned
 //                               Promise resolves when the wipe has cleared and has .covered (a Promise).
 //   active                      true while a move or a wipe runs: main.js holds the player still
-//   drivesCamera                true while the cinema places the camera (the office, or seated in the game)
+//   drivesCamera                true while the cinema places the camera (the office in the chair and on the
+//                               way up or down, or seated in the game); false while the walker has it
+//   afoot                       true while the walker has the camera. look / lookAt then turn the walker's
+//                               own yaw and pitch.
 //   update(dt)                  main.js, every frame, after the story and before anything uses the camera
 //
 // Every move returns a Promise. A new move takes over from wherever the running one got to (its Promise
-// resolves then), so the camera never snaps. The story director (lane S) owns game.layer; the cinema only
+// resolves then), so the camera never snaps. Getting up and sitting down are the exception: they are short
+// and always finish, and a move asked for meanwhile starts when they end. The story director (lane S) owns game.layer; the cinema only
 // reacts to it: a flip to the office from the game lands the camera at the screen (and pulls out by itself
 // if no pullOut follows), and the game layer's player keeps its own place on game.localPlayer throughout.
 
@@ -45,6 +56,11 @@ const LOOK = 0.0022;              // radians per pixel at sensitivity 1 (the con
 const DRAG_GAIN = 1.4;            // drags are short: a little further per pixel (as input.js)
 const DRAG_START_PX = 4;
 const DIVE_FOV = 0.86;            // the field of view narrows a little as the camera dives into the screen
+const DIVE_KICK = 9;              // degrees it widens for a moment first, as the dive takes off
+const DIVE_KICK_OVER = 0.5;       // ... over this much of the dive
+const POSE_DIP = 0.09;            // radians the head dips on the way out of the chair and back into it
+const FAR_SIT = 2.5;              // metres: a sit-down from further off than this takes longer, in proportion
+const FAR_SIT_MOST = 2.6;         // ... up to this many times as long
 const COVER_FROM = 0.55;          // the paint starts to bloom out of the screen this far into the dolly
 const HOLD_LIMIT = 2.5;           // seconds a held cover waits for its reveal before it reveals by itself
 const PULL_WAIT = 1.2;            // seconds after a flip to the office before the cinema pulls out by itself
@@ -57,6 +73,10 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 export const smoother = t => { t = clamp(t, 0, 1); return t * t * t * (t * (t * 6 - 15) + 10); };
 const inOutCubic = t => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+// The dive's own ease: off slowly, then faster and faster, still moving as the paint closes over the view.
+export const diveEase = t => { t = clamp(t, 0, 1); return t * t * (1.5 - 0.5 * t); };
+// The dive's kick of the field of view, in degrees: up and gone again within the first part of the dive.
+export const diveKick = k => { const s = Math.sin(Math.PI * clamp(k / DIVE_KICK_OVER, 0, 1)); return DIVE_KICK * s * s; };
 export const wrapAngle = a => a - Math.round(a / TAU) * TAU;
 
 // Yaw and pitch that look from `from` to `to` (forward = (-sin yaw cos pitch, sin pitch, -cos yaw cos pitch)).
@@ -116,6 +136,10 @@ export function createCinema(game) {
   let pullDue = -1;           // clock time when a flip to the office pulls out by itself, if nothing else moved
   let standDue = -1;          // ... and when the chair left in the meadow stands up by itself
   let dragDX = 0, dragDY = 0;
+  // On your feet in the office (lane C's walker): the walker places the camera, and its yaw and pitch are
+  // the view a scripted look turns. `posing` is the rise or the settle while it runs: {after: [moves asked
+  // for meanwhile]}.
+  let afoot = false, posing = null;
   const painter = createWipePainter();
   const drag = createDragLook();
 
@@ -149,15 +173,19 @@ export function createCinema(game) {
     return p ? chairEye({ x: p.body.pos.x, y: p.body.pos.y, z: p.body.pos.z, yaw: p.yaw, pitch: p.pitch }) : null;
   }
 
-  // The angles a look move turns: the cinema's view while it drives the camera, else the player's own.
-  const drives = () => layer() === 'office' || !!gameSeat;
+  // The angles a look move turns: the cinema's view while it drives the camera, the walker's on your feet
+  // in the office, else the player's own.
+  const drives = () => (layer() === 'office' ? !afoot : !!gameSeat);
+  const walking = () => (afoot && layer() === 'office' && game.walker ? game.walker : null);
   function angles() {
-    const p = game.localPlayer;
+    const p = game.localPlayer, w = walking();
+    if (w) return w;
     if (drives() || !p) return view;
     return p;
   }
   function eye() {
-    const p = game.localPlayer;
+    const p = game.localPlayer, w = walking();
+    if (w && w.eye) return w.eye;
     if (drives() || !p) return view;
     return { x: p.body.pos.x, y: p.body.pos.y + P.eye, z: p.body.pos.z };
   }
@@ -185,6 +213,7 @@ export function createCinema(game) {
 
   function look(yaw, pitch, seconds = 0.9) {
     syncLayer();
+    if (posing) return whenPosed(() => look(yaw, pitch, seconds));
     const a = angles();
     const y0 = a.yaw, p0 = a.pitch;
     const dy = wrapAngle((Number.isFinite(yaw) ? yaw : y0) - y0);
@@ -199,16 +228,17 @@ export function createCinema(game) {
   function lookAt(point, seconds = 0.9) {
     if (!point || !Number.isFinite(point.x)) return Promise.resolve();
     syncLayer();
+    if (posing) return whenPosed(() => lookAt(point, seconds));
     const a = anglesTo(eye(), point);
     return look(a.yaw, a.pitch, seconds);
   }
 
   // A tween of the view from where it is to `to` (an eye pose), angles first so the head turns as it moves.
-  function glide(to, seconds, { turnBy = 0.6, fov = baseFov, onStep = null, onEnd = null } = {}) {
+  function glide(to, seconds, { turnBy = 0.6, fov = baseFov, ease = inOutCubic, onStep = null, onEnd = null } = {}) {
     const from = { x: view.x, y: view.y, z: view.z, yaw: view.yaw, pitch: view.pitch, fov: view.fov };
     const dy = wrapAngle(to.yaw - from.yaw);
     return startTween(seconds, k => {
-      const ka = smoother(k / turnBy), kp = inOutCubic(k);
+      const ka = smoother(k / turnBy), kp = ease(k);
       view.x = from.x + (to.x - from.x) * kp;
       view.y = from.y + (to.y - from.y) * kp;
       view.z = from.z + (to.z - from.z) * kp;
@@ -222,6 +252,9 @@ export function createCinema(game) {
   function seat(pose = null, seconds = 0.8) {
     syncLayer();
     if (layer() === 'office') {
+      if (posing) return whenPosed(() => seat(pose, seconds));
+      // on your feet: into the chair first (the walker follows the view there), then on to the pose
+      if (afoot) { const down = settle(seconds); return pose && Number.isFinite(pose.x) ? down.then(() => seat(pose, seconds)) : down; }
       gameSeat = null;
       const r = restView();
       if (pose && Number.isFinite(pose.x)) { officeRest = copyPose({}, pose); return glide(officeRest, seconds); }
@@ -235,6 +268,70 @@ export function createCinema(game) {
     gameSeat = { x: at.x, y: at.y, z: at.z, yaw: at.yaw || 0, pitch: at.pitch || 0 };
     view.fov = baseFov;
     return glide(gameSeat, seconds);
+  }
+
+  // ---------------------------------------------------------------- getting up and sitting down (the office)
+  // A move asked for while a rise or a settle runs waits for it: `run` is called as that move ends, in the
+  // same tick, so the cinema stays active from one into the next.
+  function whenPosed(run) {
+    const p = posing;
+    if (!p) return run();
+    return new Promise(resolve => p.after.push(() => {
+      let r;
+      try { r = run(); } catch (e) { console.error('[cinema] a move waiting on the chair failed to start', e); }
+      resolve(r);
+    }));
+  }
+  function pose(to, seconds, opts = {}) {
+    const p = { after: [] };
+    posing = p;
+    return glide(to, seconds, {
+      turnBy: 0.85, fov: baseFov, ease: smoother,     // a short move: gentler off the mark than a dolly's
+      // the head dips a little on the way, and is level again by the end
+      onStep: k => { view.pitch -= POSE_DIP * Math.sin(Math.PI * k); },
+      onEnd: complete => {
+        if (posing === p) posing = null;
+        if (opts.onEnd) opts.onEnd(complete);
+        for (const next of p.after) next();
+      },
+    });
+  }
+
+  // The cinema takes the camera back from the walker, exactly where the walker has it.
+  function takeView() {
+    if (!afoot) return;
+    afoot = false;
+    const w = game.walker, e = w && w.eye;
+    if (e && Number.isFinite(e.x) && Number.isFinite(e.y) && Number.isFinite(e.z)) {
+      view.x = e.x; view.y = e.y; view.z = e.z;
+      view.yaw = wrapAngle(Number(w.yaw) || 0); view.pitch = clamp(Number(w.pitch) || 0, -PITCH_LIMIT, PITCH_LIMIT);
+    }
+    view.fov = baseFov;
+  }
+
+  function rise(to, seconds = 0.7) {
+    syncLayer();
+    if (layer() !== 'office' || !to || !Number.isFinite(to.x) || !Number.isFinite(to.z)) return Promise.resolve();
+    return whenPosed(() => {
+      if (layer() !== 'office' || afoot) return Promise.resolve();
+      const at = {
+        x: to.x, y: Number.isFinite(to.y) ? to.y : view.y, z: to.z,
+        yaw: Number.isFinite(to.yaw) ? to.yaw : view.yaw, pitch: Number.isFinite(to.pitch) ? to.pitch : 0,
+      };
+      return pose(at, seconds, { onEnd: complete => { if (complete) afoot = true; } });
+    });
+  }
+
+  function settle(seconds = 0.7) {
+    syncLayer();
+    if (layer() !== 'office') return Promise.resolve();
+    return whenPosed(() => {
+      if (layer() !== 'office') return Promise.resolve();
+      takeView();
+      gameSeat = null;
+      const r = restView(), far = Math.hypot(r.x - view.x, r.z - view.z);
+      return pose(r, seconds * clamp(far / FAR_SIT, 1, FAR_SIT_MOST));
+    });
   }
 
   // Standing up: the eye rises out of the chair, leans back a little as the chair is pushed out, and the
@@ -310,19 +407,34 @@ export function createCinema(game) {
     p.yaw = wrapAngle(view.yaw); p.pitch = clamp(view.pitch, -PITCH_LIMIT, PITCH_LIMIT);
   }
 
-  function dollyIntoMonitor(seconds = 1.8) {
+  function dollyIntoMonitor(seconds = 1.2) {
     syncLayer();
     if (layer() !== 'office') return Promise.resolve();
+    // The dive only starts from the chair. On your feet (or on the way up) you are sat down first, and the
+    // dive begins the moment you are: the cinema stays active from one into the other.
+    if (posing) return whenPosed(() => dollyIntoMonitor(seconds));
+    if (afoot) { settle(); return whenPosed(() => dollyIntoMonitor(seconds)); }
     // The click on Play is the gesture the pointer lock needs; asking now (not after the dive) keeps it.
     lockPointer();
+    rush(seconds);
     const to = screenView();
     const cover = coverWith('paint', seconds * (1 - COVER_FROM));
     let started = false;
     const move = glide(to, seconds, {
-      turnBy: 0.45, fov: baseFov * DIVE_FOV,
-      onStep: k => { if (!started && k >= COVER_FROM) { started = true; cover.start(); } },
+      turnBy: 0.45, fov: baseFov * DIVE_FOV, ease: diveEase,
+      onStep: k => {
+        if (!reduceMotion) view.fov += diveKick(k);
+        if (!started && k >= COVER_FROM) { started = true; cover.start(); }
+      },
     });
     return move.then(() => { if (!started) cover.start(); return cover.covered; });
+  }
+  // Leaves and pages rushing past the camera for the dive (lane H), when there is a haunt to ask.
+  function rush(seconds) {
+    const h = game.office && game.office.haunt;
+    if (!h || typeof h.rush !== 'function') return;
+    try { const r = h.rush(seconds); if (r && typeof r.catch === 'function') r.catch(() => {}); }
+    catch (e) { console.error('[cinema] haunt.rush() threw', e); }
   }
 
   function pullOut(seconds = 1.6) {
@@ -407,6 +519,10 @@ export function createCinema(game) {
   function onLayer(next, prev) {
     seenLayer = next;
     dragDX = dragDY = 0; drag.cancel();
+    // A flip while you are getting up, sitting down or on your feet: that ends here, and the view carries on
+    // from wherever it is (the walker is back in the chair as far as the story goes).
+    if (posing) endTween(false);
+    takeView();
     if (next === 'office') {
       gameSeat = null;
       const live = game.mode !== 'boot' && game.mode !== 'title';
@@ -520,6 +636,8 @@ export function createCinema(game) {
       // the open hand while the room can be looked around, the closed one while dragging
       sync() {
         const want = can() ? (press && moved ? 'grabbing' : 'grab') : '';
+        // while the input module reads the mouse (the game, or the office on your feet) the cursor is its own
+        if (!want && game.input && game.input.enabled) { cursor = ''; return; }
         if (want === cursor && canvas.style.cursor === want) return;
         if (want || cursor) canvas.style.cursor = want;
         cursor = want;
@@ -531,9 +649,10 @@ export function createCinema(game) {
   copyPose(view, restView());
 
   return {
-    seat, stand, look, lookAt, dollyIntoMonitor, pullOut, wipe, update,
+    seat, stand, rise, settle, look, lookAt, dollyIntoMonitor, pullOut, wipe, update,
     get active() { return !!tween || !!(wipeS && wipeS.phase !== 'wait'); },
     get drivesCamera() { return drives(); },
+    get afoot() { return !!walking(); },
     get seated() { return drives(); },
     get covered() { return !!(wipeS && wipeS.phase === 'hold'); },
     view,
