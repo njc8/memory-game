@@ -9,6 +9,8 @@
 // below. A chest is a shelf of things to share (docs/STORY.md, "Clicks, the satchel and chests"): a click
 // on the shelf takes a thing (authority.chestTake), a click on one of yours leaves a copy (chestPut). The
 // shelf redraws on chest:changed, whoever changed it, and the screen closes if the chest's block goes.
+//
+// highlight(key) circles one item in crayon wherever the open screen shows it (the story's hint).
 import { items, CATEGORIES } from '../items/items.js';
 import { iconURL } from '../items/icons.js';
 import { HOTBAR_SIZE, SLOT_COUNT } from '../items/inventory.js';
@@ -31,6 +33,8 @@ const HELP = {
   satchel: 'Drag to move things. Hover and press <kbd>1</kbd>-<kbd>9</kbd> to put one in your hotbar. Right click empties a slot.',
   chest: 'A chest is a shelf of things to share. Things in your hotbar can be left too. <kbd>E</kbd> or <kbd>Esc</kbd> closes it.',
 };
+const RING_PAD = 8;                 // CSS px a crayon ring may reach past its tile (styles/inventory.css: .inv-ring)
+const RING_SEEDS = [11, 23, 37];    // three drawings of one ring, shown in turn (the seeds lane J's world ring uses)
 
 const TEMPLATE = `
 <section class="inv-card" role="dialog" aria-modal="true" aria-label="Satchel" tabindex="-1">
@@ -127,6 +131,7 @@ export function createInventoryScreen(game) {
   let downOnBackdrop = false;
   let chest = null;                                 // {x, y, z} of the chest this card is showing, or null
   let popKey = null, popShelfKey = null;            // a thing just taken / just left: its place pops when it shows
+  let ringKey = null, crayon = null, crayonAsked = false;   // highlight(): the circled item and lane J's crayon
 
   // ------------------------------------------------------------ building
   const slotEls = [];
@@ -229,6 +234,7 @@ export function createInventoryScreen(game) {
     setWords(sayMine, inv().slots.some(Boolean) ? CHEST_WORDS.leave : CHEST_WORDS.none);
     if (popShelfKey && keys.includes(popShelfKey)) { popEl(shelfEls[keys.indexOf(popShelfKey)]); popShelfKey = null; }
     if (tipEl && tipEl.isConnected) showTip(tipEl);
+    applyRing();
   }
 
   // Why a thing of yours cannot be left on the shelf right now, in words, or '' when it can.
@@ -322,6 +328,7 @@ export function createInventoryScreen(game) {
       for (const c of catalog.children) c.tabIndex = -1;
       first.tabIndex = 0;
     }
+    applyRing();                                      // the circled tile may have come into view, or gone
   }
 
   function render() {
@@ -345,6 +352,7 @@ export function createInventoryScreen(game) {
       panels[k].hidden = !on;
     }
     hideTip();
+    applyRing();
     if (focus && tab === 'remembered') search.focus({ preventScroll: true });
   }
 
@@ -668,6 +676,80 @@ export function createInventoryScreen(game) {
     newsTimer = setTimeout(() => news.classList.remove('is-on'), 3800);
   }
 
+  // ------------------------------------------------------------ the crayon ring (highlight)
+  // The same ring the story draws round things in the world (lane J's ringLoop: three drawings of one loop,
+  // shown in turn so the line boils). Its module is fetched only when a ring is first asked for (multiplayer
+  // never asks). Until it is here, or if it cannot load, the ring is one plain rough loop: a hint must
+  // never take the satchel down with it.
+  function askCrayon() {
+    crayonAsked = true;
+    import('./story-crayon.js').then(m => {
+      if (typeof m.ringLoop !== 'function' || typeof m.svgPath !== 'function') return;
+      crayon = m;
+      for (const r of root.querySelectorAll('.inv-ring')) r.remove();
+      applyRing();
+    }).catch(() => { /* keep the plain ring */ });
+  }
+
+  // The plain ring: a loop the way a hand draws one, radius about 1, run on a little past its own start.
+  function plainLoop(seed) {
+    const pts = [], a0 = -2.4 + (seed % 5) * 0.1;
+    for (let i = 0; i <= 48; i++) { const t = i / 48, a = a0 + t * Math.PI * 2.16, k = 1.04 - 0.07 * t; pts.push([Math.cos(a) * k, Math.sin(a) * k]); }
+    return 'M' + pts.map(q => q[0].toFixed(3) + ' ' + q[1].toFixed(3)).join('L');
+  }
+
+  // A ring for a tile `size` CSS px wide: an svg that reaches RING_PAD past the tile on every side.
+  function makeRing(size, seed) {
+    const half = size / 2 + RING_PAD, scale = 'scale(' + (size / 2 + 2) + ' ' + (size / 2 + 1.5) + ')';
+    const stroke = (cls, d) => '<path class="' + cls + '" transform="' + scale + '" d="' + d + '"/>';
+    let inner;
+    if (crayon) {
+      inner = RING_SEEDS.map(n => {
+        const [main, second] = crayon.ringLoop(n + (seed % 97));
+        const d = crayon.svgPath(main, 3);
+        return '<g>' + stroke('inv-ring-under', d) + stroke('inv-ring-main', d) + stroke('inv-ring-second', crayon.svgPath(second, 3)) + '</g>';
+      }).join('');
+    } else {
+      const d = plainLoop(seed);
+      inner = '<filter id="inv-rough" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="2" seed="' + (seed % 90) + '"/><feDisplacementMap in="SourceGraphic" scale="3"/></filter>'
+        + '<g filter="url(#inv-rough)">' + stroke('inv-ring-under', d) + stroke('inv-ring-main', d) + '</g>';
+    }
+    const ring = el('span', 'inv-ring' + (crayon ? '' : ' inv-ring--plain'),
+      '<svg viewBox="' + [-half, -half, half * 2, half * 2].join(' ') + '" aria-hidden="true">' + inner + '</svg>');
+    ring.style.setProperty('--inv-crayon', (crayon && crayon.TICK_COLOUR) || '#dc4a3d');
+    return ring;
+  }
+
+  // Every place the open screen shows the circled item right now: its Remembered tile, a strip, the
+  // chest's shelf, the slot that carries it.
+  function ringTargets() {
+    if (!ringKey || !built) return [];
+    const list = [itemEls.get(ringKey), slotEls[inv().indexOf(ringKey)]];
+    for (const b of [...latelyBox.children, ...readyBox.children, ...(chest ? shelfEls : [])]) if (b.dataset.key === ringKey) list.push(b);
+    return list.filter(b => b && b.offsetWidth > 0);
+  }
+
+  // Put a ring on every target that lacks one and take the others away. Cheap, and safe to call any time.
+  function applyRing() {
+    if (!open) return;
+    const want = new Set(ringTargets());
+    for (const r of root.querySelectorAll('.inv-ring')) {
+      const b = r.parentElement;
+      if (want.has(b) && +r.dataset.size === b.offsetWidth) want.delete(b);
+      else { r.remove(); b.classList.remove('has-ring'); }
+    }
+    if (!want.size) return;
+    let seed = 11;
+    for (let i = 0; i < ringKey.length; i++) seed = (seed * 31 + ringKey.charCodeAt(i)) >>> 0;
+    for (const b of want) {
+      const r = makeRing(b.offsetWidth, seed);
+      r.dataset.size = String(b.offsetWidth);
+      b.appendChild(r);
+      b.classList.add('has-ring');
+    }
+  }
+  window.addEventListener('resize', () => { if (open && ringKey) applyRing(); });
+
   const mine = e => e && e.id === (me() && me().id);
   game.bus.on('inventory:changed', e => { if (mine(e)) refresh(); });
   game.bus.on('inventory:selected', e => { if (mine(e)) refresh(); });
@@ -747,6 +829,15 @@ export function createInventoryScreen(game) {
       root.hidden = true;
       if (root.contains(document.activeElement)) document.activeElement.blur();
       play('ui:close');
+    },
+    // Circle one item in wobbly crayon wherever the open screen shows it (its Remembered tile, a strip, a
+    // chest's shelf, the slot that carries it). null clears. The story's hint: "click the planks".
+    highlight(key) {
+      key = typeof key === 'string' && key ? key : null;
+      if (key === ringKey) return;
+      ringKey = key;
+      if (key && !crayonAsked) askCrayon();
+      applyRing();
     },
     toggle() {
       if (open) game.closeOverlay(); else game.openInventory(tab);

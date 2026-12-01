@@ -118,7 +118,8 @@
 .inv-panel--satchel { justify-content: space-between; padding-bottom: 8px; box-sizing: border-box; }
 .inv-strip { display: grid; gap: 8px; }
 .inv-eyebrow { margin: 0; font: 600 11px var(--font-body); letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.72; }
-.inv-grid--strip { grid-template-rows: var(--slot); grid-auto-rows: 0; row-gap: 0; overflow: hidden; padding: 4px 2px 8px; margin: -4px -2px -8px; }
+/* A strip clips its second row; the padding (given back as margin) leaves room for a crayon ring. */
+.inv-grid--strip { grid-template-rows: var(--slot); grid-auto-rows: 0; row-gap: 0; overflow: hidden; padding: 8px 8px 9px; margin: -8px -8px -9px; }
 .inv-grid--strip:empty { display: none; }
 .inv-strip-empty { margin: 0; font: 500 21px/1.15 var(--font-hand); opacity: 0.66; min-height: var(--slot); display: flex; align-items: center; }
 .inv-strip-empty[hidden] { display: none; }
@@ -148,7 +149,7 @@
 }
 .inv-chip:hover { border-color: var(--ink); }
 .inv-chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-.inv-grid--catalog { flex: 1; min-height: 0; overflow-y: auto; align-content: start; row-gap: 10px; padding: 6px 4px 10px 2px; margin: -2px -4px 0 -2px; }
+.inv-grid--catalog { flex: 1; min-height: 0; overflow-y: auto; align-content: start; row-gap: 10px; padding: 8px 8px 10px; margin: -4px -8px 0; }
 .inv-grid--catalog.is-over { outline: 2px dashed rgba(var(--ink-rgb), 0.5); outline-offset: -2px; border-radius: 14px; }
 .inv-empty { margin: 0; font: 500 23px var(--font-hand); opacity: 0.7; text-align: center; }
 
@@ -168,6 +169,25 @@
 .inv-say { flex: 1; min-width: 0; margin: 0; display: grid; gap: 5px; align-content: center; }
 .inv-say strong { font: 700 29px/1 var(--font-hand); }
 .inv-say span { font-size: 12.5px; line-height: 1.4; opacity: 0.72; max-width: 27ch; }
+
+/* ---- the crayon ring round the item a hint points at (highlight): the ring the story draws in the world
+   (styles/story.css, .st-ring), sized for a tile. Three drawings of one loop, shown in turn, so the line
+   boils the way a crayon drawing does when it is drawn again and again. Red wax over a halo of paper. */
+.has-ring { z-index: 1; }
+/* 8px past the tile's outer edge on every side (the inset is measured from inside its 1.5px border).
+   A "Craft" label sits over the ring, so the word is never crossed out. */
+.inv-ring { position: absolute; inset: -9.5px; z-index: 0; pointer-events: none; }
+.has-ring .inv-badge { z-index: 1; }
+.inv-ring svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.inv-ring path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.inv-ring-under { stroke: rgba(var(--paper-rgb), 0.8); stroke-width: 6.5; }
+.inv-ring-main { stroke: var(--inv-crayon, #dc4a3d); stroke-width: 3.2; }
+.inv-ring-second { stroke: var(--inv-crayon, #dc4a3d); stroke-width: 1.7; opacity: 0.55; }
+.inv-ring g { opacity: 0; animation: inv-boil 0.66s steps(1) infinite; }
+.inv-ring g:nth-child(2) { animation-delay: -0.44s; }
+.inv-ring g:nth-child(3) { animation-delay: -0.22s; }
+.inv-ring--plain g { opacity: 1; animation: none; }
+@keyframes inv-boil { 0% { opacity: 1; } 33.33% { opacity: 0; } }
 
 /* ---- footer: the hotbar */
 .inv-foot { display: flex; align-items: center; gap: 20px; padding-top: 12px; border-top: 1.5px dashed rgba(var(--ink-rgb), 0.25); }
@@ -205,6 +225,7 @@
   .inv-panel { height: auto; flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .inv-card, .inv-slot, .inv-item, .inv-letgo, .inv-news { animation: none !important; transition: none !important; }
+  .inv-card, .inv-slot, .inv-item, .inv-letgo, .inv-news, .inv-ring g { animation: none !important; transition: none !important; }
+  .inv-ring g:first-of-type { opacity: 1; }
   .inv-sparkle path { animation-duration: 0.01s; }
 }

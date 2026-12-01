@@ -1,8 +1,8 @@
 // The chest screen, proved in a real page:
 //   node tests/smoke.mjs --lane K4 --port 8415 --query 'mode=host&relay=loopback' --eval tests/chests-proof.eval.js --out <dir>
 // This page hosts (the flat island, everything remembered). It puts a chest down, opens its screen, leaves
-// copies with real mouse clicks, takes one back, takes the one thing out of a chest the world filled,
-// breaks the chest while it is open,
+// copies with real mouse clicks, takes one back, takes the one thing out of a chest the world filled, shows
+// the crayon ring on a shelf, in the satchel and on the Remembered tab, breaks the chest while it is open,
 // and last lets a second page join (an iframe, through the loopback relay) whose chest screen follows what
 // the host does. Every check is PASS or FAIL with what it saw; the screenshots are the proof of the looks.
 const log = [];
@@ -37,7 +37,7 @@ for (const t of ['chest:changed', 'chest:taken']) game.bus.on(t, e => events.pus
 const openChest = c => (typeof game.openChest === 'function' ? game.openChest(c.x, c.y, c.z) : game.openOverlay('inventory') && scr.openChest(c.x, c.y, c.z));
 const closeAll = async () => { if (scr.isOpen) game.closeOverlay(); await until(() => game.mode === 'play', 3000); if (game.mode !== 'play') game.debugPlay(); };
 
-check('the real screen is in place, with a chest view', !scr.isStub && typeof scr.openChest === 'function' && scr.isChestOpen === false && scr.chestAt === null);
+check('the real screen is in place, with a chest view and a highlight', !scr.isStub && typeof scr.openChest === 'function' && typeof scr.highlight === 'function' && scr.isChestOpen === false && scr.chestAt === null);
 await until(() => game.net && game.net.status === 'open', 8000);
 
 // ================================================================ a chest of our own, two steps ahead
@@ -99,14 +99,45 @@ check('chest:taken says who took what', events.some(([t, e]) => t === 'chest:tak
 await park();
 await shot('chest-05-after-taking');
 
+// ================================================================ the crayon ring
+scr.highlight('torch');
+await until(() => $('.inv-ring:not(.inv-ring--plain)'), 3000);
+await sleep(120);
+let rings = $$('.inv-ring');
+check('highlight circles the torch on the shelf and in the hotbar, in lane J\'s crayon (three drawings each)', rings.length === 2 && rings.every(x => x.querySelectorAll('g').length === 3 && !x.classList.contains('inv-ring--plain')) && rings.some(x => x.parentElement.dataset.shelf != null) && rings.some(x => x.parentElement.dataset.slot === '0'), { rings: rings.length, drawings: rings.map(x => x.querySelectorAll('g').length), plain: rings.filter(x => x.classList.contains('inv-ring--plain')).length });
+const ringBox = rings[0] ? rings[0].getBoundingClientRect() : null, tileBox = rings[0] ? rings[0].parentElement.getBoundingClientRect() : null;
+check('a ring reaches 8 px past its tile and is never clicked', !!ringBox && Math.abs(ringBox.width - tileBox.width - 16) < 1.01 && getComputedStyle(rings[0]).pointerEvents === 'none', ringBox && { ring: ringBox.width, tile: tileBox.width });
+await shot('chest-06-ring');
+scr.highlight('glass');
+await sleep(80);
+rings = $$('.inv-ring');
+check('a new highlight moves the ring', rings.length === 2 && rings.every(x => (x.parentElement.dataset.key || me.inventory.get(+x.parentElement.dataset.slot)) === 'glass'), rings.map(x => x.parentElement.dataset.key || x.parentElement.dataset.slot));
+scr.highlight(null);
+await sleep(40);
+check('highlight(null) clears it', $$('.inv-ring').length === 0);
+
 // ================================================================ closing, and the satchel after a chest
 await closeAll();
 check('close() closes it as it closes the satchel', !scr.isOpen && !scr.isChestOpen && scr.chestAt === null && game.mode === 'play', { mode: game.mode });
+// the story's own hint, "Press E. Click the planks.": the planks are ready to craft, not remembered yet
+A().setSlot('local', 1, null);
+me.unlocked.delete('oak_planks');
+scr.highlight('oak_planks');
 game.openInventory('satchel');
 await sleep(300);
 check('the satchel is itself again: tabs back, its grid back beside Let it go', !$('.inv-tabs').hidden && $('.inv-title').hidden && $('#inv-panel-chest').hidden && $$('.inv-satchel-row .inv-slot').length === 27 && !scr.isChestOpen);
+const ready = $('.inv-grid--ready [data-key="oak_planks"]');
+check('the ring is on the planks under Ready to craft', !!ready && $$('.inv-ring').length === 1 && $$('.inv-ring')[0].parentElement === ready, $$('.inv-ring').map(x => x.parentElement.className));
 await park();
-await shot('chest-06-satchel-again');
+await shot('chest-07-ring-ready-to-craft');
+await click(ready);
+check('a click crafts them, and the ring follows the planks into the hotbar', me.unlocked.has('oak_planks') && $$('.inv-ring').length === 1 && $$('.inv-ring')[0].parentElement.dataset.slot === String(me.inventory.indexOf('oak_planks')), { at: me.inventory.indexOf('oak_planks') });
+await park();
+scr.open('remembered');
+await sleep(250);
+check('and on the planks\' tile on the Remembered tab', $$('.inv-ring').some(x => x.parentElement.classList.contains('inv-item') && x.parentElement.dataset.key === 'oak_planks' && x.parentElement.offsetWidth > 0), $$('.inv-ring').map(x => x.parentElement.className));
+await shot('chest-08-ring-remembered');
+scr.highlight(null);
 await closeAll();
 
 // ================================================================ a chest the world filled: there once
@@ -116,8 +147,9 @@ W.setChest(k.x, k.y, k.z, ['torch'], true);   // as world generation fills the k
 me.unlocked.delete('torch');                  // as in the story: the torch is not remembered yet
 A().setSlot('local', 0, null);
 openChest(k);
+scr.highlight('torch');
 await sleep(350);
-check('the kid\'s chest shows its one torch', JSON.stringify(shelf().filter(Boolean)) === '["torch"]');
+check('the kid\'s chest shows its one torch, circled', JSON.stringify(shelf().filter(Boolean)) === '["torch"]' && $$('.inv-ring').length === 1);
 await park();
 await shot('chest-09-kids-chest');
 events.length = 0;
@@ -126,8 +158,10 @@ await sleep(150);
 check('taking it remembers it, packs it, and it is gone from the shelf', me.unlocked.has('torch') && me.inventory.has('torch') && shelf().every(x => x === null) && JSON.stringify(W.chestAt(k.x, k.y, k.z)) === '{"items":[],"once":true}');
 check('the card says: You remember Torch.', $('.inv-news').classList.contains('is-on') && $('.inv-news').textContent === 'You remember Torch.', $('.inv-news').textContent);
 check('chest:changed then chest:taken', events.map(e => e[0]).join() === 'chest:changed,chest:taken', events.map(e => e[0]));
+check('the ring follows the torch into the hotbar', $$('.inv-ring').length === 1 && $$('.inv-ring')[0].parentElement.dataset.slot != null);
 await park();
 await shot('chest-10-kids-chest-taken');
+scr.highlight(null);
 
 // ================================================================ the block goes while the screen is open
 check('breaking the chest closes its screen', A().breakBlock('local', k.x, k.y, k.z) === true && !scr.isOpen && W.chestAt(k.x, k.y, k.z) === null, { open: scr.isOpen, mode: game.mode });
@@ -140,9 +174,11 @@ const day = game.time.t;
 game.time.t = 0.82;
 await sleep(1600);
 openChest(c);
+scr.highlight('wool_red');
 await sleep(400);
 await park();
 await shot('chest-11-night');
+scr.highlight(null);
 await closeAll();
 game.time.t = day;
 await sleep(600);
@@ -216,10 +252,12 @@ const times = [];
 for (let i = 0; i < 12; i++) { t0 = performance.now(); scr.openChest(c2.x, c2.y, c2.z); times.push(performance.now() - t0); scr.close(); }
 times.sort((a, b) => a - b);
 scr.openChest(c2.x, c2.y, c2.z);
+scr.highlight('stone');
 await sleep(200);
 const redraw = [];
 for (let i = 0; i < 20; i++) { t0 = performance.now(); game.bus.emit('chest:changed', c2); redraw.push(performance.now() - t0); }
 redraw.sort((a, b) => a - b);
+scr.highlight(null);
 scr.close();
 
 const failed = log.filter(l => l.startsWith('FAIL'));
