@@ -170,14 +170,23 @@ export function findPath(bounds, boxes, from, to, opts = {}) {
   const G = new Float32Array(n).fill(Infinity), came = new Int32Array(n).fill(-1), closed = new Uint8Array(n);
   const gi = g % nx, gj = Math.floor(g / nx);
   const h = k => { const dx = Math.abs((k % nx) - gi), dz = Math.abs(Math.floor(k / nx) - gj); return (Math.max(dx, dz) + 0.4142 * Math.min(dx, dz)); };
-  const open = [s], F = new Float32Array(n).fill(Infinity);
+  // the open set is a binary heap on F (cost so far plus the straight-line guess), so a search across the
+  // whole floor stays well under a millisecond
+  const F = new Float32Array(n).fill(Infinity), heap = [s];
+  const push = k => { let i = heap.length; heap.push(k); while (i > 0) { const up = (i - 1) >> 1; if (F[heap[up]] <= F[k]) break; heap[i] = heap[up]; i = up; } heap[i] = k; };
+  const pop = () => {
+    const top = heap[0], last = heap.pop();
+    if (heap.length) {
+      let i = 0;
+      for (;;) { let c = i * 2 + 1; if (c >= heap.length) break; if (c + 1 < heap.length && F[heap[c + 1]] < F[heap[c]]) c++; if (F[heap[c]] >= F[last]) break; heap[i] = heap[c]; i = c; }
+      heap[i] = last;
+    }
+    return top;
+  };
   G[s] = 0; F[s] = h(s);
   let found = false;
-  while (open.length) {
-    let bi = 0;
-    for (let k = 1; k < open.length; k++) if (F[open[k]] < F[open[bi]]) bi = k;
-    const cur = open[bi];
-    open[bi] = open[open.length - 1]; open.pop();
+  while (heap.length) {
+    const cur = pop();
     if (cur === g) { found = true; break; }
     if (closed[cur]) continue;
     closed[cur] = 1;
@@ -190,7 +199,7 @@ export function findPath(bounds, boxes, from, to, opts = {}) {
       if (blocked[k] || closed[k]) continue;
       if (di && dj && (blocked[cj * nx + i] || blocked[j * nx + ci])) continue;
       const cost = G[cur] + (di && dj ? 1.4142 : 1);
-      if (cost < G[k]) { G[k] = cost; F[k] = cost + h(k); came[k] = cur; open.push(k); }
+      if (cost < G[k]) { G[k] = cost; F[k] = cost + h(k); came[k] = cur; push(k); }
     }
   }
   if (!found) return straight;
@@ -307,8 +316,8 @@ export function bleedPlan(room) {
   // threads off the chair-side edge (five) and one off each end
   const half = Math.abs(t.x) * (D.x1 - D.x0) / 2 + Math.abs(t.z) * (D.z1 - D.z0) / 2, deep = Math.abs(n.x) * (D.x1 - D.x0) / 2 + Math.abs(n.z) * (D.z1 - D.z0) / 2;
   const edge = { x: cx + n.x * (deep + 0.006), z: cz + n.z * (deep + 0.006) };
-  [-0.82, -0.47, -0.2, 0.33, 0.7].forEach((f, k) => threads.push({ x: edge.x + t.x * f * half, z: edge.z + t.z * f * half, top: room.deskTop, at: 0.38 + 0.07 * ((k * 3) % 5), col: k, w: 0.012 + 0.008 * R() }));
-  for (const sgn of [-1, 1]) threads.push({ x: cx + t.x * sgn * (half + 0.006) + n.x * deep * 0.35 * sgn, z: cz + t.z * sgn * (half + 0.006) + n.z * deep * 0.35 * sgn, top: room.deskTop, at: 0.5 + 0.06 * (sgn + 1), col: 5 + (sgn + 1) / 2, w: 0.013 });
+  [-0.82, -0.47, -0.2, 0.33, 0.7].forEach((f, k) => threads.push({ x: edge.x + t.x * f * half, z: edge.z + t.z * f * half, top: room.deskTop, at: 0.34 + 0.08 * ((k * 3) % 5), col: k, w: 0.012 + 0.008 * R() }));
+  for (const sgn of [-1, 1]) threads.push({ x: cx + t.x * sgn * (half + 0.006) + n.x * deep * 0.35 * sgn, z: cz + t.z * sgn * (half + 0.006) + n.z * deep * 0.35 * sgn, top: room.deskTop, at: 0.44 + 0.13 * (sgn + 1), col: 5 + (sgn + 1) / 2, w: 0.013 });
   return { stamps, threads, source: src };
 }
 
