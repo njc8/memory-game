@@ -1,5 +1,7 @@
-// Crayon and pencil, drawn in code onto canvases: the kid's doodles, wobbly boxes, ticks and the pencil
-// strike-through. Lane J.
+// Crayon and pencil, drawn in code: the kid's doodles, wobbly boxes, ticks and the pencil strike-through
+// on canvases, and (story v3) the lines the step line's helpers are made of, as points for SVG paths: the
+// ring round a thing in the world, the arrow at the edge of the view, the five-bar gates of a tally, and
+// the four little creatures that sit beside the tallies. Lane J.
 //
 // A doodle has two layers. Colour: fixed crayon colours on a canvas. Ink: the outlines, drawn in black on
 // a second canvas that story-ui turns into a CSS mask over a var(--ink) fill, so the outlines follow the
@@ -28,8 +30,11 @@ export const CRAYON = {
   blue: '#3f7fcf', sky: '#8cc8ee', water: '#4f95d8', purple: '#8b5ec6', brown: '#8a5730',
   tan: '#e2a760', skin: '#f0b287', stone: '#a3a39d', slate: '#7f8aa0', white: '#fbfaf5',
   night: '#3e4d9a', cyan: '#73d0e2', pink: '#ea7aa5', dark: '#3b3633',
+  moss: '#86ab66', shirt: '#55679c', bone: '#fdfcf6', blot: '#3d3468',
 };
 export const TICK_COLOUR = '#dc4a3d';
+// the ring and the arrow in the world: the same red crayon pressed harder, so it carries over grass, bark and night
+export const RING_COLOUR = '#ee4c36';
 export const PENCIL = '#45464b';
 
 // ---------------------------------------------------------------- shapes (unit space)
@@ -121,7 +126,54 @@ export function crayonStroke(pts, { w = 3, colour = '#000', alpha = 0.92, amp = 
       g.globalAlpha = 1;
     },
     get end() { return main[main.length - 1]; },
+    // the two passes as points, for drawing the same line as SVG paths (svgPath)
+    get points() { return [main, second]; },
   };
+}
+
+// ---------------------------------------------------------------- lines for SVG
+// Points -> an SVG path. SVG strokes can follow var(--ink) and keep their width under a transform, which
+// a canvas cannot: the ring in the world, the edge arrow and the tallies are drawn this way.
+export function svgPath(pts, digits = 1) {
+  let d = '';
+  for (let i = 0; i < pts.length; i++) d += (i ? 'L' : 'M') + pts[i][0].toFixed(digits) + ' ' + pts[i][1].toFixed(digits);
+  return d;
+}
+
+// A ring the way a hand circles something: radius about 1 round the origin, a slow wobble, started at
+// the upper left, closed past its own start and a little inside it. Returns [main, second] like a crayon
+// stroke's points (the second pass sits a hair off the first).
+export function ringLoop(seed, n = 80) {
+  const r = seeded(seed), p1 = r() * TAU, p2 = r() * TAU, p3 = r() * TAU;
+  const a0 = -2.5 + r() * 0.7, total = TAU + 0.45 + r() * 0.3;
+  const main = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, a = a0 + t * total;
+    const k = 1 + 0.04 * Math.sin(2 * a + p1) + 0.028 * Math.sin(3 * a + p2) + 0.012 * Math.sin(7 * a + p3) + 0.075 * (0.5 - t);
+    main.push([Math.cos(a) * k, Math.sin(a) * k]);
+  }
+  const jx = (r() - 0.5) * 0.05, jy = (r() - 0.5) * 0.05;
+  return [main, main.map(([x, y], i) => [x * 0.985 + jx, y * 0.985 + jy + 0.008 * Math.sin(i * 0.9)])];
+}
+
+// An arrow pointing along +x, about 62 units long round the origin: [[shaft, shaft2], [head, head2]].
+export function arrowLines(seed) {
+  const shaft = crayonStroke([[-31, 2.5], [-13, -1.5], [6, 1.2], [27, 0]], { amp: 0.9, step: 2, seed });
+  const head = crayonStroke([[10, -14], [29.5, 0], [11, 14]], { amp: 0.6, step: 2, seed: seed ^ 0x1f123bb5 });
+  return [shaft.points, head.points];
+}
+
+// One five-bar gate of a tally in a 24 x 22 box: four upright strokes and the slash across them, in the
+// order they are drawn. Each is a list of points.
+export function tallyGate(seed) {
+  const r = seeded(seed), j = a => (r() - 0.5) * a;
+  const out = [];
+  for (let i = 0; i < 4; i++) {
+    const x = 3.2 + i * 5.6 + j(1.1), lean = 0.5 + j(1.6);
+    out.push(crayonStroke([[x, 2.2 + j(1.4)], [x + lean * 0.5, 11 + j(1)], [x + lean, 19.8 + j(1.4)]], { amp: 0.35, step: 1.5, seed: (r() * 2147483646) | 0 }).points[0]);
+  }
+  out.push(crayonStroke([[0.6, 16 + j(1.6)], [12, 10.6 + j(1)], [23.4, 5.4 + j(1.6)]], { amp: 0.4, step: 1.5, seed: (r() * 2147483646) | 0 }).points[0]);
+  return out;
 }
 
 // A pen bound to one context and one seed: line, fill and dot, all in crayon.
@@ -446,6 +498,83 @@ export const DOODLES = {
     }
   },
 };
+
+// ---------------------------------------------------------------- the four creatures of the night
+// Tiny drawings for the tallies of chapter 4, designed in a 40 x 40 unit box and read at 28 px: each is
+// one bold shape you can name at a glance (arms held out; a skull over ribs; eight legs; a splat on stubs).
+// Same two layers as the doodles. Anything that must stay dark or pale whatever the ink is doing (eyes,
+// sockets) goes in the colour layer.
+export const CREATURES = {
+  // grey-green, slumped, a torn dark shirt, arms held out in front
+  zombie(c, k) {
+    const legs = [[10.5, 27], [15, 27], [15.5, 38], [10.5, 38]], leg2 = [[16.5, 27], [21, 27], [22, 38], [17, 38]];
+    c.fill(legs, C.brown, { gap: 1.8 }); c.fill(leg2, C.brown, { gap: 1.8 });
+    k.line([[10.5, 27.5], [10.5, 38], [15.5, 38]], { w: 2 }); k.line([[21, 27.5], [22, 38], [17, 38]], { w: 2 });
+    const torso = [[9.5, 14.5], [21.5, 14], [22, 27.5], [18, 26], [15.5, 28.5], [12.5, 26], [9.5, 28]];
+    c.fill(torso, C.shirt, { gap: 1.9, wash: 0.5 });
+    k.loop(torso, { w: 2.2 });
+    const far = [[20, 13.5], [34, 11.5], [34.5, 15.5], [20, 17.5]], near = [[19, 18], [37, 16.5], [37.5, 21], [19, 22.5]];
+    c.fill(far, C.moss, { gap: 1.7, wash: 0.55 }); k.loop(far, { w: 1.9 });
+    c.fill(near, C.moss, { gap: 1.7, wash: 0.6 }); k.loop(near, { w: 2.2 });
+    const head = [[7, 3.5], [20.5, 1.5], [22, 13], [8.5, 15]];
+    c.fill(head, C.moss, { gap: 1.8, wash: 0.6 });
+    k.loop(head, { w: 2.3 });
+    c.dot(12.2, 7.6, 1.5, C.dark); c.dot(17.6, 6.8, 1.5, C.dark);
+    c.line([[12, 11.6], [18.4, 10.7]], { w: 1.6, colour: C.dark });
+  },
+  // bone white and thin: a skull with dark sockets, a ribcage you can see through, a bow
+  skeleton(c, k) {
+    const skull = [[11.5, 3.5], [14, 1.6], [22, 1.6], [24.5, 3.5], [24.8, 10], [22.5, 12], [22, 14.2], [14, 14.2], [13.5, 12], [11.2, 10]];
+    c.fill(skull, C.bone, { wash: 0.96, alpha: 0.7, gap: 1.8 });
+    k.loop(skull, { w: 2.2, amp: 0.3 });
+    c.dot(15.4, 7.2, 1.9, C.dark); c.dot(20.6, 7.2, 1.9, C.dark);
+    c.line([[15.5, 12], [20.5, 12]], { w: 1.2, colour: C.dark });
+    k.line([[18, 14.5], [18, 28]], { w: 2.3 });
+    for (const [y, hw] of [[17.6, 6], [21, 5.4], [24.4, 4.4]]) k.line([[18 - hw, y + 0.8], [18, y - 0.4], [18 + hw, y + 0.8]], { w: 2 });
+    k.line([[14.5, 28.4], [21.5, 28.4]], { w: 2.2 });
+    k.line([[15.2, 28.6], [14.2, 38]], { w: 2.2 }); k.line([[20.8, 28.6], [21.8, 38]], { w: 2.2 });
+    k.line([[12.4, 17.4], [7.5, 25.5]], { w: 2 }); k.line([[23.6, 17.4], [30.4, 21.5]], { w: 2 });
+    c.line(arc(26.5, 21.5, 10.5, -1.15, 1.15, 12), { w: 2.6, colour: C.brown });
+    k.line([[30.8, 12], [30.8, 31]], { w: 1.2, alpha: 0.75 });
+  },
+  // low and wide: eight legs, a dark body, a cluster of small pale eyes
+  spider(c, k) {
+    for (const s of [-1, 1]) {
+      const X = x => 20 + s * x;
+      k.line([[X(7), 19], [X(13), 11.5], [X(17.5), 18.5]], { w: 2.1 });
+      k.line([[X(8.5), 22], [X(15.5), 17.5], [X(19), 26]], { w: 2.1 });
+      k.line([[X(8.5), 25], [X(15), 25], [X(17.5), 33.5]], { w: 2.1 });
+      k.line([[X(6.5), 27.5], [X(10.5), 31.5], [X(11.5), 38]], { w: 2.1 });
+    }
+    const body = ellipse(20, 24, 9.6, 7.6, 22, 0.2);
+    c.fill(body, C.dark, { wash: 0.85, gap: 1.7 });
+    k.loop(body, { w: 2.1, amp: 0.3 });
+    const head = ellipse(20, 15.6, 5.6, 4.6, 16, 0.4);
+    c.fill(head, C.dark, { wash: 0.9, gap: 1.6 });
+    k.loop(head, { w: 1.9, amp: 0.25 });
+    for (const [x, y, rr] of [[17.6, 15.2, 1.15], [20, 14.2, 1.25], [22.4, 15.2, 1.15], [18.8, 17.4, 0.9], [21.2, 17.4, 0.9]]) c.dot(x, y, rr, C.bone);
+  },
+  // a walking ink blot: a dark, wobbling splat on four short legs, drops flying off it
+  blot(c, k, r) {
+    for (const x of [11.5, 17, 23, 28.5]) k.line([[x, 28], [x + (r() - 0.5), 37.5]], { w: 3 });
+    const body = blob(20, 18.5, 12.2, 11, 0.13, r, 30);
+    c.fill(body, C.blot, { wash: 0.92, gap: 1.6, alpha: 0.9 });
+    k.loop(body, { w: 2.2, amp: 0.3 });
+    c.dot(35.6, 7, 2, C.blot); c.dot(4.4, 9.5, 1.6, C.blot); c.dot(36.5, 29.5, 1.4, C.blot); c.dot(31.5, 3.2, 1, C.blot);
+    c.line(arc(18.5, 17, 6.4, 3.5, 4.6, 6), { w: 1.8, colour: C.bone, alpha: 0.85 });
+  },
+};
+
+// Draw one creature into the two layers. `place` maps units to CSS px: {x, y, scale}.
+export function paintCreature(type, colourCtx, inkCtx, dpr, place) {
+  const fn = CREATURES[type];
+  if (!fn) return false;
+  const seed = seedOf('creature:' + type);
+  for (const g of [colourCtx, inkCtx]) g.setTransform(dpr * place.scale, 0, 0, dpr * place.scale, dpr * place.x, dpr * place.y);
+  fn(pen(colourCtx, seed, { colour: '#000' }), pen(inkCtx, seed ^ 0x5bd1e995, { colour: '#000' }), seeded(seed ^ 0x2545f491));
+  for (const g of [colourCtx, inkCtx]) g.setTransform(1, 0, 0, 1, 0, 0);
+  return true;
+}
 
 // Draw one doodle into the two layers. `place` maps units to CSS px: {x, y, scale}.
 export function paintDoodle(id, colourCtx, inkCtx, dpr, place) {
