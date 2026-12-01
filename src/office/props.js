@@ -475,7 +475,6 @@ export const M = {
 export const GLOW = {
   screen: { color: '#8f9396', kind: K.NONE, emit: 1, sky: 1 },
   screenOut: { color: '#6f777c', kind: K.NONE, emit: 0.12, sky: 1 },
-  screenDark: { color: '#3a3b3d', kind: K.NONE },                       // off: it takes the room's light like anything else
   bulbOn: { color: '#fffaf0', kind: K.NONE, emit: 1, sky: 0 },
   bulbOff: { color: '#d8d4cc', kind: K.NONE },
   tubeOn: { color: '#fffaf0', kind: K.NONE, emit: 1, sky: 0 },
@@ -518,8 +517,8 @@ export function buildChair(b, m = M) {
 }
 
 // The computer: a monitor with a wide lower lip (where the paint drips), its stand, the keyboard and mouse.
-// screen: the material of the screen's own face, or null to leave it out (officeWorld.js draws the screens of
-// the other desks itself, and your own so it can go dark).
+// screen: the material of the screen's own face, or null to leave it out (officeWorld.js draws every screen
+// on the floor itself, yours too: they change with what the computers are doing).
 export function buildComputer(b, m = M, screen = GLOW.screen) {
   const S = HOME_SCREEN, x0 = S.x - S.w / 2, x1 = S.x + S.w / 2, y0 = S.y - S.h / 2, y1 = S.y + S.h / 2;
   // the bezel as a frame around the screen hole, and a back
@@ -1127,6 +1126,24 @@ export function lightsOnPlan(seconds, lamp) {
   if (lamp) steps.push({ at: dur * 0.92, lamp: true });
   return steps.sort((a, b) => a.at - b.at);
 }
+
+// ---------------------------------------------------------------- your own screen mirrors the computer
+// Lane D's page is only drawn while you sit at it; from across the room your screen is a mesh like the
+// other eleven, so chairs and monitors in the way hide it as they should. What that mesh shows for each
+// mode the computer says it is in (desktop:screen {mode}), and whether the screen lights your desk:
+//   work    the same grey inbox every other desk shows at rest
+//   dot     one dot of colour on black
+//   dark    off
+//   island  off: lane H's live view of the island sits just in front of it, and that is what glows
+export const OWN_SCREEN = {
+  work: { look: 'inbox', glow: true },
+  dot: { look: 'dot', glow: false },
+  dark: { look: 'off', glow: false },
+  island: { look: 'off', glow: true },
+};
+// Nothing said yet, no computer at all, or a word this room does not know: the computer is at work.
+export const ownScreenMode = mode => (typeof mode === 'string' && Object.hasOwn(OWN_SCREEN, mode) ? mode : 'work');
+export const ownScreen = mode => OWN_SCREEN[ownScreenMode(mode)];
 
 // ---------------------------------------------------------------- the other screens changing one by one
 // The order a list of desks changes in: 'far' is the farthest from your own desk first; 'random' a shuffle

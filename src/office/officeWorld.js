@@ -48,7 +48,8 @@
 //                            'dot' (one small dot of colour on black) or 'island' (lane H's live view,
 //                            office.haunt.texture; a painted stand-in until there is one). o.seconds: they
 //                            change one by one over that long; o.order: 'random' (the default) or 'far'
-//                            (the farthest from your desk first). A Promise. Your own screen is lane D's.
+//                            (the farthest from your desk first). A Promise. Never your own screen: that
+//                            one mirrors the computer (below).
 //   props.blackout(on)       every light and every glow in the room off at once, your own screen's too;
 //                            false shows the room as its switches stand (what the stage has, unless the
 //                            story changed it since). A stage set during a blackout is set at once.
@@ -68,8 +69,14 @@
 //   hitMeadowDesk(o, d, max) where a ray meets the meadow desk: {distance, part} or null (after placing it)
 //                            Once placed, the desk with its computer is a solid box in game.world.boxes.
 //   state                    {stage, glow, flower, lamp, drips, peel, placed, leaves, dawn, rows, rowsOf, blackout,
-//                            monitors: the eleven modes in desk order, hidden: island blocks still kept
-//                            out of the room}
+//                            monitors: the eleven modes in desk order, screen: the computer's mode your
+//                            own screen mirrors, hidden: island blocks still kept out of the room}
+//
+// Your own screen. Lane D's page is drawn on it only while you sit; its mesh here always mirrors what the
+// computer is doing, so from across the room chairs and monitors in the way hide it properly. It listens to
+// desktop:screen {mode} on game.bus (and reads game.desktop.screenMode on the first update): 'work' shows
+// the inbox, 'dot' the dot, 'dark' and 'island' nothing (lane H's live quad sits just in front for the
+// island). props.js OWN_SCREEN has the table; with no word from the computer it is 'work'.
 //   update(dt)               every frame (main.js), cheap: animations and, when something changed, a rebuild
 //
 // Light. Every switch in the room (your lamp, your screen, the window, each row of strip lights, each other
@@ -433,10 +440,13 @@ export function createOffice(game) {
     ['cooler', O.buildCooler], ['printer', O.buildPrinter], ['shredder', O.buildShredder], ['plant', O.buildPlant],
     ...Array.from({ length: O.CABINETS.n }, (_, k) => ['cabinet-' + k, b => O.buildCabinet(b, k)]),
   ].map(([what, fn]) => ({ what, slot: addLit(new Slot(mats.solid, root), build(fn)) }));
-  // The other eleven screens: one mesh, a quad a desk (the computers above are built without their screens).
+  // Every screen on the floor: one mesh, a quad a desk (the computers above are built without their screens).
+  // The other eleven first, in desk order (props.monitors and the stages switch those), then your own, which
+  // mirrors the computer.
   const screens = (() => {
-    const n = others.length, pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), state = new Float32Array(n * 12), idx = new Uint16Array(n * 6);
-    others.forEach((d, k) => {
+    const quads = [...others, O.MINE];
+    const n = quads.length, pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), state = new Float32Array(n * 12), idx = new Uint16Array(n * 6);
+    quads.forEach((d, k) => {
       const sc = O.screenOf(d), x0 = sc.x - sc.w / 2, x1 = sc.x + sc.w / 2, y0 = sc.y - sc.h / 2, y1 = sc.y + sc.h / 2;
       pos.set([x0, y0, sc.z, x1, y0, sc.z, x1, y1, sc.z, x0, y1, sc.z], k * 12);
       uv.set([0, 0, 1, 0, 1, 1, 0, 1], k * 8);
@@ -453,7 +463,8 @@ export function createOffice(game) {
     mesh.frustumCulled = false;
     root.add(mesh);
     // each: the mode shown, the mode it is changing to, how far along, how fast
-    return { mesh, geo, base: pos.slice(), standIn, list: others.map(d => ({ d, from: MODES.inbox, to: MODES.inbox, k: 1, rate: 1 })), dirty: true };
+    const all = quads.map(d => ({ d, from: MODES.inbox, to: MODES.inbox, k: 1, rate: 1 }));
+    return { mesh, geo, base: pos.slice(), standIn, all, list: all.slice(0, others.length), mine: all[others.length], dirty: true };
   })();
   // what goes down with the floor when the room peels: each other desk (its screen with it) and each fixture
   const solidOf = what => O.SOLIDS.find(q => q.what === what);
@@ -461,9 +472,9 @@ export function createOffice(game) {
     ...desks.map(({ d, slot }, k) => ({ slot, box: solidOf('desk-' + d.i), screen: k, y: 0, sink: null })),
     ...fixtures.map(f => ({ slot: f.slot, box: solidOf(f.what), screen: -1, y: 0, sink: null })),
   ];
-  // what switches: your lamp, your screen, the rows' diffusers (they ride the ceiling when it peels)
-  const lampSlot = new Slot(mats.solid, root), screenSlot = new Slot(mats.solid, root), rowLights = new Slot(mats.solid, root);
-  for (const sl of [lampSlot, screenSlot]) sl.mesh.position.set(O.MINE.dx, 0, O.MINE.dz);
+  // what switches: your lamp, the rows' diffusers (they ride the ceiling when it peels)
+  const lampSlot = new Slot(mats.solid, root), rowLights = new Slot(mats.solid, root);
+  lampSlot.mesh.position.set(O.MINE.dx, 0, O.MINE.dz);
   const blinds = new Slot(mats.solid, root), backdrop = new Slot(mats.solid, root), drips = new Slot(mats.solid, root), leavesSlot = new Slot(mats.solid, root);
   const flower = new Slot(mats.solid, root);
   { const b = O.createBuilder(); O.buildFlower(b); flower.set(b.finish()); }
@@ -493,7 +504,8 @@ export function createOffice(game) {
     rows: O.STRIPS.z.map(() => true), rowShown: O.STRIPS.z.map(() => true), blackout: false,
   };
   const shownGlow = () => (S.blackout ? 0 : S.glow * (1 - 0.6 * S.night * (1 - S.dawn)));
-  const built = { bits: -1, lamp: null, rows: null, screen: null, dark: null, glow: -1, drips: -1, peel: 0, leaves: false, revealed: false };
+  const built = { bits: -1, lamp: null, rows: null, dark: null, glow: -1, drips: -1, peel: 0, leaves: false, revealed: false };
+  let ownMode = 'work';         // what the computer says its screen is doing (props.js OWN_SCREEN)
   const tweens = new Map();     // prop -> {from, to, delay, dur, t}
   let flicker = null;           // {t, dur} while the lamp is going out
   let stageRun = null;          // {t, dur, resolve, then}
@@ -580,10 +592,10 @@ export function createOffice(game) {
     const plan = O.lightsOnPlan(seconds, O.STAGES[S.stage].lamp);
     return runLights(plan.map(p => ({ at: p.at, fn: p.lamp ? () => lamp(true) : p.strike ? () => switchRow(p.row, true) : () => { S.rowShown[p.row] = p.shown; } })), Math.max(0, Number(seconds) || 0));
   }
-  // ---------------------------------------------------------------- the other screens
+  // ---------------------------------------------------------------- the screens
   const modeName = m => Object.keys(MODES).find(k => MODES[k] === m);
-  function showOn(k, mode) {
-    const sc = screens.list[k], m = MODES[mode];
+  function showOn(sc, mode) {
+    const m = MODES[mode];
     if (sc.to === m) return;
     // from whatever it shows this instant (mid-change: whichever of the two is nearer)
     sc.from = sc.k >= 0.5 ? sc.to : sc.from;
@@ -608,7 +620,7 @@ export function createOffice(game) {
     const seconds = Math.max(0, Number(o.seconds) || 0);
     const order = O.screenOrder(others, o.order === 'far' ? 'far' : 'random', rand).filter(k => screens.list[k].to !== MODES[mode]);
     if (!order.length) return Promise.resolve();
-    if (!seconds) { for (const k of order) showOn(k, mode); applyLight(); return Promise.resolve(); }
+    if (!seconds) { for (const k of order) showOn(screens.list[k], mode); applyLight(); return Promise.resolve(); }
     const gap = seconds / order.length;
     return new Promise(resolve => {
       screenRun = { t: 0, steps: order.map((k, n) => ({ at: n * gap, k })), i: 0, dur: seconds, mode, resolve };
@@ -620,12 +632,12 @@ export function createOffice(game) {
     const r = screenRun;
     if (r) {
       r.t += dt;
-      while (r.i < r.steps.length && r.steps[r.i].at <= r.t + 1e-9) showOn(r.steps[r.i++].k, r.mode);
+      while (r.i < r.steps.length && r.steps[r.i].at <= r.t + 1e-9) showOn(screens.list[r.steps[r.i++].k], r.mode);
       if (r.t >= r.dur && r.i >= r.steps.length) { screenRun = null; r.resolve(); }
     }
     // the fades, and lane H's live island once it exists
     let showsIsland = false;
-    for (const sc of screens.list) {
+    for (const sc of screens.all) {
       if (sc.k < 1) { sc.k = Math.min(1, sc.k + dt * sc.rate); screens.dirty = true; }
       if (sc.to === MODES.island || (sc.k < 1 && sc.from === MODES.island)) showsIsland = true;
     }
@@ -637,13 +649,21 @@ export function createOffice(game) {
     u.uLit.value = S.blackout ? 0 : 1;
     if (screens.dirty) {
       const a = screens.geo.attributes.aState;
-      screens.list.forEach((sc, k) => { for (let v = 0; v < 4; v++) a.setXYZ(k * 4 + v, sc.from, sc.to, sc.k); });
+      screens.all.forEach((sc, k) => { for (let v = 0; v < 4; v++) a.setXYZ(k * 4 + v, sc.from, sc.to, sc.k); });
       a.needsUpdate = true;
       screens.dirty = false;
     }
   }
   // a screen lights its desk while it shows the inbox or the island
   const screenLit = sc => sc.to === MODES.inbox || sc.to === MODES.island;
+  // Your own screen follows the computer, whatever the other eleven are doing.
+  function mirrorComputer(mode) {
+    const m = O.ownScreenMode(mode);
+    if (m === ownMode) return;
+    ownMode = m;
+    showOn(screens.mine, O.ownScreen(m).look);
+  }
+  if (game.bus && typeof game.bus.on === 'function') game.bus.on('desktop:screen', e => mirrorComputer(e && e.mode));
 
   function blackout(on) {
     on = !!on;
@@ -868,7 +888,7 @@ export function createOffice(game) {
   // ---------------------------------------------------------------- applying the state
   function lightBits() {
     if (S.blackout) return 0;
-    let b = BIT.screen;
+    let b = O.ownScreen(ownMode).glow ? BIT.screen : 0;
     if (S.lampLit) b |= BIT.lamp;
     if (shownGlow() >= 0.5 && S.peel === 0) b |= BIT.window;
     for (let r = 0; r < ROWS; r++) if (S.rowShown[r]) b |= BIT['row' + r];
@@ -882,7 +902,7 @@ export function createOffice(game) {
       for (const t of litList) lightTable(t, bits);
       nowField = stateField(bits);
       built.bits = bits;
-      built.lamp = built.rows = built.screen = null; built.glow = -1;      // these sample the new light
+      built.lamp = built.rows = null; built.glow = -1;      // these sample the new light
     }
     const lampOn = S.lampLit && !S.blackout;
     if (lampOn !== built.lamp) { lampSlot.set(build(b => O.buildLamp(b, lampOn), sampleMine)); built.lamp = lampOn; }
@@ -892,7 +912,6 @@ export function createOffice(game) {
       built.rows = rows;
       if (S.peel > 0) bendPanel('ceiling', [rowLights], true);
     }
-    if (S.blackout !== built.screen) { screenSlot.set(build(b => O.buildScreen(b, S.blackout ? O.GLOW.screenDark : O.GLOW.screen), sampleMine)); built.screen = S.blackout; }
     // painted things glow by themselves: in a blackout they are simply not drawn
     if (S.blackout !== built.dark) {
       built.dark = S.blackout;
@@ -995,7 +1014,11 @@ export function createOffice(game) {
     }
     stepLights(dt);
     stepScreens(dt);
-    if (!announced) { announced = true; tellLights(); }       // the hum's first word, once everyone listens
+    if (!announced) {       // once everyone is there: the hum's first word, and what the computer is doing
+      announced = true;
+      tellLights();
+      if (game.desktop && typeof game.desktop.screenMode === 'string') mirrorComputer(game.desktop.screenMode);
+    }
     if (stageRun) {
       stageRun.t += dt;
       if (stageRun.t >= stageRun.dur && !tweens.size && !flicker && !lightRun && !screenRun) { const r = stageRun; stageRun = null; if (r.then) r.then(); r.resolve(); }
@@ -1028,10 +1051,10 @@ export function createOffice(game) {
       flower.mesh.scale.set(s, s, s);
       flower.mesh.visible = flowerShown;
     }
-    // the halos: the lamp's while it is lit, the screen's stronger the darker the room
+    // the halos: the lamp's while it is lit, your screen's while it glows, stronger the darker the room
     const lit = S.blackout ? 0 : 1, dim = S.lampLit || S.rowShown[0] ? 0.16 : 0.3;
     lampHalo.material.color.setRGB(0.85, 0.82, 0.76).multiplyScalar(S.lampLit ? 0.5 * lit : 0);
-    screenHalo.material.color.setRGB(0.55, 0.57, 0.6).multiplyScalar(dim * lit * (1 - S.peel));
+    screenHalo.material.color.setRGB(0.55, 0.57, 0.6).multiplyScalar(O.ownScreen(ownMode).glow ? dim * lit * (1 - S.peel) : 0);
     windowHalo.material.color.setRGB(1.0, 0.72, 0.36).multiplyScalar(S.peel > 0 ? 0 : 0.32 * shownGlow());
     if (R.setReveal) R.setReveal(S.peel);
     if (S.peel !== built.peel) applyPeel();
@@ -1077,7 +1100,7 @@ export function createOffice(game) {
     props: { blindsGlow, cupFlower, drips: setDrips, lamp, peel, dawn, lightsOut, lightsOn, blackout, monitors },
     get stage() { return S.stage; },
     get placed() { return S.placed; },
-    get state() { return { stage: S.stage, glow: S.glow, flower: S.flowerT, lamp: S.lampLit, drips: S.drips, peel: S.peel, placed: S.placed, leaves: leaves.length, dawn: S.dawn, rows: litRows(), rowsOf: ROWS, blackout: S.blackout, monitors: screens.list.map(sc => modeName(sc.to)), hidden: keptOut }; },
+    get state() { return { stage: S.stage, glow: S.glow, flower: S.flowerT, lamp: S.lampLit, drips: S.drips, peel: S.peel, placed: S.placed, leaves: leaves.length, dawn: S.dawn, rows: litRows(), rowsOf: ROWS, blackout: S.blackout, monitors: screens.list.map(sc => modeName(sc.to)), screen: ownMode, hidden: keptOut }; },
     get meadowGroup() { return meadow; },
   };
   return office;

@@ -614,3 +614,24 @@ test('everything but your own desk goes down with the floor, as far as the groun
   // every wall rolls with the room's own size
   assert.equal(O.PANELS.ceiling.W, 20); assert.equal(O.PANELS.ceiling.L, 14); assert.equal(O.PANELS.front.W, 20); assert.equal(O.PANELS.east.W, 14);
 });
+
+test('your own screen mirrors the computer: the inbox at work, the dot, and nothing when it is dark or lane H shows the island', () => {
+  assert.deepEqual(O.ownScreen('work'), { look: 'inbox', glow: true });
+  assert.deepEqual(O.ownScreen('dot'), { look: 'dot', glow: false });
+  assert.deepEqual(O.ownScreen('dark'), { look: 'off', glow: false });
+  assert.deepEqual(O.ownScreen('island'), { look: 'off', glow: true }, 'off behind lane H\'s live quad, which is what lights the desk');
+  assert.deepEqual(Object.keys(O.OWN_SCREEN).sort(), ['dark', 'dot', 'island', 'work']);
+  for (const m of ['work', 'dot', 'dark', 'island']) assert.equal(O.ownScreenMode(m), m);
+  // no word from the computer yet, no computer at all, or a word the room does not know: it is at work
+  for (const m of [undefined, null, '', 'WORK', 'inbox', 'off', 'constructor', 'toString', 7, {}]) {
+    assert.equal(O.ownScreenMode(m), 'work', String(m));
+    assert.equal(O.ownScreen(m), O.OWN_SCREEN.work);
+  }
+  // every look is one the screens' mesh draws by itself; the island on your screen is lane H's quad, never this one
+  for (const v of Object.values(O.OWN_SCREEN)) assert.ok(['inbox', 'off', 'dot'].includes(v.look));
+  // the screen lights your desk only while something bright is on it
+  assert.deepEqual(Object.entries(O.OWN_SCREEN).filter(([, v]) => v.glow).map(([k]) => k).sort(), ['island', 'work']);
+  // your screen's light is its own switch, at your own desk
+  const src = O.monitorSource(O.MINE);
+  assert.equal(src.x, Math.floor(O.MINE.x)); assert.equal(src.z, Math.floor(O.MINE.z)); assert.ok(src.level > 0);
+});
