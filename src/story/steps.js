@@ -23,11 +23,14 @@
 //   swordHeld     boolean         chapter 4: a sword is in your hand
 //   tallies       [{type, n, of}] chapter 4: the four tallies (fight.js createTally().list())
 //   fightDone     boolean         chapter 4: every tally is full
-//   mineStage     'cave' | 'torches' | 'rubble' | 'chest'
+//   mineStage     'cave' | 'rubble' | 'torches' | 'chest'
 //                                 chapter 5, how far the way has brought you: 'cave' still above ground on the
-//                                 painted path; 'torches' inside the cave, where the kid's torches lead down;
-//                                 'rubble' at the fallen doorway; 'chest' past it, by the chest
-//   rubbleLeft    number          chapter 5: rubble blocks still in the doorway (0 once it is clear)
+//                                 painted path; 'rubble' in the cave, at the mine's fallen doorway; 'torches'
+//                                 through the doorway, where the kid's torches lead down the tunnel; 'chest' at
+//                                 the end of it, by the chest
+//   rubbleLeft    number          chapter 5: rubble blocks still in the doorway (0 once it is clear). The
+//                                 rubble step goes by this alone, never by mineStage: only the rubble being
+//                                 gone means the way in is open
 //   diamondTaken  boolean         chapter 5: the diamond has left the mine's chest
 //
 // ---------------------------------------------------------------------------------------------------
@@ -49,7 +52,7 @@
 import { LOGS } from './triggers.js';
 
 export const PLANKS = ['oak_planks', 'birch_planks', 'pine_planks'];
-export const MINE_STAGES = ['cave', 'torches', 'rubble', 'chest'];
+export const MINE_STAGES = ['cave', 'rubble', 'torches', 'chest'];
 
 const has = (f, key) => typeof f.has === 'function' && !!f.has(key);
 const any = (f, keys) => keys.some(k => has(f, k));
@@ -93,12 +96,13 @@ export const STEPS = [
   ],
   [
     { id: 'cave', text: 'Follow the colour to the cave.', keys: ['W'], met: f => stage(f) >= 1 || !!f.diamondTaken },
-    { id: 'torches', text: 'Follow the old torches down.', keys: ['W'], met: f => stage(f) >= 2 || !!f.diamondTaken },
     {
-      // decided by the rubble itself, never by how near the chest is: the chest stands right behind it
-      id: 'rubble', text: 'The way is blocked: hold your pickaxe, then hold left click on the rubble.', keys: ['left click'], breaks: true,
+      // The rubble fills the mine's doorway, which you reach before the tunnel's torches. Decided by the
+      // rubble itself, never by how far along you seem to be: only its being gone means the way in is open.
+      id: 'rubble', text: 'The way in is blocked: hold your pickaxe, then hold left click on the rubble.', keys: ['left click'], breaks: true,
       met: f => none(f.rubbleLeft) || !!f.chestOpen || !!f.diamondTaken,
     },
+    { id: 'torches', text: 'Follow the old torches down.', keys: ['W'], met: f => stage(f) >= 3 || !!f.chestOpen || !!f.diamondTaken },
     { id: 'chest', text: 'Open the old chest: click it.', keys: ['click'], met: f => !!f.chestOpen || !!f.diamondTaken },
     { id: 'take', text: 'Take what is inside.', keys: ['click'], met: f => !!f.diamondTaken },
   ],

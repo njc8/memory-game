@@ -140,27 +140,36 @@ test('chapter 4: make the sword, then the fight until every tally is full', () =
   assert.equal(idOf(4, facts({ tallies: [] }, ['wood_sword'])), 'fight', 'no tallies yet is not a finished fight');
 });
 
-test('chapter 5: the colour, the torches, the rubble, the chest, what is inside', () => {
-  assert.deepEqual(MINE_STAGES, ['cave', 'torches', 'rubble', 'chest']);
+test('chapter 5: the colour, the rubble in the doorway, the torches, the chest, what is inside', () => {
+  assert.deepEqual(MINE_STAGES, ['cave', 'rubble', 'torches', 'chest']);
+  assert.deepEqual(stepsOf(5).map(s => s.id), ['cave', 'rubble', 'torches', 'chest', 'take']);
+  assert.equal(stepsOf(5)[1].text, 'The way in is blocked: hold your pickaxe, then hold left click on the rubble.');
   const f = o => facts({ mineStage: 'cave', rubbleLeft: 2, held: 'wood_pickaxe', ...o });
+  // the way down, in order
   assert.equal(idOf(5, f()), 'cave');
   assert.equal(idOf(5, facts({ rubbleLeft: 2 })), 'cave', 'no stage yet: still on the way');
-  assert.equal(idOf(5, f({ mineStage: 'torches' })), 'torches');
-  assert.equal(idOf(5, f({ mineStage: 'rubble' })), 'rubble');
+  assert.equal(idOf(5, f({ mineStage: 'rubble' })), 'rubble', 'at the doorway: the rubble comes before the torches');
   assert.equal(idOf(5, f({ mineStage: 'rubble', rubbleLeft: 1 })), 'rubble', 'one block left is still in the way');
-  assert.equal(idOf(5, f({ mineStage: 'chest', rubbleLeft: 2 })), 'rubble', 'near the chest is not past the rubble');
-  assert.equal(idOf(5, f({ mineStage: 'rubble', rubbleLeft: 0 })), 'chest');
-  assert.equal(idOf(5, f({ mineStage: 'chest', rubbleLeft: 0 })), 'chest');
+  assert.equal(idOf(5, f({ mineStage: 'rubble', rubbleLeft: 0 })), 'torches', 'the way in is open: now the torches');
+  assert.equal(idOf(5, f({ mineStage: 'torches', rubbleLeft: 0 })), 'torches', 'in the tunnel');
+  assert.equal(idOf(5, f({ mineStage: 'chest', rubbleLeft: 0 })), 'chest', 'at the end of it');
   assert.equal(idOf(5, f({ mineStage: 'chest', rubbleLeft: 0, chestOpen: true })), 'take');
   assert.equal(idOf(5, f({ mineStage: 'chest', rubbleLeft: 0, chestOpen: false })), 'chest', 'closed it empty handed');
   assert.equal(idOf(5, f({ mineStage: 'chest', rubbleLeft: 0, chestOpen: true, diamondTaken: true })), null);
   assert.equal(idOf(5, f({ mineStage: 'cave', diamondTaken: true })), null, 'the diamond is yours: nothing left to say');
-  // walked back up: the line follows where you are
+  // each step's place in the chapter
+  assert.deepEqual(['cave', 'rubble', 'torches', 'chest'].map(m => currentStep(5, f({ mineStage: m, rubbleLeft: m === 'rubble' ? 2 : 0 })).index), [0, 1, 2, 3]);
+  assert.deepEqual([currentStep(5, f({ mineStage: 'rubble' })).index, currentStep(5, f({ mineStage: 'rubble' })).total], [1, 5]);
+  // only the rubble being gone opens the way in: a stage that says you are further along does not skip it
+  assert.equal(idOf(5, f({ mineStage: 'torches', rubbleLeft: 2 })), 'rubble');
+  assert.equal(idOf(5, f({ mineStage: 'chest', rubbleLeft: 2 })), 'rubble');
+  assert.equal(idOf(5, facts({ mineStage: 'rubble', held: 'wood_pickaxe' })), 'rubble', 'no count of the rubble yet: it is still in the way');
+  // walked back up to the daylight: the line follows where you are
   assert.equal(idOf(5, f({ mineStage: 'cave', rubbleLeft: 0 })), 'cave');
+  // a resumed chapter with the doorway already clear goes straight from the cave to the torches
+  assert.equal(idOf(5, f({ mineStage: 'rubble', rubbleLeft: 0 })), 'torches');
   // dug a way round the rubble and opened the chest anyway
   assert.equal(idOf(5, f({ mineStage: 'chest', rubbleLeft: 2, chestOpen: true })), 'take');
-  const s = currentStep(5, f({ mineStage: 'rubble' }));
-  assert.deepEqual([s.index, s.total], [2, 5]);
 });
 
 // ---------------------------------------------------------------- the block-in-hand rule
@@ -173,9 +182,9 @@ test('a block in hand and something to break: scroll to something that is not a 
   assert.equal(idOf(1, facts({ nearTree: false, holdsBlock: true })), 'walk', 'walking there first: no need to scroll yet');
 
   const rubble = currentStep(5, facts({ mineStage: 'rubble', rubbleLeft: 2, held: 'torch', holdsBlock: true }));
-  assert.deepEqual([rubble.id, rubble.instead, rubble.index, rubble.total], ['scroll', 'rubble', 2, 5]);
+  assert.deepEqual([rubble.id, rubble.instead, rubble.index, rubble.total], ['scroll', 'rubble', 1, 5]);
   assert.equal(idOf(5, facts({ mineStage: 'rubble', rubbleLeft: 2, held: 'wood_pickaxe' })), 'rubble');
-  assert.equal(idOf(5, facts({ mineStage: 'rubble', rubbleLeft: 0, holdsBlock: true })), 'chest', 'nothing left to break');
+  assert.equal(idOf(5, facts({ mineStage: 'rubble', rubbleLeft: 0, holdsBlock: true })), 'torches', 'nothing left to break');
 });
 
 test('steps that do not break never ask you to scroll', () => {
@@ -186,7 +195,8 @@ test('steps that do not break never ask you to scroll', () => {
   assert.equal(idOf(3, facts({ ...block, sketchLeft: 0 })), 'chest');
   assert.equal(idOf(3, facts({ held: 'torch', holdsBlock: true, sketchLeft: 0, torchTaken: true })), 'place');
   assert.equal(idOf(5, facts({ ...block, mineStage: 'cave', rubbleLeft: 2 })), 'cave');
-  assert.equal(idOf(5, facts({ ...block, mineStage: 'torches', rubbleLeft: 2 })), 'torches');
+  assert.equal(idOf(5, facts({ ...block, mineStage: 'torches', rubbleLeft: 0 })), 'torches');
+  assert.equal(idOf(5, facts({ ...block, mineStage: 'chest', rubbleLeft: 0 })), 'chest', 'a chest opens whatever you hold');
 });
 
 // ---------------------------------------------------------------- the count in the sentence
@@ -224,9 +234,10 @@ test('ringFor: the trunk, the nearest sketched cell, the chest, inside the house
   assert.deepEqual(ringFor(3, step(3, { sketchLeft: 0, torchTaken: true }), at), { x: 60.5, y: 30.6, z: 60.5, kind: 'point', r: 1.1 });
   assert.equal(ringFor(4, step(4, { swordHeld: true }), at), null);
   assert.deepEqual(ringFor(5, step(5, { rubbleLeft: 2 }), at), { x: 80.5, y: 29, z: 85.5, kind: 'point', r: 1.6 });
-  assert.equal(ringFor(5, step(5, { mineStage: 'torches', rubbleLeft: 2 }), at), null, 'the torches are the guide');
   assert.equal(ringFor(5, step(5, { mineStage: 'rubble', rubbleLeft: 2 }), { ...at, from: { x: 90.5, y: 21.2, z: 88 } }).y, 21);
-  assert.deepEqual(ringFor(5, step(5, { mineStage: 'rubble', rubbleLeft: 0 }), at), { x: 60, y: 30, z: 61, kind: 'block', r: 0 });
+  assert.deepEqual(ringFor(5, step(5, { mineStage: 'rubble', rubbleLeft: 2, holdsBlock: true }), { ...at, from: null }), { x: 90, y: 20, z: 90, kind: 'block', r: 0 }, 'the scroll step keeps the ring on the rubble');
+  assert.equal(ringFor(5, step(5, { mineStage: 'torches', rubbleLeft: 0 }), at), null, 'the torches are the guide');
+  assert.deepEqual(ringFor(5, step(5, { mineStage: 'chest', rubbleLeft: 0 }), at), { x: 60, y: 30, z: 61, kind: 'block', r: 0 });
   assert.equal(ringFor(1, null, at), null);
   assert.equal(ringFor(1, step(1, {}), null), null);
   assert.equal(ringFor(1, step(1, {}), {}), null, 'no tree found: no ring');
