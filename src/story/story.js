@@ -63,7 +63,8 @@ import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable
 import { ARRIVALS } from './arrivals.js';
 import { currentStep, satchelRingFor, PLANKS } from './steps.js';
 import { FIGHT, createTally } from './fight.js';
-import { OPENING, lineFor } from './office-words.js';
+import { OPENING, lineFor, WORK, workLine } from './office-words.js';
+import { todoLine } from '../office/desktop-words.js';
 
 export { ITEM_IDS } from './triggers.js';
 export { CHAPTERS, STORY } from './chapters.js';
@@ -483,6 +484,7 @@ export function createStory(game, places = game.places) {
     leavePlay(); state.tallies = null;
     officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false;
     work = 0; workedAt = -1; firstAsked = false; thenAt = -1; intoT = 0; reached = false;
+    workIdle = 0; workHeld = '';
     if (ch === 4 && !restored) { tally.fromJSON(null); strokes = 0; }      // (a save or a debug jump keeps its strokes)
     flip('office');
     stage(ch - 1);
@@ -509,6 +511,7 @@ export function createStory(game, places = game.places) {
   function finished() {
     if (!stretch()) return;
     work++;
+    workIdle = 0;                                       // (the work line stops breathing)
   }
   const worked = o => work >= (o.work || 0) || deskless();
   // Once the work is done, what comes next is up: the break, or the task asked for by name.
@@ -567,6 +570,44 @@ export function createStory(game, places = game.places) {
     // the printer is where arrival 2 happens: while its print errand is up, using it is the haunting
     haunted(o.reach === 'printer' && thenUp());
     if (forceOffice || arrivalDue(o, dt)) { haunted(false); startWindow(state.chapter); }
+  }
+
+  // ---------------------------------------------------------------- the work line
+  // What the work is right now, decided every frame and handed to the office's words (officeUi.work) only when
+  // it changes. Only while a stretch asks for work: never in the opening, an arrival, a dive or the island.
+  //   the movement break is up       "Stand up (W A S D) and walk to the water cooler." / on your feet "Walk to ..."
+  //   an errand needs the room       the errand's own prompt ("Collect the report from the printer (back wall).")
+  //   on your feet otherwise         "Sit back down: click your chair." (a staged task waits for you there too)
+  //   seated with a task             "Work: " and its line on the desktop's Today list
+  //   seated between two tasks       the last task's line stays (no blink while the next one opens)
+  // After STORY.workPulse seconds with no finished task while it shows, it breathes, until the next one.
+  let workShown = '', workPulsed = false, workIdle = 0, workHeld = '', todoKey = '', todoText = '';
+  function seatedLine() {
+    const name = taskNow();
+    if (!name) return workHeld;
+    const d = desktop(), t = d && d.task;
+    const round = t && typeof t === 'object' && t.name === name ? t.round | 0 : 0;
+    const key = name + '#' + round;
+    if (key !== todoKey) { todoKey = key; todoText = workLine(todoLine(name, round)); }
+    if (todoText) workHeld = todoText;
+    return workHeld;
+  }
+  function workText() {
+    const o = stretch();
+    if (!o || state.layer !== 'office') return '';
+    if (o.then === 'break' && thenUp()) return standing() ? WORK.breakStanding : WORK.breakSeated;
+    const E = errand(), prompt = E && typeof E.prompt === 'string' ? E.prompt.trim() : '';
+    if (prompt) return prompt;
+    if (standing()) return WORK.sitDown;
+    return seatedLine();
+  }
+  function updateWork(dt) {
+    const text = workText();
+    if (text) workIdle += dt; else workIdle = 0;
+    const pulse = !!text && workIdle >= STORY.workPulse;
+    if (text === workShown && pulse === workPulsed) return;
+    workShown = text; workPulsed = pulse;
+    poke(ui, 'work', text, { pulse });
   }
 
   // ---------------------------------------------------------------- the five ways the window comes back
@@ -1248,6 +1289,7 @@ export function createStory(game, places = game.places) {
       tickTweens(dt);
       if (state.step === 'office') updateOffice(dt);
       else if (state.step === 'window') keepPath();
+      updateWork(dt);
       if (state.layer === 'game' && GAME_STEPS.has(state.step)) { recordGamePos(); notebookFrame(dt / hurry); }
       if (state.step === 'play') updatePlay(dt);
       else if (state.step === 'thought') holdTime(state.chapter);
@@ -1335,9 +1377,11 @@ export function createStory(game, places = game.places) {
       get clock() { return clock; },
       get facts() { return facts; },                            // what the step line was last decided from
       get arrived() { return state.step === 'window' && arrived; },   // the arrival has played; waiting for Play
+      // the work line as last handed to the office's words, and the tasks finished in this stretch
+      get work() { return { text: workShown, pulse: workPulsed, done: work, idle: workIdle }; },
     },
 
-    dispose() { cancel(); leavePlay(); for (const off of offs) off(); },
+    dispose() { cancel(); leavePlay(); poke(ui, 'work', '', { pulse: false }); for (const off of offs) off(); },
   };
   return story;
 }

@@ -2,7 +2,8 @@
 // thing on the floor, as docs/STORY.md has them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OPENING, KINDS, USE_LINES, SILENT, lineFor } from '../src/story/office-words.js';
+import { OPENING, KINDS, USE_LINES, SILENT, lineFor, WORK, workLine } from '../src/story/office-words.js';
+import { TASKS, STAGED, ERRANDS, todoLine } from '../src/office/desktop-words.js';
 
 // lane R's contract (docs/PHASE4.md): the kinds office.things can hold
 const R_KINDS = ['door', 'clock', 'blinds', 'cooler', 'printer', 'shredder', 'desk', 'cabinet', 'plant', 'board', 'chair'];
@@ -48,4 +49,34 @@ test('one short flat line each: no em dash, under 48 characters', () => {
 test('lineFor is safe with anything', () => {
   assert.equal(lineFor('door'), 'Opens at 5:00.');
   for (const k of [undefined, null, 3, '', 'sheep', 'constructor', 'toString', '__proto__']) assert.equal(lineFor(k), '');
+});
+
+test('the work line: what docs/PHASE5.md has it say, plain and flat', () => {
+  assert.equal(WORK.label, 'Work');
+  assert.equal(WORK.prefix, 'Work: ');
+  assert.equal(WORK.breakSeated, 'Stand up (W A S D) and walk to the water cooler.');
+  assert.equal(WORK.breakStanding, 'Walk to the water cooler.');
+  assert.equal(WORK.sitDown, 'Sit back down: click your chair.');
+  for (const t of Object.values(WORK)) {
+    assert.ok(!t.includes('\u2014'), 'no em dash: ' + t);
+    assert.ok(!/[!]|\d+ (of|left)|%/.test(t), 'no cheer and no count: ' + t);
+  }
+  // the lines that are sentences: one short line each, ending in a full stop
+  for (const t of [WORK.breakSeated, WORK.breakStanding, WORK.sitDown]) {
+    assert.ok(t.length <= 60 && t.endsWith('.') && t === t.trim() && !t.includes('\n'), t);
+  }
+});
+
+test('workLine makes a sentence of any task on the Today list, the new chores included', () => {
+  assert.equal(workLine('Stamp 8 invoices APPROVED'), 'Work: Stamp 8 invoices APPROVED.');
+  assert.equal(workLine('Done.'), 'Work: Done.', 'never two full stops');
+  for (const v of ['', '   ', null, undefined, 3]) assert.equal(workLine(v), '');
+  for (const name of [...TASKS, ...STAGED, ...ERRANDS]) {
+    for (const round of [0, 1, 2]) {
+      const t = workLine(todoLine(name, round));
+      assert.ok(t.startsWith('Work: ') && t.endsWith('.'), name + ': ' + t);
+      assert.ok(!t.includes('\u2014'), 'no em dash: ' + t);
+      assert.ok(t.length <= 60, 'fits the line: ' + t);
+    }
+  }
 });

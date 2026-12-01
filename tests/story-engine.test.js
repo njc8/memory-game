@@ -203,9 +203,11 @@ function setup({ lanes = true, walker = true, haunt = true, ui = true, errand = 
       };
     }
     if (ui) {
+      rec.work = [];                  // the work line, every time it changed: [text, pulse]
       game.officeUi = {
         showOpening: lines => { log('showOpening', lines); return promise('showOpening'); },
         say: (text, sec) => log('say', text, sec), update() {},
+        work: (text, o) => rec.work.push([text, !!(o && o.pulse)]),
       };
     }
     game.cinema = {
@@ -519,6 +521,98 @@ test('stretch 1 waits on the work and the walk, never on a clock: no fallback in
   assert.equal(step(d), 'office');
   doWork(d, O.work);
   await until(d, () => step(d) === 'window', STORY.wantAfter + 0.5);
+});
+
+test('the work line says what the work is right now, in every situation of the office, and only there', async () => {
+  const s = setup({ tasks: true, never: ['showOpening'] });
+  const line = () => (s.rec.work.length ? s.rec.work[s.rec.work.length - 1][0] : '');
+  const pulse = () => (s.rec.work.length ? s.rec.work[s.rec.work.length - 1][1] : false);
+  await run(s, 1);
+  assert.equal(step(s), 'opening');
+  assert.equal(s.rec.work.length, 0, 'nothing during the opening');
+  s.story.debug.skip();
+  await run(s, 0.1);
+  assert.equal(step(s), 'office');
+  // seated with a task on the computer: "Work: " and its line from the Today list
+  s.bus.emit('desktop:task', { name: 'inbox', done: false });
+  await run(s, 0.1);
+  assert.equal(line(), 'Work: Mark 12 emails as read.');
+  s.bus.emit('desktop:task', { name: 'stamp', done: false });
+  await run(s, 0.1);
+  assert.equal(line(), 'Work: Stamp 8 invoices APPROVED.');
+  // between two tasks the line stays (no blink), and changes only when the next one is up
+  const changes = s.rec.work.length;
+  doWork(s, 1);
+  await run(s, 1);
+  assert.equal(s.rec.work.length, changes, 'the DOM is touched only on a change');
+  // on your feet with nothing to do in the room
+  walkTo(s, { x: 10, z: 10 });
+  await run(s, 0.1);
+  assert.equal(line(), 'Sit back down: click your chair.');
+  sit(s);
+  s.bus.emit('desktop:task', { name: 'files', done: false });
+  await run(s, 0.1);
+  assert.equal(line(), 'Work: Archive the FINAL files.');
+  // the movement break, seated and then standing
+  doWork(s, 2);
+  await run(s, STORY.wantAfter + 0.2);
+  assert.equal(line(), 'Stand up (W A S D) and walk to the water cooler.');
+  walkTo(s, { x: 4, z: 12 });
+  await run(s, 0.1);
+  assert.equal(line(), 'Walk to the water cooler.');
+  // it breathes after 25 s with no finished task (the last one was finished about 1.4 s ago)
+  await run(s, STORY.workPulse - 3, 1 / 4);
+  assert.equal(pulse(), false);
+  await run(s, 2.5, 1 / 4);
+  assert.equal(pulse(), true, 'after ' + STORY.workPulse + ' s');
+  // the arrival: gone, and nothing while the window waits, through the dive and in the island
+  walkTo(s, SPOTS.cooler);
+  await run(s, 0.1);
+  assert.equal(step(s), 'window');
+  assert.deepEqual(s.rec.work[s.rec.work.length - 1], ['', false]);
+  const gone = s.rec.work.length;
+  await until(s, () => s.story.debug.arrived, 40);
+  s.bus.emit('desktop:play', {});
+  await until(s, () => step(s) === 'play', 30);
+  await run(s, 1);
+  assert.equal(s.rec.work.length, gone, 'nothing in the arrival, the dive or the island');
+
+  // an errand that needs the room: its own prompt, seated or standing; '' gives the task's own line back
+  const u = setup({ tasks: true });
+  await boot(u);
+  u.story.debug.goto(3);
+  await run(u, 0.1);
+  const last = () => u.rec.work[u.rec.work.length - 1][0];
+  assert.equal(last(), 'Work: Print the report.', 'before Print is clicked, the task\'s own line');
+  u.game.office.errand.prompt = 'Collect the report from the printer (back wall).';
+  await run(u, 0.1);
+  assert.equal(last(), 'Collect the report from the printer (back wall).');
+  walkTo(u, { x: 12, z: 12 });
+  await run(u, 0.1);
+  assert.equal(last(), 'Collect the report from the printer (back wall).');
+  u.game.office.errand.prompt = '';
+  await run(u, 0.1);
+  assert.equal(last(), 'Sit back down: click your chair.');
+  // a staged task due while you stand: sit down first (and the spreadsheet comes once you do)
+  sit(u);
+  doWork(u, CHAPTERS[3].office.work);
+  walkTo(u, { x: 12, z: 12 });
+  await run(u, STORY.wantAfter + 0.5);
+  assert.equal(last(), 'Sit back down: click your chair.');
+  sit(u);
+  await run(u, 0.1);
+  assert.equal(last(), 'Work: Type 0 in column F.');
+  // a pulse stops on the next finished task
+  const v = setup({ tasks: true });
+  await boot(v);
+  v.story.debug.goto(4);
+  v.bus.emit('desktop:task', { name: 'approve', done: false });
+  await run(v, STORY.workPulse + 0.5, 1 / 4);
+  assert.deepEqual(v.rec.work[v.rec.work.length - 1], ['Work: Approve a request.', true]);
+  doWork(v, 1);
+  await run(v, 0.1);
+  assert.deepEqual(v.rec.work[v.rec.work.length - 1], ['Work: Approve a request.', false], 'a finished task stops it');
+  assert.equal(v.story.debug.work.done, 1);
 });
 
 test('debug.office() still ends any stretch at once, work or not', async () => {
