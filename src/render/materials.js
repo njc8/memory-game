@@ -6,6 +6,8 @@
 //   - emissive vertices (lantern bodies, torch flames) that stay painted and glow,
 //   - a shadow strength uniform (shadows fade out as the sun or moon reaches the horizon),
 //   - the colour level (uColour = strength, radius of the paint around you; colour.js),
+//   - a top to the memory map's paint (uMemTop; out of reach by default, so the island's map paints at any
+//     height; the office's map stops at about desk height on its walls),
 //   - ink lines that belong to the sketch only: once a place is painted it is pure watercolour, its patterns
 //     a deeper shade of the same pigment (pitch-dark spots keep their chalk lines, the language of darkness).
 // Variants: solid, water (IS_WATER, transparent) and glass (IS_GLASS, transparent).
@@ -23,6 +25,9 @@ export function createMemoryUniforms(config) {
     uExposure: palette.exposure, uTime: { value: 0 }, uNight: { value: 0 }, uShadowTint: { value: new THREE.Vector3(0.8, 0.82, 0.95) },
     uBlockLight: { value: new THREE.Color(1, 0.6, 0.25) }, uEmitI: { value: 1 }, uShadowK: { value: 1 },
     uLamp: { value: 0 }, uCamDark: { value: 0 }, uColour: { value: new THREE.Vector2(1, 1) },
+    // how high the memory map paints: full below x, gone by y (world height). So far up that the island's
+    // map paints at any height, exactly as before; the office sets it so its map stops below the ceiling.
+    uMemTop: { value: new THREE.Vector2(1e9, 2e9) },
   };
 }
 
@@ -47,6 +52,7 @@ uniform sampler2D uMem; uniform vec2 uWorld; uniform vec2 uPaint; uniform vec2 u
 uniform float uExposure; uniform float uTime; uniform float uNight; uniform vec3 uShadowTint;
 uniform vec3 uBlockLight; uniform float uEmitI; uniform float uShadowK; uniform float uLamp; uniform float uCamDark;
 uniform vec2 uColour;
+uniform vec2 uMemTop;
 varying vec3 vCol; varying vec3 vAcc; varying float vAo; varying vec2 vUvf; varying vec4 vEdges; varying float vKind;
 varying vec3 vWorld; varying vec3 vWN; varying vec3 vLit;
 ${GLSL_TONE}
@@ -112,7 +118,7 @@ const MEM_MAIN = /* glsl */`
   float d = gDist;
   float glow = vLit.z;
   float n = mFbm(vWorld * 0.13);
-  float mem = texture2D(uMem, vWorld.xz / uWorld).r;
+  float mem = texture2D(uMem, vWorld.xz / uWorld).r * (1.0 - smoothstep(uMemTop.x, uMemTop.y, vWorld.y + (n - 0.5) * 0.8));
   float paintNear = uColour.x * (1.0 - smoothstep(uPaint.x * uColour.y, uPaint.y * uColour.y, d + (n - 0.5) * 10.0 * uColour.y));
   float paint = clamp(max(max(paintNear, mem), glow), 0.0, 1.0);
   float sketch = 1.0 - smoothstep(uSketch.x, uSketch.y, d + (n - 0.5) * 20.0);

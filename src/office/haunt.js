@@ -44,6 +44,7 @@ import { createSheep } from './haunt-sheep.js';
 
 const PATH = { r: 0.62, v: 0.95, step: 0.25 };      // about 1.2 blocks wide with its soft edge
 const FLIES = 60;
+const PAINT_TOP = [0.3, 0.8];                        // metres above the desk top: where the map's paint starts to thin, and ends
 
 export function createHaunt(game, office) {
   const R = (game && game.renderer) || {};
@@ -63,7 +64,9 @@ export function createHaunt(game, office) {
   let room = readRoom(office);
   const refresh = () => { room = readRoom(office); return room; };
   const map = createOfficePaint(room.bounds);
-  const paintTex = typeof R.setOfficePaint === 'function' ? R.setOfficePaint(map) : null;
+  // paint reaches the carpet, the desks and the lower walls: full to a little over the desk top (so
+  // everything standing on the desk's edge is covered), gone well below the ceiling
+  const paintTex = typeof R.setOfficePaint === 'function' ? R.setOfficePaint(map, { top: [room.deskTop + PAINT_TOP[0], room.deskTop + PAINT_TOP[1]] }) : null;
   const ctx = {
     game, group, material, paint: map, room: () => room, emit, rand,
     island: R.scene && R.materials && R.materials.solid ? { scene: R.scene, material: R.materials.solid } : null,

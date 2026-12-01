@@ -29,6 +29,7 @@ import { createColourLevel, paintAround } from './colour.js';
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const WARM = new THREE.Color('#ffb45e');
 const SHADOW_HALF = 42, SHADOW_MAP = 2048;
+const MEM_TOP_OFF = [1e9, 2e9];      // materials.js's own default for uMemTop: no top to the map's paint
 const srgbVec = h => new THREE.Vector3(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
 // The office's look (sRGB): lamp-lit sketch paper and graphite, charcoal paper and chalk where the light
 // does not reach, a soft neutral daylight only for painted things, and the strength of their glow.
@@ -109,8 +110,12 @@ export function createRenderer(game, canvas) {
   // The office's own memory map (render/officePaint.js). The shader looks a map up at vWorld.xz / uWorld
   // with no origin, so the office's is a torus: it repeats every `period` blocks, and the room with its
   // margin fits inside one period. Returns the texture (set needsUpdate when map.update() says so).
-  function setOfficePaint(map) {
+  // opts.top: [y0, y1], the island heights between which the map's paint fades out on the way up (the
+  // carpet, the desks and the lower walls take paint; the upper walls and the ceiling never do).
+  function setOfficePaint(map, opts = {}) {
     if (officeU.uMem.value !== blank) officeU.uMem.value.dispose();
+    const top = Array.isArray(opts.top) && Number.isFinite(opts.top[0]) && opts.top[1] > opts.top[0] ? opts.top : MEM_TOP_OFF;
+    officeU.uMemTop.value.set(top[0], top[1]);
     if (!map || !map.bytes || !map.period) { officeU.uMem.value = blank; return null; }
     const t = new THREE.DataTexture(map.bytes, map.width, map.depth, THREE.RedFormat, THREE.UnsignedByteType);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
