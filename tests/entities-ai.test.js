@@ -11,7 +11,7 @@ import { createAuthority } from '../src/core/authority.js';
 import { CONFIG } from '../src/config.js';
 import { items } from '../src/items/items.js';
 import { TYPES } from '../src/entities/types.js';
-import { probeGround, steer, yawTo, wrapAngle, turnToward, think, startFlee, aimArrow, rayBox, leapVelocity } from '../src/entities/ai.js';
+import { probeGround, steer, yawTo, wrapAngle, turnToward, think, startFlee, aimArrow, rayBox, leapVelocity, flinch, burstHits } from '../src/entities/ai.js';
 
 // entities.js draws through view.js, which imports three.js by the bare name the page's import map resolves.
 // Node has no import map, so point 'three' at the vendored copy before loading the manager.
@@ -229,6 +229,83 @@ test('leapVelocity: one arc that comes down on the target, level, uphill and dow
   }
 });
 
+test('blot: creeps up, stops within 2.5 blocks and swells for a second and a half, then bursts', () => {
+  const w = flatWorld(), T = TYPES.blot, dt = 1 / 64;
+  assert.equal(T.kind, 'monster');
+  assert.equal(T.hp, 8);
+  assert.equal(T.call, undefined, 'quiet: it has no call');
+  assert.deepEqual([T.fuse, T.calm, T.swellFor, T.burst, T.burstRadius, T.blotOut], [2.5, 5, 1.5, 6, 4, 5]);
+  const ctx = { world: w, rand: fixed(0.5), dt, players: [player(15.5, 5.5)], los: () => true, gravity: 26 };
+  const e = mob('blot', 5.5, 5.5);
+  assert.equal(think(e, T, ctx), null);
+  assert.ok(e.state === 'chase' && e.moveSpeed === T.chase && e.moveX > 0.9, 'walks at you');
+  assert.ok(T.chase < TYPES.zombie.chase, 'slower than a zombie');
+  assert.equal(e.swell, 0);
+  ctx.players = [player(8.1, 5.5)];
+  think(e, T, ctx);
+  assert.equal(e.state, 'chase', 'not yet at 2.6 blocks');
+  ctx.players = [player(7.9, 5.5)];
+  const rise = [];
+  let act = null, ticks = 0;
+  while (!act && ticks < 200) { act = think(e, T, ctx); rise.push(e.swell); ticks++; assert.equal(e.moveSpeed, 0, 'rooted while it swells'); }
+  assert.ok(Math.abs(ticks * dt - T.swellFor) <= dt, 'swelled for ' + ticks * dt + ' s');
+  assert.ok(rise[0] > 0 && rise.every((v, i) => i === 0 || v > rise[i - 1]), 'swell only rises');
+  assert.equal(e.swell, 1);
+  assert.deepEqual(act, { burst: true });
+});
+
+test('blot: the swell sinks back when you get more than 5 blocks away, and a hit resets it at once', () => {
+  const w = flatWorld(), T = TYPES.blot, dt = 1 / 64;
+  const ctx = { world: w, rand: fixed(0.5), dt, players: [player(7.5, 5.5)], los: () => true, gravity: 26 };
+  const e = mob('blot', 5.5, 5.5);
+  for (let i = 0; i < 48; i++) think(e, T, ctx);
+  assert.ok(Math.abs(e.swell - 0.5) < 0.02, 'half swollen: ' + e.swell);
+  ctx.players = [player(10, 5.5)];                       // 4.5 blocks: it has started, so it keeps on
+  think(e, T, ctx);
+  assert.ok(e.state === 'swell' && e.swell > 0.5 && e.moveSpeed === 0);
+  ctx.players = [player(10.6, 5.5)];                     // 5.1 blocks: it gives up
+  const at = e.swell;
+  think(e, T, ctx);
+  assert.ok(e.state === 'chase' && e.swell < at && e.moveSpeed === T.chase, 'after you again, deflating');
+  let ticks = 1;
+  while (e.swell > 0 && ticks < 200) { think(e, T, ctx); ticks++; }
+  assert.ok(ticks * dt < 0.6, 'flat again in ' + ticks * dt + ' s');
+  // a hit while it swells
+  ctx.players = [player(7.5, 5.5)];
+  for (let i = 0; i < 60; i++) think(e, T, ctx);
+  assert.ok(e.state === 'swell' && e.swell > 0.6);
+  flinch(e);
+  assert.equal(e.swell, 0);
+  assert.equal(e.state, 'chase');
+  assert.equal(think(e, T, ctx), null);
+  assert.ok(e.state === 'swell' && e.swell > 0 && e.swell < 0.02, 'and it has to start from nothing');
+  // nobody left to burst at
+  ctx.players = [player(7.5, 5.5, { dead: true })];
+  think(e, T, ctx);
+  assert.notEqual(e.state, 'swell');
+  const z = mob('zombie', 5.5, 5.5);
+  z.state = 'chase';
+  flinch(z);
+  assert.equal(z.state, 'chase', 'only a blot flinches');
+});
+
+test('burstHits: 6 at the centre, falling in a straight line to nothing at 4 blocks, and a shove away', () => {
+  const T = TYPES.blot, at = { x: 10, y: GROUND + 1.45, z: 10 };
+  const who = (id, x, z, extra) => ({ id, x, y: GROUND + 1, z, h: 1.8, dead: false, ...extra });
+  const hits = burstHits(T, at, [
+    who('on', 10, 10), who('one', 11, 10), who('two', 10, 12), who('three', 7, 10), who('edge', 10, 13.9), who('four', 14, 10), who('far', 10, 16),
+    who('gone', 10.5, 10, { dead: true }), who('above', 10, 10, { y: GROUND + 4.45 }),
+  ], { x: 0, z: -1 });
+  const by = Object.fromEntries(hits.map(h => [h.id, h]));
+  assert.deepEqual(hits.map(h => [h.id, h.amount]), [['on', 6], ['one', 5], ['two', 3], ['three', 2], ['above', 2]]);
+  assert.ok(!by.edge && !by.four && !by.far, 'nothing at 4 blocks and beyond (and under half a point rounds to none)');
+  assert.ok(!by.gone, 'not the dead');
+  assert.ok(Math.abs(by.two.dir.x) < 1e-9 && Math.abs(by.two.dir.z - (1 + (T.burstPush - 1) * 0.5)) < 1e-9, 'thrown straight away, harder the closer you were');
+  assert.ok(by.three.dir.x < -1 && Math.hypot(by.three.dir.x, by.three.dir.z) < Math.hypot(by.two.dir.x, by.two.dir.z));
+  assert.deepEqual(by.on.dir, { x: 0, z: -T.burstPush }, 'standing right on it: thrown the way it was facing');
+  assert.ok(T.burstPush >= 2, 'a strong shove');
+});
+
 test('a startled animal runs away from the threat', () => {
   const w = flatWorld(), T = TYPES.sheep, e = mob('sheep', 15.5, 15.5);
   startFlee(e, 13.5, 15.5, 4);
@@ -390,4 +467,76 @@ test('manager: a spider walks up a one-block step like the others', () => {
     return climbedAt !== null;
   });
   assert.ok(climbedAt !== null && climbedAt > TYPES.spider.leapFrom[1], 'on the terrace while still out of leaping range: ' + climbedAt);
+});
+
+test('manager: a blot that bursts hurts by distance, throws you back, blots the colour out and names no one', () => {
+  const st = stage(), T = TYPES.blot, b = st.put('blot', 18.5, 16.5);          // two blocks from the player
+  assert.equal(b.swell, 0);
+  assert.equal(b.health, 8);
+  assert.deepEqual([b.body.hw, b.body.h], [0.35, 0.9]);
+  const before = st.world.data.slice();
+  const rise = [];
+  const took = st.run(4, () => { rise.push(b.swell); return st.of('entity:burst').length > 0; });
+  assert.ok(Math.abs(took - T.swellFor) < 0.06, 'it swelled for ' + took + ' s');
+  assert.ok(rise.every((v, i) => i === 0 || v >= rise[i - 1]) && rise[rise.length - 1] > 0.95);
+  assert.ok(Math.abs(b.body.pos.x - 18.5) < 0.05, 'without taking a step');
+  assert.deepEqual(st.events.map(([k]) => k), ['entity:burst', 'player:damaged', 'entity:died'], 'the splash, the blow, then it is gone');
+  assert.deepEqual(st.of('entity:burst')[0], { x: b.body.pos.x, y: GROUND + 1 + 0.45, z: 16.5 }, 'at the middle of its body');
+  const hurt = st.of('player:damaged')[0];
+  assert.deepEqual([hurt.id, hurt.amount, hurt.source.type], ['p', 3, 'blot'], 'half the blow at half the reach');
+  assert.equal(st.me.health, 17);
+  assert.ok(st.me.body.vel.x < -8 && st.me.body.vel.y >= 4, 'thrown back and up: ' + st.me.body.vel.x);
+  const died = st.of('entity:died')[0];
+  assert.deepEqual([died.id, died.type, died.by], [b.id, 'blot', null], 'nobody beat it');
+  assert.deepEqual(st.erased, [{ x: b.body.pos.x, z: 16.5, r: 5 }], 'the colour is blotted out five blocks around');
+  assert.equal(st.edits, 0, 'no block was set');
+  assert.deepEqual(st.world.data, before, 'and the world is exactly as it was');
+  st.run(0.5);
+  assert.equal(st.E.list.length, 0, 'the blot is gone');
+  assert.equal(st.of('entity:burst').length, 1);
+});
+
+test('manager: a burst far off hurts no one, and a renderer with nothing to erase is no trouble', () => {
+  const st = stage(), b = st.put('blot', 18.5, 16.5);
+  delete st.game.renderer.memory;
+  st.run(1);
+  st.me.body.pos.x = 14;                                   // 4.5 blocks: still swelling, but out of reach
+  st.run(2, () => st.of('entity:burst').length > 0);
+  assert.equal(st.of('entity:burst').length, 1);
+  assert.equal(st.of('player:damaged').length, 0);
+  assert.equal(st.me.health, 20);
+  assert.equal(st.of('entity:died')[0].by, null);
+  assert.ok(b.dying || b.gone);
+});
+
+test('manager: hit a swelling blot and it is knocked back with its swell at 0; beat it and it just pops', () => {
+  const st = stage(), b = st.put('blot', 18.5, 16.5);
+  st.me.yaw = -Math.PI / 2;                                // facing +x, at the blot
+  st.run(0.8);
+  assert.ok(b.swell > 0.45 && b.state === 'swell', 'half swollen: ' + b.swell);
+  assert.equal(st.game.authority.attackEntity('p', b.id), true);
+  assert.equal(b.swell, 0, 'reset at once');
+  assert.equal(b.health, 4);
+  st.run(0.25);
+  assert.ok(b.body.pos.x > 18.5 + 0.5, 'knocked back to ' + b.body.pos.x);
+  assert.ok(b.swell < 0.2, 'and starting again from nothing: ' + b.swell);
+  st.run(0.3);
+  assert.equal(st.game.authority.attackEntity('p', b.id), true);
+  assert.deepEqual(st.of('entity:died').map(e => [e.id, e.by]), [[b.id, 'p']], 'the kill is the player\'s');
+  assert.equal(st.of('entity:burst').length, 0, 'no burst');
+  assert.equal(st.of('player:damaged').length, 0);
+  assert.deepEqual(st.erased, []);
+  assert.equal(st.me.health, 20);
+});
+
+test('manager: walk away from a swelling blot and it deflates and comes after you', () => {
+  const st = stage(), b = st.put('blot', 18.5, 16.5);
+  st.run(1);
+  assert.ok(b.swell > 0.6);
+  st.me.body.pos.x = 11.5;                                 // seven blocks off
+  st.run(0.7);
+  assert.equal(b.swell, 0);
+  assert.equal(b.state, 'chase');
+  assert.ok(b.body.pos.x < 18.4, 'creeping after the player');
+  assert.equal(st.of('entity:burst').length, 0);
 });

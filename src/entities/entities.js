@@ -16,7 +16,7 @@
 // Entities are plain data (multiplayer will send {id, type, x, y, z, yaw, health, state} snapshots):
 //   { id: 'e17', type, body (makeBody), yaw, health, maxHealth, state, stateT, target, mesh: null,
 //     hurtTime, ...type fields (wool, shorn for sheep; name, scarf, playerId for players; vel, life for
-//     arrows; leap for spiders), look (presentation numbers owned by view.js) }
+//     arrows; leap for spiders; swell for blots), look (presentation numbers owned by view.js) }
 // Every type draws through one instanced mesh in view.js, so entity.mesh stays null.
 // Players are hurt only through game.authority.damagePlayer; items are remembered only through
 // game.memories.collect(player, keys, {source: 'mob'}).
@@ -24,7 +24,7 @@ import { makeBody, moveBody } from '../player/physics.js';
 import { raycastVoxels } from '../world/raycast.js';
 import { BLOCKS, WATER } from '../world/blocks.js';
 import { TYPES, SHEEP_COLOURS, WOOL_HEX, SHEAR_SECONDS } from './types.js';
-import { think, startFlee, yawTo, turnToward, rayBox, aimArrow } from './ai.js';
+import { think, startFlee, flinch, burstHits, yawTo, turnToward, rayBox, aimArrow } from './ai.js';
 import { createSpawner } from './spawner.js';
 import { createView } from './view.js';
 import { palette } from '../render/shared.js';
@@ -75,6 +75,7 @@ export function createEntities(game, opts = {}) {
       e.shorn = 0;
     }
     if (type === 'spider') e.leap = 0;        // 0..1 for the eye: crouching, then 1 from the jump until it lands (ai.js)
+    if (type === 'blot') e.swell = 0;         // 0..1 for the eye: swelling, and at 1 it bursts (ai.js)
     if (type === 'player') {
       e.name = opts.name || 'a friend';
       e.scarf = opts.scarf || '#c4574a';
@@ -203,6 +204,7 @@ export function createEntities(game, opts = {}) {
     if (!(amount > 0)) return false;
     e.hurtTime = now();
     knock(e, d);
+    flinch(e);
     bus.emit('entity:hurt', { id: e.id, type: e.type, by, x: p.x, y: p.y, z: p.z });
     sound('mob:hurt', p.x, p.y + e.body.h * 0.6, p.z);
     if (e.type === 'player') {
@@ -344,6 +346,21 @@ export function createEntities(game, opts = {}) {
     e.jumpCool = 0.7;
   }
 
+  // A blot goes off: entity:burst {x, y, z} at the middle of its body (view.js splashes ink there), a blow
+  // that falls off with distance and throws players back, and the colour blotted out of the ground around
+  // it. Then it is gone, and since nobody beat it its death names no one. It never touches a block.
+  function burst(e, T, players) {
+    const p = e.body.pos, at = { x: p.x, y: p.y + e.body.h * 0.5, z: p.z };
+    e.swell = 1;
+    bus.emit('entity:burst', { x: at.x, y: at.y, z: at.z });
+    for (const h of burstHits(T, at, players, { x: -Math.sin(e.yaw), z: -Math.cos(e.yaw) })) {
+      game.authority.damagePlayer(h.id, h.amount, { type: e.type, dir: h.dir });
+    }
+    const memory = game.renderer && game.renderer.memory;
+    if (memory && typeof memory.erase === 'function') memory.erase(at.x, at.z, T.blotOut);
+    die(e, null);
+  }
+
   function updateArrow(e, dt, players) {
     const T = TYPES.arrow, v = e.vel, p = e.body.pos;
     e.life += dt;
@@ -384,8 +401,8 @@ export function createEntities(game, opts = {}) {
     e.dissolveT = 0;
     e.dissolveFor = between(2, 4);
     e.moveSpeed = 0; e.lookAt = null; e.faceYaw = null; e.target = null;
-    const p = e.body.pos;
-    sound(TYPES[e.type].call, p.x, p.y + 1.5, p.z, { volume: 0.5 });
+    const p = e.body.pos, call = TYPES[e.type].call;
+    if (call) sound(call, p.x, p.y + 1.5, p.z, { volume: 0.5 });      // the blot goes as quietly as it came
   }
   function updateDissolve(e, dt) {
     e.dissolveT += dt;
@@ -521,6 +538,7 @@ export function createEntities(game, opts = {}) {
         if (act.attack) strike(e, T, act.attack, act.dir);
         else if (act.shoot) shoot(e, T, act.shoot);
         else if (act.leap) launch(e, act.leap);
+        else if (act.burst) { burst(e, T, players); continue; }
       }
       physics(e, T, dt);
       lightTint(e, e.look.light, lk);
