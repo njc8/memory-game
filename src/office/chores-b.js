@@ -9,12 +9,13 @@
 // greyed-out Next, the beat before the last notification) run on update(dt), so they stop with the game.
 // Nothing follows the pointer, so nothing needs trackPress.
 import { h } from '../ui/hud-dom.js';
-import { osWindow, statusLine, shake } from './desktop-kit.js';
+import { osWindow, statusLine, shake, breakable } from './desktop-kit.js';
 import { CHECK_SVG } from './desktop-art.js';
 import * as B from './chores-b-words.js';
 
 export { TODO_B, CHORES_B_NAMES } from './chores-b-words.js';
 
+const ease = k => k * k * (3 - 2 * k);
 // One click on the computer: the sound, and the answer to whether it counts.
 const clicked = ctx => { if (!ctx.inputOK()) return false; ctx.play('office:click'); return true; };
 // A plain "done" panel: the tick and the flat words.
@@ -89,6 +90,95 @@ function makeSurvey(ctx) {
   };
 }
 
+// ---------------------------------------------------------------- compress: get the attachment under 2 MB
+// The thumbnail of the report's first page, drawn once; it only ever gets blurrier.
+const REPORT_SVG = '<svg viewBox="0 0 60 78" aria-hidden="true">'
+  + '<rect x="0.5" y="0.5" width="59" height="77" rx="2" fill="#fbfbfc" stroke="#9a9fa6"/>'
+  + '<rect x="7" y="7" width="30" height="4" rx="1" fill="#4a4f57"/><rect x="7" y="14" width="20" height="2.4" rx="1" fill="#9a9fa6"/>'
+  + '<path d="M7 50 H53" stroke="#9a9fa6" stroke-width="0.8"/>'
+  + '<rect x="10" y="38" width="6" height="12" fill="#7d828a"/><rect x="19" y="31" width="6" height="19" fill="#5c6169"/><rect x="28" y="34" width="6" height="16" fill="#7d828a"/><rect x="37" y="25" width="6" height="25" fill="#4a4f57"/><rect x="46" y="29" width="6" height="21" fill="#7d828a"/>'
+  + '<rect x="7" y="56" width="46" height="2.2" rx="1" fill="#b9bdc3"/><rect x="7" y="61" width="42" height="2.2" rx="1" fill="#b9bdc3"/><rect x="7" y="66" width="44" height="2.2" rx="1" fill="#b9bdc3"/><rect x="7" y="71" width="28" height="2.2" rx="1" fill="#b9bdc3"/>'
+  + '</svg>';
+function makeCompress(ctx) {
+  const m = B.compressRound(ctx.round);
+  const { el, body } = osWindow('dk-b-compress', B.COMPRESS_TITLE);
+  const thumb = h('i.dk-b-thumb', { html: REPORT_SVG });
+  const size = h('span.dk-b-size');
+  const fill = h('i.dk-progress-fill');
+  const bar = h('div.dk-progress.dk-b-bar', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }, fill);
+  const card = h('div.dk-b-attach', null, thumb,
+    h('div.dk-b-attach-words', null,
+      h('strong.dk-b-file', null, breakable(m.file)),
+      h('span.dk-b-size-line', null, size, h('span.dk-b-limit', null, B.COMPRESS_LIMIT)),
+      bar));
+  const squeeze = h('button.dk-btn', { type: 'button' }, B.COMPRESS_GO);
+  const send = h('button.dk-btn.is-main', { type: 'button' }, B.COMPRESS_SEND);
+  const status = statusLine();
+  body.append(
+    h('dl.dk-b-fields', null, h('dt', null, B.COMPRESS_TO), h('dd', null, m.to), h('dt', null, B.COMPRESS_SUBJECT), h('dd', null, m.subject)),
+    h('p.dk-b-mail-text', null, m.body),
+    card,
+    h('div.dk-b-foot', null, status.el, squeeze, send));
+  const sizes = m.sizes;
+  let step = 0, shown = sizes[0], run = null, finished = false;
+  const last = sizes.length - 1;
+  function draw(mb) {
+    shown = mb;
+    size.textContent = B.compressSize(mb);
+    card.classList.toggle('is-small', mb < 2);
+  }
+  // blurrier with every pass, and a little greyer
+  function blur() {
+    const k = step / last;
+    thumb.style.filter = 'blur(' + (k * 2.6).toFixed(2) + 'px) contrast(' + (1 - k * 0.35).toFixed(2) + ')';
+  }
+  draw(sizes[0]);
+  squeeze.addEventListener('click', () => {
+    if (finished || run || !clicked(ctx)) return;
+    const to = sizes[Math.min(step + 1, last)];
+    run = { t: 0, from: shown, to };
+    squeeze.disabled = true; squeeze.textContent = B.COMPRESS_BUSY;
+    card.classList.add('is-busy');
+    status.say('', { keep: true });
+  });
+  send.addEventListener('click', () => {
+    if (finished || !clicked(ctx)) return;
+    if (run) { shake(card); return; }
+    if (shown >= 2) { status.say(B.COMPRESS_TOO_BIG, { kind: 'no' }); shake(card); return; }
+    finished = true;
+    squeeze.disabled = true; send.disabled = true;
+    card.classList.add('is-sent');
+    status.say(B.COMPRESS_DONE, { keep: true });
+    ctx.done(B.COMPRESS_DONE);
+  });
+  return {
+    el,
+    update(dt) {
+      if (!run) return;
+      run.t += dt;
+      const k = Math.min(1, run.t / B.COMPRESS_SECONDS), e = ease(k);
+      fill.style.transform = 'scaleX(' + e.toFixed(4) + ')';
+      bar.setAttribute('aria-valuenow', String(Math.round(e * 100)));
+      draw(run.from + (run.to - run.from) * e);
+      if (k < 1) return;
+      const saved = run.from - run.to;
+      run = null;
+      step = Math.min(step + 1, last);
+      draw(sizes[step]);
+      blur();
+      card.classList.remove('is-busy');
+      fill.style.transform = 'scaleX(0)';
+      squeeze.disabled = false; squeeze.textContent = B.COMPRESS_GO;
+      if (sizes[step] < 2 && saved > 0) status.say(B.COMPRESS_READY, { keep: true });
+      else status.say(B.compressSaved(saved), { keep: true });
+    },
+    get size() { return shown; },
+    get busy() { return !!run; },
+    get buttons() { return { squeeze, send }; },
+    destroy() { status.stop(); },
+  };
+}
+
 // PLACEHOLDERS for the chores still to come: a plain window whose one button finishes the task.
 function placeholder(ctx, name) {
   const { el, body } = osWindow('dk-chore-stub', B.TODO_B[name]);
@@ -100,7 +190,7 @@ function placeholder(ctx, name) {
 
 export const CHORES_B = {
   survey: makeSurvey,
-  compress: ctx => placeholder(ctx, 'compress'),
+  compress: makeCompress,
   notifications: ctx => placeholder(ctx, 'notifications'),
   training: ctx => placeholder(ctx, 'training'),
 };

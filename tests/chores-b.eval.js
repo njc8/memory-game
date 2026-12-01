@@ -148,6 +148,45 @@ function common(name, el) {
   common(name + ' (done)', t.el);
 }
 
+// ---------------------------------------------------------------- compress
+{
+  const name = 'compress';
+  const t = await open(name), t0 = performance.now() - 500;
+  common(name, t.el);
+  const { squeeze, send } = t.buttons;
+  const say = () => t.el.querySelector('.dk-status').textContent;
+  check('compress: Q3_report_FINAL.pdf at 4.82 MB', /Q3_report_FINAL\.pdf/.test(t.el.textContent) && t.size === 4.82, t.size);
+  await click(send, 'send too big');
+  check('compress: Send refuses at 4.82 MB', /Attachments must be under 2 MB\./.test(say()), say());
+  const seen = [];
+  let waited = 0, model = LOOK + AIM;
+  for (let i = 0; i < 8; i++) {
+    await click(squeeze, 'compress ' + i);
+    const w0 = performance.now();
+    if (i === 3) await shots('compress-1-half');
+    if (i === 0) check('compress: the bar runs while it compresses', t.busy && squeeze.disabled && t.el.querySelector('.dk-b-attach').classList.contains('is-busy'));
+    await until(() => !t.busy, 4000);
+    waited += (performance.now() - w0) / 1000;
+    model += Math.max(AIM, 0.7 + SEE);
+    seen.push(r2(t.size));
+    if (i === 6) {
+      await click(send, 'send at 2.00');
+      check('compress: Send still refuses at exactly 2.00 MB', /under 2 MB/.test(say()) && !heard.some(e => e.name === name && e.done), say());
+    }
+  }
+  check('compress: each Compress saves less than the last, down to 1.99', JSON.stringify(seen) === JSON.stringify([3.91, 3.2, 2.64, 2.27, 2.06, 2.01, 2.0, 1.99]), seen);
+  check('compress: under 2 MB, ready to send', /Ready to send/.test(say()), say());
+  const blur = t.el.querySelector('.dk-b-thumb').style.filter;
+  check('compress: the thumbnail is blurred', /blur\(2\.6/.test(blur), blur);
+  await click(send, 'send');
+  model += AIM;
+  await sleep(350);
+  await shots('compress-2-done');
+  check('compress: Sent.', /Sent\./.test(say()), say());
+  finished(name, t0, 10, waited, model);
+  common(name + ' (done)', t.el);
+}
+
 // ---------------------------------------------------------------- the next round reads differently
 {
   const before = D.task && D.task.round;

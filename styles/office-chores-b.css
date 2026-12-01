@@ -52,3 +52,30 @@
 .dk-b-opt[aria-pressed="true"] { color: #fff; background: var(--dk-accent); border-color: #3c4148; animation: dk-b-pick 0.22s cubic-bezier(0.3, 1.6, 0.5, 1); }
 @keyframes dk-b-pick { 40% { transform: scale(1.14); } }
 .dk-b-survey .dk-b-foot .dk-btn { min-width: 74px; }
+
+/* ---------------------------------------------------------------- compress */
+.dk-b-compress { width: 480px; }
+.dk-b-fields { flex: none; margin: 0; display: grid; grid-template-columns: max-content 1fr; border-bottom: 1px solid var(--dk-line); background: #fff; font-size: 13px; }
+.dk-b-fields dt, .dk-b-fields dd { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--dk-line); }
+.dk-b-fields dt { padding-left: 14px; padding-right: 12px; color: var(--dk-quiet); }
+.dk-b-fields dd { padding-right: 14px; color: var(--dk-strong); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dk-b-fields dt:nth-last-of-type(1), .dk-b-fields dd:nth-last-of-type(1) { border-bottom: 0; }
+.dk-b-mail-text { flex: none; margin: 0; padding: 12px 14px 4px; background: #fff; font-size: 13.5px; line-height: 1.45; color: var(--dk-text); text-wrap: pretty; }
+.dk-b-attach {
+  flex: none; display: flex; align-items: center; gap: 13px; margin: 0; padding: 10px 14px 16px; background: #fff;
+}
+.dk-b-thumb {
+  flex: none; display: block; width: 52px; height: 68px; padding: 0; border-radius: 3px; overflow: hidden;
+  box-shadow: 0 1px 3px rgba(10, 12, 16, 0.2); transition: filter 0.35s ease-out;
+}
+.dk-b-thumb svg { display: block; width: 100%; height: 100%; }
+.dk-b-attach-words { position: relative; flex: 1; min-width: 0; display: grid; gap: 4px; padding: 11px 12px 13px; overflow: hidden; border: 1px solid var(--dk-line); border-radius: 7px; background: var(--dk-win); }
+.dk-b-file { font-size: 13.5px; color: var(--dk-strong); overflow-wrap: normal; }
+.dk-b-size-line { display: flex; align-items: baseline; gap: 10px; }
+.dk-b-size { font-size: 13px; font-weight: 650; color: var(--dk-text); font-variant-numeric: tabular-nums; }
+.dk-b-limit { font-size: 12px; color: var(--dk-quiet); }
+/* the bar runs along the foot of the card while it compresses, and takes no room when it does not */
+.dk-b-bar { position: absolute; left: 12px; right: 12px; bottom: 6px; height: 5px; opacity: 0; transition: opacity 0.15s; }
+.dk-b-attach.is-busy .dk-b-bar { opacity: 1; transition: none; }
+.dk-b-attach.is-sent { opacity: 0.55; transition: opacity 0.4s; }
+.dk-b-compress .dk-b-foot { background: var(--dk-win); }
