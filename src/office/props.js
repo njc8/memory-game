@@ -682,7 +682,7 @@ export function buildBoard(b, m = M) {
 export function buildPlant(b, m = M) {
   const { x, z, r } = PLANT, y = FLOOR_Y, up = [0, 1, 0], top = y + 0.36;
   b.frustum([x, y, z], up, [1, 0, 0], r * 0.72, r, 0.36, 8, m.pot, { edges: 15 });
-  b.disc([x, top - 0.03, z], up, [1, 0, 0], r - 0.015, 8, m.ink, { rim: false });
+  b.disc([x, top - 0.03, z], up, [1, 0, 0], r - 0.015, 8, m.ink);      // the soil: its rim is the pot's top edge
   const stems = [[0.0, 0.01, 0.8, 0.4], [0.09, 0.06, 0.6, 2.5], [-0.08, -0.04, 0.47, 4.4]];
   stems.forEach(([dx, dz, h, ph], si) => {
     const foot = [x + dx * 0.3, top - 0.03, z + dz * 0.3], head = [x + dx, top + h, z + dz];
