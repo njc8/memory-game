@@ -177,7 +177,7 @@ export function createThreads(ctx) {
       }
       // the puddle: a ragged round of pigment on the carpet
       if (th.pud <= 0) { batch.hide(q + 6, SEG); continue; }
-      const r = (0.06 + th.w * 6) * th.pud, rim = j => { const a = (j / SEG) * Math.PI * 2, rr = r * (0.72 + 0.34 * Math.abs(Math.sin(j * 2.3 + th.seed)) + 0.12 * Math.sin(j * 5.1 + th.seed)); return [th.x + Math.cos(a) * rr, th.z + Math.sin(a) * rr]; };
+      const r = (0.045 + th.w * 4.5) * th.pud, rim = j => { const a = (j / SEG) * Math.PI * 2, rr = r * (0.72 + 0.34 * Math.abs(Math.sin(j * 2.3 + th.seed)) + 0.12 * Math.sin(j * 5.1 + th.seed)); return [th.x + Math.cos(a) * rr, th.z + Math.sin(a) * rr]; };
       for (let sg = 0; sg < SEG; sg++) {
         const a = rim(sg), m = rim(sg + 0.5), b = rim(sg + 1);
         batch.put(q + 6 + sg, th.x, fy, th.z, b[0], fy, b[1], m[0], fy, m[1], a[0], fy, a[1]);

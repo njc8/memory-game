@@ -134,7 +134,7 @@ export function createHaunt(game, office) {
     const m = room.monitor;
     vx.set(m.right.x, m.right.y || 0, m.right.z); vy.set(m.up.x, m.up.y, m.up.z); vz.set(m.normal.x, m.normal.y || 0, m.normal.z);
     screen.quaternion.setFromRotationMatrix(basis.makeBasis(vx, vy, vz));
-    screen.scale.set(m.w, m.h, 1);
+    screen.scale.set(m.w * 0.994, m.h * 0.994, 1);        // a hair inside the screen, so none of it shows round lane D's page
     screen.position.set(m.x + vz.x * 0.0014, m.y + vz.y * 0.0014, m.z + vz.z * 0.0014);
     // its light on the desk: from the screen's foot out toward the chair, just above the keys
     const reach = 0.62, wide = m.w + 0.7;
@@ -321,29 +321,36 @@ export function createHaunt(game, office) {
       try { j.step(k, dt); } catch (e) { console.error('[haunt] ' + name + ' failed', e); }
       if (k >= 1) { jobs.delete(name); if (j.end) j.end(); j.resolve(); }
     }
-    threads.update(dt);
-    grass.update(dt);
-    leaves.update(dt);
-    pages.update(dt, peel);
-    sheep.update(dt);
+    // While you are inside the island the room waits as you left it: the sheep does not wander (or step, for
+    // lane A to hear) and nothing drifts. Promises above still settle.
+    const here = R.layer !== 'game';
+    if (here) {
+      threads.update(dt);
+      grass.update(dt);
+      leaves.update(dt);
+      pages.update(dt, peel);
+      sheep.update(dt);
+    }
     // the office is gone for good: its grass stands in the meadow (the sheep is still here until it leaves)
     if (placed && !handed) { handed = true; grass.toIsland(); }
 
     // light: the fireflies fade as the walls go, the far wall goes with its paper, and the island's own sun
     // takes over from the shafts
-    shown.flies = toward(shown.flies, want.flies, 0.9, dt);
-    shown.wall = toward(shown.wall, want.wall, 1.4, dt);
+    // (the story asks for the fireflies and the wall at full; they come up gently, the fireflies one by one)
+    shown.flies = toward(shown.flies, want.flies, 0.4, dt);
+    shown.wall = toward(shown.wall, want.wall, 0.5, dt);
     shown.sun = toward(shown.sun, want.sun, 1.4, dt);
-    shown.pool = toward(shown.pool, liveOn ? 1 : 0, 1.2, dt);
-    const fv = shown.flies * (1 - smooth(0.02, 0.3, peel)) * (placed ? 0 : 1);
+    shown.pool = toward(shown.pool, liveOn ? 1 : 0, liveOn ? 0.3 : 1.5, dt);      // the picture takes a few seconds to bloom
+    // (the night's things give way to the morning as the sunlight rises)
+    const fv = shown.flies * (1 - 0.75 * shown.sun) * (1 - smooth(0.02, 0.3, peel)) * (placed ? 0 : 1);
     flyPoints.visible = fv > 0.004 && flies.length > 0;
-    if (flyPoints.visible) {
+    if (flyPoints.visible && here) {
       moveFlies(shown.flies);
       const u = flyPoints.material.uniforms, cam = R.camera, h = R.gl && R.gl.domElement ? R.gl.domElement.height : 800;
       u.uV.value = fv;
       u.uPx.value = h / (2 * Math.tan(((cam ? cam.fov : 70) * Math.PI) / 360));
     }
-    const wv = shown.wall * (1 - smooth(0, 0.12, peel));
+    const wv = shown.wall * (1 - shown.sun) * (1 - smooth(0, 0.12, peel));
     wall.visible = wv > 0.004 && !!wall.material;
     if (wall.visible) wall.material.uniforms.uV.value = wv;
     const sv = shown.sun * (1 - smooth(0.25, 0.6, peel));
