@@ -1859,3 +1859,58 @@ test('the rubble still stands when you reach the chest some other way: the line 
   assert.equal(line(s), 'take', 'the chest is open: take what is inside');
   assert.equal(s.story.state.satchelRing, 'diamond');
 });
+
+test('the island\'s help never breaks the story: no chest card, no horde, no old house, no rubble', async () => {
+  const s = setup({ lanes: false });
+  s.game.inventoryScreen = null;
+  delete s.game.entities.horde;
+  delete s.places.house;
+  delete s.places.mine.rubble;
+  await boot(s);
+  for (let ch = 1; ch <= 5; ch++) {
+    s.story.debug.office();
+    await until(s, () => step(s) === 'play', 30);
+    await run(s, 1);
+    assert.equal(s.story.state.chapter, ch);
+    assert.ok(s.story.state.stepLine && s.story.state.stepLine.text, 'chapter ' + ch + ' still says what to do');
+    if (ch === 3) assert.equal(s.game.sketch, null, 'nothing to sketch');
+    if (ch === 4) { await run(s, STORY.fightLate + 1); assert.deepEqual(s.story.state.tallies.map(t => t.n), [0, 0, 0, 0], 'the tallies are up even with no horde to send'); }
+    if (ch === 5) assert.equal(s.story.debug.facts.rubbleLeft, 0);
+    s.story.debug.goal();
+    await until(s, () => (ch < 5 ? s.story.state.chapter === ch + 1 : s.story.state.done), 40);
+  }
+  assert.equal(s.story.state.chapter, 6);
+  assert.deepEqual([s.story.state.stepLine, s.story.state.ring, s.story.state.satchelRing, s.story.state.tallies], [null, null, null, null]);
+
+  // with no old house at all, any light you put down ends chapter 3 (it must be able to end)
+  const t = setup();
+  delete t.places.house;
+  await boot(t);
+  afterTwo(t);
+  t.story.debug.goto(3);
+  await intoChapter(t);
+  await run(t, 0.5);
+  assert.equal(step(t), 'play');
+  t.me.unlocked.add('torch');
+  t.standAt(60.5, 60.5);
+  assert.equal(t.game.authority.placeBlock('local', 61, G + 1, 60, 'torch'), true);
+  await until(t, () => step(t) === 'thought', 1);
+});
+
+test('a story chest nobody filled still gives its thing when it is broken, and a jump out of chapter 3 takes the sketch away', async () => {
+  const s = setup();
+  s.world.chests.delete(MINE.chest.x + ',' + MINE.chest.y + ',' + MINE.chest.z);       // the boot never filled it
+  await boot(s);
+  afterTwo(s);
+  s.story.debug.goto(3);
+  await intoChapter(s);
+  assert.ok(s.game.sketch);
+  s.story.debug.goto(5);
+  assert.equal(s.game.sketch, null);
+  assert.deepEqual([s.story.state.stepLine, s.story.state.ring], [null, null]);
+  await intoChapter(s);
+  s.standAt(40.5, 88.5);
+  assert.equal(s.game.authority.breakBlock('local', MINE.chest.x, MINE.chest.y, MINE.chest.z), true);
+  assert.deepEqual(calls(s, 'collect'), [['collect', ['diamond'], 'story']]);
+  await until(s, () => step(s) === 'thought', 1);
+});
