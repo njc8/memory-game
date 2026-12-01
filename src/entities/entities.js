@@ -353,15 +353,25 @@ export function createEntities(game, opts = {}) {
   }
 
   // A blot goes off: entity:burst {x, y, z} at the middle of its body (view.js splashes ink there), a blow
-  // that falls off with distance and throws players back, and the colour blotted out of the ground around
-  // it. Then it is gone, and since nobody beat it its death names no one. It never touches a block.
+  // that falls off with distance and throws players back (but stops at a wall), and the colour blotted out
+  // of the ground around it. Then it is gone, and since nobody beat it its death names no one. It never
+  // touches a block.
   function burst(e, T, players) {
     e.swell = 1; e.burst = true;          // no paper puff for it (deathPuff), and the snapshot carries both to a client's mirror
     const at = splash(e, T);
-    for (const h of burstHits(T, at, players, { x: -Math.sin(e.yaw), z: -Math.cos(e.yaw) })) {
+    for (const h of burstHits(T, at, players, { x: -Math.sin(e.yaw), z: -Math.cos(e.yaw) }, pl => burstReaches(at, pl))) {
       game.authority.damagePlayer(h.id, h.amount, { type: e.type, dir: h.dir });
     }
     die(e, null);
+  }
+  // The blow and the shove travel only along a clear line from the burst to a player's body: to the eyes or
+  // to the feet, either will do. A wall between keeps both out. (The ink and the erased colour are not asked.)
+  function burstReaches(at, pl) {
+    const open = y => {
+      const dx = pl.x - at.x, dy = y - at.y, dz = pl.z - at.z;
+      return !raycastVoxels(world, at, { x: dx, y: dy, z: dz }, Math.hypot(dx, dy, dz), solid);
+    };
+    return open(pl.eyeY) || open(pl.y + 0.1);
   }
   // What a burst leaves on this screen (the host's own, or a client's copy of it): the event and the erased colour.
   function splash(e, T) {

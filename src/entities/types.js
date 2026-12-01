@@ -39,11 +39,11 @@ export const TYPES = {
     sense: 22, leapFrom: [3, 6], crouch: 0.5, leapSpeed: 9, leapEvery: 1.2, reach: 1.25, hit: 2,
     call: 'mob:spider', callEvery: [7, 15], scraps: ['#1f1b1d', '#3a3136'],
   },
-  // A walking ink blot, and quiet: it has no call. Within `fuse` blocks it stops and swells for `swellFor`
-  // seconds, then bursts: `burst` damage at the centre falling to nothing at burstRadius, a shove (burstPush
-  // times an ordinary hit's at the centre), and the colour blotted out of the ground for `blotOut` blocks
-  // around. Get more than `calm` blocks away and the swell sinks back over sinkFor seconds; a hit resets it.
-  // It never breaks or changes a block.
+  // A walking ink blot, and quiet: it has no call. Within `fuse` blocks, with a clear line to you, it stops and
+  // swells for `swellFor` seconds, then bursts: `burst` damage at the centre falling to nothing at burstRadius,
+  // a shove (burstPush times an ordinary hit's at the centre), and the colour blotted out of the ground for
+  // `blotOut` blocks around. Get more than `calm` blocks away, or behind a wall, and the swell sinks back over
+  // sinkFor seconds; a hit resets it. The blow does not pass through walls, and it never breaks or changes a block.
   blot: {
     kind: 'monster', hp: 8, hw: 0.35, h: 0.9, speed: 0.8, chase: 2.2, turn: 5,
     sense: 18, fuse: 2.5, calm: 5, swellFor: 1.5, sinkFor: 0.6,

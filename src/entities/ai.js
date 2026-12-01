@@ -275,8 +275,10 @@ function thinkBlot(e, T, ctx) {
   const t = near.p, dx = t.x - p.x, dz = t.z - p.z;
   e.target = t.id; e.lookAt = t;
   e.faceYaw = yawTo(dx, dz);
-  // It starts to swell within T.fuse and then stays rooted, still swelling, until you are more than T.calm away.
-  if (near.d <= (e.state === 'swell' ? T.calm : T.fuse)) {
+  // It starts to swell within T.fuse and then stays rooted, still swelling, until you are more than T.calm
+  // away. Either way it needs a clear line to you: behind a wall it cannot start, and one that loses sight of
+  // you sinks back and comes looking (a house with its walls whole is a refuge).
+  if (near.d <= (e.state === 'swell' ? T.calm : T.fuse) && ctx.los(e, t)) {
     e.state = 'swell';
     e.moveSpeed = 0;
     e.swell = Math.min(1, (e.swell || 0) + dt / T.swellFor);
@@ -300,15 +302,17 @@ export function flinch(e) {
 // everywhere, and the hearts draw them). Distance is to the nearest point of a body's upright middle line, so
 // someone standing beside it is as close as their feet are. dir points away from the burst and is longer
 // than 1 (up to T.burstPush at the centre): the authority's shove grows with its length. `ahead` {x, z} is
-// the way to throw someone who is standing right on it.
-export function burstHits(T, at, players, ahead = { x: 0, z: 0 }) {
+// the way to throw someone who is standing right on it. `clear(player)` says whether the burst has a clear
+// line to that player; someone it has none to is not reached at all, however close (the manager looks along
+// the blocks; with no `clear` nothing is in the way).
+export function burstHits(T, at, players, ahead = { x: 0, z: 0 }, clear = null) {
   const out = [];
   for (const pl of players) {
     if (pl.dead) continue;
     const dx = pl.x - at.x, dz = pl.z - at.z, dh = Math.hypot(dx, dz);
     const ny = Math.max(pl.y, Math.min(pl.y + (pl.h || 1.8), at.y));
     const f = 1 - Math.hypot(dh, ny - at.y) / T.burstRadius, amount = Math.round(T.burst * f);
-    if (!(amount > 0)) continue;
+    if (!(amount > 0) || (clear && !clear(pl))) continue;
     const k = 1 + (T.burstPush - 1) * f, away = dh > 1e-3 ? { x: dx / dh, z: dz / dh } : ahead;
     out.push({ id: pl.id, amount, dir: { x: away.x * k, z: away.z * k } });
   }

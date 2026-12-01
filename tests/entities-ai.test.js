@@ -289,6 +289,29 @@ test('blot: the swell sinks back when you get more than 5 blocks away, and a hit
   assert.equal(z.state, 'chase', 'only a blot flinches');
 });
 
+test('blot: it needs a clear line to you to start swelling and to go on swelling', () => {
+  const w = flatWorld(), T = TYPES.blot, dt = 1 / 64;
+  let line = false;
+  const ctx = { world: w, rand: fixed(0.5), dt, players: [player(7.5, 5.5)], los: () => line, gravity: 26 };
+  const e = mob('blot', 5.5, 5.5);
+  for (let i = 0; i < 64; i++) assert.equal(think(e, T, ctx), null);
+  assert.deepEqual([e.state, e.swell], ['chase', 0], 'two blocks away behind a wall: nothing');
+  assert.ok(e.moveSpeed === T.chase && e.moveX > 0.9, 'it keeps trying to get to you');
+  line = true;
+  for (let i = 0; i < 48; i++) think(e, T, ctx);
+  assert.ok(e.state === 'swell' && Math.abs(e.swell - 0.5) < 0.02, 'in sight: it swells');
+  line = false;                                            // you step behind the wall
+  const at = e.swell;
+  think(e, T, ctx);
+  assert.ok(e.state === 'chase' && e.swell < at, 'out of sight: it stops and sinks back');
+  for (let i = 0; i < 64; i++) assert.equal(think(e, T, ctx), null, 'and never goes off unseen');
+  assert.equal(e.swell, 0);
+  line = true;
+  let ticks = 0, act = null;
+  while (!act && ticks < 200) { act = think(e, T, ctx); ticks++; }
+  assert.ok(Math.abs(ticks * dt - T.swellFor) <= dt, 'back in sight it starts from nothing: ' + ticks * dt);
+});
+
 test('burstHits: 6 at the centre, falling in a straight line to nothing at 4 blocks, and a shove away', () => {
   const T = TYPES.blot, at = { x: 10, y: GROUND + 1.45, z: 10 };
   const who = (id, x, z, extra) => ({ id, x, y: GROUND + 1, z, h: 1.8, dead: false, ...extra });
@@ -304,6 +327,11 @@ test('burstHits: 6 at the centre, falling in a straight line to nothing at 4 blo
   assert.ok(by.three.dir.x < -1 && Math.hypot(by.three.dir.x, by.three.dir.z) < Math.hypot(by.two.dir.x, by.two.dir.z));
   assert.deepEqual(by.on.dir, { x: 0, z: -T.burstPush }, 'standing right on it: thrown the way it was facing');
   assert.ok(T.burstPush >= 2, 'a strong shove');
+  // someone the burst has no clear line to is not reached, however close
+  const asked = [];
+  const walled = burstHits(T, at, [who('one', 11, 10), who('two', 10, 12), who('far', 10, 16)], { x: 0, z: -1 }, pl => { asked.push(pl.id); return pl.id !== 'one'; });
+  assert.deepEqual(walled.map(h => [h.id, h.amount]), [['two', 3]]);
+  assert.deepEqual(asked, ['one', 'two'], 'only those in reach are looked for');
 });
 
 test('a startled animal runs away from the threat', () => {
@@ -656,4 +684,81 @@ test('manager: a blot that bursts leaves only its ink, on the host and on a clie
   assert.equal(st.of('entity:burst').length, 0);
   assert.deepEqual(st.puffs, [[...TYPES.blot.scraps, '#f5ebdb'], [...TYPES.zombie.scraps, '#f5ebdb']]);
   assert.deepEqual(mirror.puffs, st.puffs, 'and the client sees the same two pops');
+});
+
+// ------------------------------------------------------------------ the blot and walls (the house is a refuge)
+// A wall of stone across the whole stage at x = 18, on the given heights above the ground (1 is feet level).
+function wallAt(st, heights, x = 18) {
+  for (let z = 0; z < 32; z++) for (const h of heights) st.world.setRaw(x, GROUND + h, z, BLOCK.stone.id);
+  st.world.recomputeTops();
+}
+// Someone else in the game, standing at (x, z).
+function join(st, id, x, z) {
+  const P = CONFIG.player;
+  const pl = {
+    id, name: id, body: makeBody({ halfWidth: P.halfWidth, height: P.height }), yaw: 0, pitch: 0,
+    health: P.maxHealth, maxHealth: P.maxHealth, dead: false, lastHurt: -99, lastAttack: -9, unlocked: new Set(), inventory: { slots: [null], selected: 0 },
+  };
+  pl.body.pos.x = x; pl.body.pos.y = GROUND + 1; pl.body.pos.z = z; pl.body.onGround = true;
+  st.game.players.set(id, pl);
+  return pl;
+}
+
+test('manager: a blot outside a wall does not swell at you, and one that sees you through the doorway does', () => {
+  const st = stage({ at: [17.3, 16.5] });
+  wallAt(st, [1, 2, 3]);
+  const b = st.put('blot', 19.4, 16.5);                      // 2.1 blocks away, the wall between
+  let most = 0;
+  st.run(5, () => { most = Math.max(most, b.swell); });
+  assert.equal(most, 0, 'it never starts');
+  assert.equal(st.of('entity:burst').length, 0);
+  assert.equal(st.me.health, 20);
+  // a doorway one block wide and two high, and the blot in front of it
+  st.world.setRaw(18, GROUND + 1, 16, 0); st.world.setRaw(18, GROUND + 2, 16, 0);
+  b.body.pos.x = 19.4; b.body.pos.z = 16.5;
+  const took = st.run(4, () => st.of('entity:burst').length > 0);
+  assert.ok(Math.abs(took - TYPES.blot.swellFor) < 0.1, 'through the doorway it swells and goes off: ' + took);
+  assert.deepEqual(st.of('player:damaged').map(h => [h.id, h.amount]), [['p', 3]], 'and the blow comes through the doorway');
+});
+
+test('manager: step behind a wall and a swelling blot sinks back without going off', () => {
+  const st = stage({ at: [17.3, 16.5] });
+  const b = st.put('blot', 19.4, 16.5);
+  st.run(1);
+  assert.ok(b.swell > 0.6 && b.state === 'swell');
+  wallAt(st, [1, 2, 3]);                                     // as if the player had stepped inside
+  st.run(1);
+  assert.equal(b.swell, 0);
+  st.run(3);
+  assert.equal(st.of('entity:burst').length, 0);
+  assert.equal(st.me.health, 20);
+});
+
+test('manager: a burst reaches only along a clear line: not through a wall, but under a gate and over the lip of a pit', () => {
+  // the blot goes off at the player to its east; someone else stands 2.1 blocks to its west
+  const scene = heights => {
+    const st = stage({ at: [21.4, 16.5] }), q = join(st, 'q', 17.3, 16.5);
+    if (heights) wallAt(st, heights);
+    st.put('blot', 19.4, 16.5);
+    st.run(4, () => st.of('entity:burst').length > 0);
+    return { st, q, hurt: st.of('player:damaged').map(h => [h.id, h.amount]) };
+  };
+  const open = scene(null);
+  assert.deepEqual(open.hurt, [['p', 3], ['q', 3]], 'in the open it reaches both');
+  assert.ok(open.q.body.vel.x < -5, 'and throws the second one west');
+  const walled = scene([1, 2, 3]);
+  assert.deepEqual(walled.hurt, [['p', 3]], 'a wall keeps the blow out');
+  assert.deepEqual([walled.q.health, walled.q.body.vel.x, walled.q.body.vel.y], [20, 0, 0], 'and the shove');
+  assert.equal(walled.st.of('entity:burst').length, 1, 'the burst itself still happens');
+  assert.equal(walled.st.erased.length, 1, 'and still blots the colour out');
+  assert.equal(walled.st.of('entity:died')[0].by, null);
+  const gate = scene([2, 3]);                                // open at feet level only: the eyes are hidden, the feet are not
+  assert.deepEqual(gate.hurt, [['p', 3], ['q', 3]], 'a clear line to the feet is enough');
+  // alone in a pit one block deep: the feet are hidden behind its lip, the eyes are not
+  const st = stage({ at: [17.5, 16.5] });
+  st.world.setRaw(17, GROUND, 16, 0);
+  st.me.body.pos.y = GROUND;
+  st.put('blot', 19.4, 16.5);
+  st.run(4, () => st.of('entity:burst').length > 0);
+  assert.deepEqual(st.of('player:damaged').map(h => [h.id, h.amount]), [['p', 3]], 'a clear line to the eyes is enough');
 });
