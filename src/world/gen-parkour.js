@@ -230,8 +230,8 @@ function buildCourse(ctx) {
   beam([[-19, -2], [-19, -7]], T3 + 2, { move: 'walk' });
   beam([[-18, -9], [-17, -10], [-16, -11], [-15, -12]], T3 + 3);
   beam([[-15, -13], [-10, -13]], T3 + 4, { move: 'walk' });
-  // posts under the beams, down to the grass
-  for (const [x, z] of [[-6, -1], [-11, -1], [-13, -1], [-17, -1], [-19, -1], [-19, -7], [-18, -9], [-15, -12], [-10, -13]]) {
+  // a few posts under the beams, down to the grass (one a beam: more read as a fence from the start)
+  for (const [x, z] of [[-9, -1], [-15, -1], [-19, -4], [-17, -10], [-12, -13]]) {
     const top = path.find(s => x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && s.section === 3).top;
     for (let y = top - 2; y > G; y--) put(x, y, z, B.pine_log);
   }
