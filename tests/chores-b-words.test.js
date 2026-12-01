@@ -22,7 +22,7 @@ const allStrings = () => {
 test('no em dashes anywhere in set B', () => {
   const all = allStrings();
   assert.ok(all.length > 150);
-  for (const s of all) assert.ok(!s.includes('—'), s);
+  for (const s of all) assert.ok(!s.includes('\u2014'), s);
 });
 
 test('every chore has its Today line, and the desktop reads it', () => {
