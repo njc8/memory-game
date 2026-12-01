@@ -52,3 +52,30 @@ test('a client never saves, loads or clears, even though its key is the story ke
   assert.equal(g.config.save.key, story.config.save.key, 'a client shares the story\'s key');
   assert.equal(storage.getItem(story.config.save.key), before);
 });
+
+test('a save goes to the storage it is given, and a host with no player of its own saves no player', () => {
+  storage.clear();
+  const own = new Map();
+  const box = { getItem: k => own.get(k) ?? null, setItem: (k, v) => own.set(k, v), removeItem: k => own.delete(k) };
+  const g = makeGame({ mode: 'host', player: false });
+  g.world.set(3, 11, 3, 1);
+  g.net = { role: 'host', playerStates: () => ({ Kim: { unlocked: [], inventory: { slots: [], selected: 0 }, health: 20, pos: null } }) };
+  const save = createSave(g.config, box);
+  assert.equal(save.write(g), true);
+  assert.equal(storage.getItem(g.config.save.key), null, 'nothing in localStorage');
+  const back = save.load();
+  assert.equal(back.player, null);
+  assert.equal(back.memory, null, 'no renderer, no memory map');
+  assert.deepEqual(Object.keys(back.players), ['Kim']);
+  assert.equal(back.edits.idx.length, back.edits.ids.length);
+  save.clear();
+  assert.equal(own.size, 0);
+});
+
+test('a null key saves nothing', () => {
+  const g = makeGame({ mode: 'host' });
+  g.config.save.key = null;
+  const save = createSave(g.config);
+  assert.equal(save.write(g), false);
+  assert.equal(save.load(), null);
+});
