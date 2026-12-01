@@ -12,6 +12,7 @@
 //   pagePlan(room, seconds)     the printer's pages: when each is printed, where it blows, where it ends
 //   restingPages(room)          the handful of those that stay on the carpet and the walls for good
 //   sheepStop(room), sheepBed(room), sheepExit(room), wanderSpot(room, rand)   where the sheep goes
+//   screenRule(s), soakReach(u, v, aspect)   when the live island shows on your own screen, and how much
 
 export const clamp01 = v => Math.min(1, Math.max(0, Number(v) || 0));
 export const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -270,6 +271,28 @@ export function resample(points, step = 0.3) {
   const len = pathLength(points), n = Math.max(1, Math.ceil(len / step)), out = [];
   for (let k = 0; k <= n; k++) { const d = len * k / n, p = along(points, d); out.push({ x: p.x, z: p.z, d }); }
   return out;
+}
+
+// ---------------------------------------------------------------- the island on your own screen
+// Whether the live quad on your screen is drawn, and how much of it (0..1 from the soak's origin, 1 whole).
+//   live    haunt.live(on) is on (the view is being rendered)
+//   mode    what lane D says the computer is showing: 'work' | 'dot' | 'dark' | 'island', or null when no
+//           computer has ever said (no desktop, or an older one): then it shows whenever live is on
+//   seated  the player sits at the desk: lane D's page is drawn over the screen and does the masking
+//           itself, so the quad is whole (no walker counts as seated)
+//   bloom   {t, dur}: a soak that has started (desktop:soak) and how far through it is, or null
+// Standing, the page is not drawn (it would cover the chairs and screens in between), so the quad blooms
+// by itself.
+export function screenRule({ live, mode = null, seated = true, bloom = null } = {}) {
+  if (!live || (mode != null && mode !== 'island')) return { show: false, reveal: 0 };
+  if (seated || !bloom || !(bloom.dur > 0)) return { show: true, reveal: 1 };
+  return { show: true, reveal: Math.min(1, Math.max(0, bloom.t / bloom.dur)) };
+}
+// How far a soak has to spread from its origin (u, v in 0..1, v from the bottom) to cover a screen `aspect`
+// times as wide as it is high: the distance to the farthest corner, in screen heights.
+export function soakReach(u, v, aspect = 1.6) {
+  const x = Math.max(u, 1 - u) * aspect, y = Math.max(v, 1 - v);
+  return Math.hypot(x, y);
 }
 
 // ---------------------------------------------------------------- stages

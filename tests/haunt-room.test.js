@@ -265,3 +265,47 @@ test('the sheep: out of the gap, between the desks, stopping about 2 m from the 
     assert.ok(s && inside(r.bounds, s, -0.7) && !hitsBox(r.boxes, s, 0.55) && Math.hypot(s.x - r.chair.x, s.z - r.chair.z) >= 1.3);
   }
 });
+
+test('the island shows on your screen only while the computer says it is showing the island', () => {
+  const shows = s => H.screenRule(s).show;
+  // no computer has ever said anything (no desktop, or one from before lane D's modes): live alone shows it
+  assert.deepEqual(H.screenRule({ live: true }), { show: true, reveal: 1 });
+  assert.deepEqual(H.screenRule({ live: true, mode: null, seated: false }), { show: true, reveal: 1 });
+  assert.equal(shows({ live: false }), false);
+  assert.equal(shows(), false);
+  // once it has: only 'island', and only while live is on
+  for (const mode of ['work', 'dot', 'dark', 'something new', '']) {
+    assert.equal(shows({ live: true, mode }), false, 'hidden in mode ' + JSON.stringify(mode));
+    assert.equal(shows({ live: true, mode, seated: false, bloom: { t: 1, dur: 4 } }), false, 'a soak does not show it either: ' + mode);
+  }
+  assert.equal(shows({ live: true, mode: 'island' }), true);
+  assert.equal(shows({ live: false, mode: 'island' }), false, 'live(true) renders it and feeds the texture; without it there is nothing to show');
+  assert.equal(shows({ live: false, mode: 'island', seated: false, bloom: { t: 1, dur: 4 } }), false);
+});
+
+test('seated the quad is whole at once (the page masks it); standing it blooms with the soak', () => {
+  const bloom = { t: 1, dur: 4 };
+  // at the desk: never masked twice, however far the soak has got, and with no walker at all
+  assert.deepEqual(H.screenRule({ live: true, mode: 'island', seated: true, bloom }), { show: true, reveal: 1 });
+  assert.deepEqual(H.screenRule({ live: true, mode: 'island', bloom }), { show: true, reveal: 1 }, 'no walker counts as seated');
+  // on your feet: from the soak's start to its end
+  assert.deepEqual(H.screenRule({ live: true, mode: 'island', seated: false, bloom: { t: 0, dur: 4 } }), { show: true, reveal: 0 });
+  assert.deepEqual(H.screenRule({ live: true, mode: 'island', seated: false, bloom }), { show: true, reveal: 0.25 });
+  assert.deepEqual(H.screenRule({ live: true, mode: 'island', seated: false, bloom: { t: 9, dur: 4 } }), { show: true, reveal: 1 });
+  // sitting down mid-bloom finishes it at once; standing with no soak (the window was open already) shows it whole
+  assert.equal(H.screenRule({ live: true, mode: 'island', seated: true, bloom: { t: 2, dur: 4 } }).reveal, 1);
+  assert.deepEqual(H.screenRule({ live: true, mode: 'island', seated: false, bloom: null }), { show: true, reveal: 1 });
+  assert.deepEqual(H.screenRule({ live: true, mode: 'island', seated: false, bloom: { t: 1, dur: 0 } }), { show: true, reveal: 1 }, 'a soak of no length is no soak');
+  // the same with no computer to say: a soak still blooms for someone standing
+  assert.equal(H.screenRule({ live: true, seated: false, bloom }).reveal, 0.25);
+});
+
+test('a soak reaches the farthest corner of the screen from wherever it starts', () => {
+  const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + ' vs ' + b);
+  close(H.soakReach(0.5, 0.5, 1.6), Math.hypot(0.8, 0.5));
+  close(H.soakReach(0, 0, 1.6), Math.hypot(1.6, 1));
+  close(H.soakReach(1, 1, 1.6), Math.hypot(1.6, 1));
+  close(H.soakReach(0.25, 0.9, 1.6), Math.hypot(0.75 * 1.6, 0.9));
+  // every corner is inside it
+  for (const [u, v] of [[0.3, 0.2], [0.5, 0.5], [0.9, 0.1]]) for (const [cu, cv] of [[0, 0], [1, 0], [0, 1], [1, 1]]) assert.ok(Math.hypot((cu - u) * 1.6, cv - v) <= H.soakReach(u, v, 1.6) + 1e-9);
+});

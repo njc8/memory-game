@@ -224,6 +224,37 @@ export function screenMaterial(texture) {
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
   });
 }
+// Your own screen as a window that opens the way watercolour soaks through paper. uReveal 0..1 spreads it
+// from uOrigin (0..1 across the screen, v from the bottom) to uReach (screen heights) and beyond: an uneven
+// wet edge in slow lobes with a finer fray, and just behind the edge a band where the pigment has gathered,
+// richer and a little darker. Drawn broad enough to read from across the room. At 1 the whole screen
+// shows, untouched. uAlpha fades it away.
+export function windowMaterial(texture) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: texture }, uReveal: { value: 1 }, uOrigin: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1.6 }, uReach: { value: 1 }, uAlpha: { value: 1 } },
+    vertexShader: VERT_UV,
+    fragmentShader: [
+      'uniform sampler2D uMap; uniform float uReveal; uniform vec2 uOrigin; uniform float uAspect; uniform float uReach; uniform float uAlpha; varying vec2 vUv;', NOISE2,
+      'void main(){',
+      '  vec3 c = texture2D(uMap, vUv).rgb;',
+      '  float a = uAlpha;',
+      '  if (uReveal < 1.0) {',
+      '    vec2 q = vUv * vec2(uAspect, 1.0), p = q - uOrigin * vec2(uAspect, 1.0);',
+      '    float d = length(p);',
+      '    float n = n2(q * 2.6 + 1.7) * 0.6 + n2(q * 8.0 + 5.1) * 0.22 + 0.09 * (1.0 + sin(atan(p.y, p.x) * 3.0 + 1.3));',
+      '    float edge = (uReveal * uReach * 1.5 + 0.02) * (0.7 + 0.5 * n) - d;',      // > 0 where the paper is wet
+      '    if (edge <= 0.0) discard;',
+      '    float rim = 1.0 - smoothstep(0.03, 0.2, edge);',
+      '    float g = dot(c, vec3(0.2126, 0.7152, 0.0722));',
+      '    vec3 rich = clamp(vec3(g) + (c - vec3(g)) * 2.4, 0.0, 1.0) * 0.7;',
+      '    c = mix(c, rich, rim * 0.9);',
+      '    a *= smoothstep(0.0, 0.015, edge);',
+      '  }',
+      '  gl_FragColor = vec4(c, a);',
+      '}'].join('\n'),
+    transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+  });
+}
 // Light the screen throws on the desk in front of it: a soft additive pool.
 export function poolMaterial(colour) {
   return new THREE.ShaderMaterial({

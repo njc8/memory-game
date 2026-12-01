@@ -24,7 +24,16 @@ if (game.cinema) game.cinema.update = place;
 if (game.walker) game.walker.update = () => {};
 game.controller.update = place; game.controller.placeCamera = place;
 if (game.interaction) game.interaction.update = () => {};
-if (game.desktop) game.desktop.update = () => {};
+// What the computer says it is showing is this proof's to say (lane D's page is held still and hidden):
+// 'island' wherever the live view is turned on, until the part that walks through the modes.
+let screenMode = 'island';
+{
+  const held = Object.create(game.desktop || {});
+  Object.defineProperty(held, 'screenMode', { get: () => screenMode, enumerable: true });
+  held.update = () => {};
+  game.desktop = held;
+}
+const say = mode => { screenMode = mode; game.bus.emit('desktop:screen', { mode }); };
 R.setLayer('office');
 try { if (game.layer !== 'office') game.layer = 'office'; } catch (e) { /* main.js may not have it */ }
 if (game.time) game.time.speed = 0;
@@ -149,6 +158,63 @@ haunt.leaves(0);
   await r;
 }
 haunt.live(false);
+
+phase('standing at the cooler');
+// ---- arrival 1 as someone standing at the water cooler sees it. Lane D does not draw its page for a player
+// on their feet (it would cover the chairs and screens in between), so the screen itself shows what the
+// computer is doing: lane R's mesh the dot, then the haunt's quad the island, blooming from the soak.
+{
+  await rest(0);
+  try { office.props.lightsOut(0.05); } catch (e) { out.notes.push('lightsOut: ' + e.message); }
+  let posture = 'standing';
+  const realWalker = game.walker, onFeet = Object.create(realWalker || {});
+  Object.defineProperty(onFeet, 'posture', { get: () => posture, enumerable: true });
+  onFeet.update = () => {};
+  game.walker = onFeet;
+  game.bus.emit('office:posture', { posture });
+  const c = office.spots.cooler, feet = c ? { x: c.x + room.right.x * 0.9 + room.fwd.x * 0.9, z: c.z + room.right.z * 0.9 + room.fwd.z * 0.9 } : inRoom(P(-3.2, -2.6, 0));
+  const eye = { x: feet.x, y: F + 1.62, z: feet.z }, mon = { x: room.monitor.x, y: room.monitor.y, z: room.monitor.z };
+  out.cooler = { metres: round(Math.hypot(eye.x - mon.x, eye.z - mon.z), 1) };
+  const look = async (name, wait, zoom) => { go(eye, mon, zoom ? 13 : 70); await snap(name, wait); return haunt.state.screen; };
+  const scr = () => haunt.state.screen;
+  say('dot'); haunt.live(true);
+  await sleep(900);
+  await look('h-15-cooler-1-dot', 200); await look('h-15-cooler-1-dot-close', 120, true);
+  out.checks.screenHiddenWhileDot = scr().shown === false && haunt.state.live === true && !!haunt.texture;
+  // the dot blooms: the island soaks through from the middle of the screen
+  say('island'); game.bus.emit('desktop:soak', { seconds: 4.5, u: 0.5, v: 0.5 });
+  const b1 = await look('h-15-cooler-2-bloom-a-close', 700, true);
+  const b2 = await look('h-15-cooler-2-bloom-b', 500); await look('h-15-cooler-2-bloom-b-close', 60, true);
+  const b3 = await look('h-15-cooler-2-bloom-c-close', 700, true);
+  out.cooler.reveals = [b1, b2, b3].map(q => round(q.reveal, 2));
+  out.checks.screenBlooms = b1.shown && b1.reveal > 0.05 && b1.reveal < b2.reveal && b2.reveal < b3.reveal && b3.reveal < 1;
+  await sleep(2400);
+  const open = await look('h-15-cooler-3-open', 100); await look('h-15-cooler-3-open-close', 60, true);
+  out.checks.screenOpensWhole = open.shown && open.reveal === 1 && open.blooming === false;
+  // sitting down mid-bloom finishes it at once (the page does the masking from the chair)
+  game.bus.emit('desktop:soak', { seconds: 4, u: 0.15, v: 0.85 });
+  await sleep(700);
+  const mid = scr().reveal;
+  posture = 'seated';
+  await sleep(120);
+  out.checks.sittingFinishesTheBloom = mid < 0.6 && scr().reveal === 1 && scr().shown;
+  posture = 'standing';
+  await sleep(4000);
+  // the mode leaves 'island': on your feet it fades in about 0.3 s, at the desk it is gone at once
+  say('work');
+  await sleep(110);
+  const fading = scr().alpha;
+  await sleep(380);
+  out.checks.fadesWhenStanding = fading > 0.2 && fading < 0.95 && scr().shown === false;
+  say('island'); await sleep(120);
+  posture = 'seated'; await sleep(80);
+  say('dark'); await sleep(60);
+  out.checks.goesAtOnceWhenSeated = scr().shown === false && scr().alpha === 0;
+  game.walker = realWalker;
+  game.bus.emit('office:posture', { posture: 'seated' });
+  haunt.live(false);
+  say('island');
+}
 
 phase('arrival 2 (pages)');
 // ---- stage 1 at rest, then arrival 2: the printer's pages

@@ -14,6 +14,9 @@
 //   live(on, view)                  the island, live, on your monitor's screen (renderer.islandView), from
 //                                   where the island player stands, or from the eye `view` {x, y, z, yaw,
 //                                   pitch} (island coordinates) when one is given
+//                                   live() renders the view; whether it shows on your screen is the
+//                                   computer's say (lane D's desktop:screen {mode}: only 'island'), and for
+//                                   a player on their feet it blooms from desktop:soak {seconds, u, v}
 //   texture                         the THREE.Texture of that view: finished display colours, so draw it as
 //                                   it is (unlit, no displayOut); screenMaterial() makes such a material
 //   leaves(rate)                    painted leaves drifting out of your screen, `rate` a second; 0 stops
@@ -37,8 +40,8 @@
 // Never horror: nothing here has a face to stare with, nothing comes for you, nothing flashes.
 import * as THREE from 'three';
 import { createOfficePaint } from '../render/officePaint.js';
-import { readRoom, findPath, roundPath, resample, bleedPlan, stageOf, smooth, clamp01, rng } from './haunt-room.js';
-import { screenMaterial, poolMaterial, wallMaterial, sunMaterial, fireflyMaterial } from './haunt-mesh.js';
+import { readRoom, findPath, roundPath, resample, bleedPlan, stageOf, screenRule, soakReach, smooth, clamp01, rng } from './haunt-room.js';
+import { screenMaterial, windowMaterial, poolMaterial, wallMaterial, sunMaterial, fireflyMaterial } from './haunt-mesh.js';
 import { horizonCanvas } from './haunt-art.js';
 import { createGrass, createThreads } from './haunt-grow.js';
 import { createLeaves, createPages } from './haunt-drift.js';
@@ -131,7 +134,7 @@ export function createHaunt(game, office) {
 
   // ---------------------------------------------------------------- the screen as a window
   const basis = new THREE.Matrix4(), vx = new THREE.Vector3(), vy = new THREE.Vector3(), vz = new THREE.Vector3();
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), view ? screenMaterial(view.texture) : new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), view ? windowMaterial(view.texture) : new THREE.MeshBasicMaterial({ color: 0x000000 }));
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), poolMaterial(new THREE.Vector3(0.46, 0.66, 0.42)));
   for (const o of [screen, pool]) { o.frustumCulled = false; o.visible = false; group.add(o); }
   screen.renderOrder = 3; pool.renderOrder = 4;
@@ -158,7 +161,32 @@ export function createHaunt(game, office) {
     if (liveOn) { refresh(); placeScreen(); }
     // lane R's other monitors show this texture from stage 5 on, whether or not yours does
     if (view) view.set(liveOn || stage >= 5, liveEye);
-    screen.visible = liveOn && !!view;
+    // whether the quad itself is drawn is the computer's say (showScreen, every frame)
+  }
+
+  // What the computer is showing (lane D): 'work' | 'dot' | 'dark' | 'island', said on the bus and kept at
+  // game.desktop.screenMode; null until some computer has said, and then the quad shows whenever live is on,
+  // as it always did. A soak (desktop:soak) is the island coming through: for a player on their feet, whose
+  // page lane D does not draw, the quad blooms from the soak's origin by itself.
+  let screenMode = null, bloom = null, quadAlpha = 0;
+  const win = view ? screen.material.uniforms : null;
+  const seatedNow = () => { const w = game && game.walker; return !w || w.posture !== 'standing'; };
+  function showScreen(dt) {
+    const dk = game && game.desktop;
+    if (dk && typeof dk.screenMode === 'string') screenMode = dk.screenMode;
+    if (bloom) { bloom.t += dt; if (bloom.t >= bloom.dur) bloom = null; }
+    const seated = seatedNow(), r = screenRule({ live: liveOn && !!view, mode: screenMode, seated, bloom });
+    if (r.show) quadAlpha = 1;
+    else quadAlpha = seated ? 0 : Math.max(0, quadAlpha - dt / 0.3);       // on your feet it fades; at the desk the page has it
+    screen.visible = quadAlpha > 0.004 && !!view;
+    if (win && screen.visible) {
+      win.uAlpha.value = quadAlpha;
+      if (r.show) {
+        win.uReveal.value = r.reveal;
+        if (bloom && r.reveal < 1) { const m = room.monitor, asp = m.w / m.h; win.uOrigin.value.set(bloom.u, bloom.v); win.uAspect.value = asp; win.uReach.value = soakReach(bloom.u, bloom.v, asp); }
+      }
+    }
+    return r;
   }
 
   // ---------------------------------------------------------------- light: the far wall, the sun, fireflies
@@ -350,7 +378,10 @@ export function createHaunt(game, office) {
     shown.flies = toward(shown.flies, want.flies, 0.4, dt);
     shown.wall = toward(shown.wall, want.wall, 0.5, dt);
     shown.sun = toward(shown.sun, want.sun, 1.4, dt);
-    shown.pool = toward(shown.pool, liveOn ? 1 : 0, liveOn ? 0.3 : 1.5, dt);      // the picture takes a few seconds to bloom
+    // the screen's light on the desk comes with the picture: with the bloom when you can see it open, over a
+    // few seconds when the page is masking it
+    const scr = showScreen(dt);
+    shown.pool = toward(shown.pool, scr.show ? scr.reveal : 0, scr.show && scr.reveal >= 1 ? 0.3 : 1.5, dt);
     // (the night's things give way to the morning as the sunlight rises)
     const fv = shown.flies * (1 - 0.75 * shown.sun) * (1 - smooth(0.02, 0.3, peel)) * (placed ? 0 : 1);
     flyPoints.visible = fv > 0.004 && flies.length > 0;
@@ -376,6 +407,13 @@ export function createHaunt(game, office) {
     stats.frames++;
   }
 
+  if (bus && typeof bus.on === 'function') {
+    bus.on('desktop:screen', e => { if (e && typeof e.mode === 'string') screenMode = e.mode; });
+    bus.on('desktop:soak', e => {
+      const sec = e && Number(e.seconds);
+      bloom = sec > 0 ? { t: 0, dur: sec, u: clamp01(e.u == null ? 0.5 : e.u), v: clamp01(e.v == null ? 0.5 : e.v) } : null;
+    });
+  }
   // The story cuts to the island with the office gone (the ending): wherever the sheep had got to on its
   // way out, it is one of the island's sheep from here. (A dive into the game mid-story leaves it be.)
   if (bus && typeof bus.on === 'function') bus.on('layer', e => { if (e && e.layer === 'game' && handed && sheep.visible) sheep.join(); });
@@ -400,7 +438,7 @@ export function createHaunt(game, office) {
     get room() { return room; },
     get state() {
       return {
-        stage, live: liveOn, liveEye, leaves: leaves.count, leafRate: leaves.rate, pages: pages.count, printing: pages.running, grass: grass.grown, growing: grass.growing,
+        stage, live: liveOn, liveEye, screen: { mode: screenMode, shown: screen.visible, reveal: win ? win.uReveal.value : 1, alpha: quadAlpha, blooming: !!bloom }, leaves: leaves.count, leafRate: leaves.rate, pages: pages.count, printing: pages.running, grass: grass.grown, growing: grass.growing,
         tufts: grass.tufts.length, sheep: sheep.mode, sheepAt: sheep.visible ? sheep.pos : null, fireflies: shown.flies, wallGlow: shown.wall, sunlight: shown.sun,
         threads: threads.count, jobs: [...jobs.keys()], holding: map.holding, inMeadow: grass.moved,
       };
