@@ -93,7 +93,7 @@ function fakeMgr(localId = null) {
     remove(id) { const e = by.get(id); if (!e) return false; by.delete(id); list.splice(list.indexOf(e), 1); return true; },
     fx: {},
   };
-  for (const k of ['hurt', 'died', 'sheared', 'named', 'down', 'up']) mgr.fx[k] = e => events.push([k, e.id]);
+  for (const k of ['hurt', 'died', 'burst', 'sheared', 'named', 'down', 'up']) mgr.fx[k] = e => events.push([k, e.id]);
   return mgr;
 }
 
@@ -114,6 +114,50 @@ test('snapshot: the host creatures as plain rounded data, players left out', () 
   assert.equal(snap[1].name, null);
   assert.equal(snap[2].pitch, -0.33);
   assert.doesNotThrow(() => JSON.parse(JSON.stringify(snap)));
+});
+
+test('snapshot: the four night kinds survive the round trip, with a spider\'s leap and a blot\'s swell', () => {
+  const host = fakeMgr();
+  const z = host.spawn('zombie', 1, 30, 1), k = host.spawn('skeleton', 2, 30, 2);
+  const sp = host.spawn('spider', 3.456, 30, 3), b = host.spawn('blot', 4, 30.5, 4.321);
+  Object.assign(sp, { leap: 0.6349, state: 'crouch', yaw: 0.5 });
+  Object.assign(b, { swell: 0.5051, state: 'swell', health: 4 });
+  const snap = JSON.parse(JSON.stringify(snapshotOf(host.list)));
+  assert.deepEqual(snap.map(s => s.type), ['zombie', 'skeleton', 'spider', 'blot']);
+  assert.deepEqual(snap[2], { id: sp.id, type: 'spider', x: 3.46, y: 30, z: 3, yaw: 0.5, health: 10, state: 'crouch', name: null, leap: 0.63 });
+  assert.deepEqual(snap[3], { id: b.id, type: 'blot', x: 4, y: 30.5, z: 4.32, yaw: 0, health: 4, state: 'swell', name: null, swell: 0.51 });
+  assert.ok(!('leap' in snap[0]) && !('swell' in snap[0]) && !('leap' in snap[3]) && !('swell' in snap[2]), 'each kind carries only its own number');
+  // a client mirrors them
+  const client = fakeMgr('me');
+  assert.deepEqual(applyEntities(client, snap, 1.0), { created: 4, removed: 0 });
+  const csp = client.get(sp.id), cb = client.get(b.id);
+  assert.ok(csp.puppet && cb.puppet && client.get(z.id).type === 'zombie' && client.get(k.id).type === 'skeleton');
+  assert.deepEqual([csp.type, csp.leap, csp.state, csp.health], ['spider', 0.63, 'crouch', 10]);
+  assert.deepEqual([cb.type, cb.swell, cb.state, cb.health], ['blot', 0.51, 'swell', 4]);
+  assert.deepEqual(snapshotOf(client.list), snap, 'and what the client holds is what the host sent');
+  // the next snapshot moves the numbers; junk never reaches the eye
+  sp.leap = 1; sp.state = 'leap'; b.swell = 0.9;
+  applyEntities(client, JSON.parse(JSON.stringify(snapshotOf(host.list))), 1.1);
+  assert.deepEqual([csp.leap, csp.state, cb.swell], [1, 'leap', 0.9]);
+  applyEntities(client, snap.map(s => ({ ...s, leap: 'high', swell: 7 })), 1.2);
+  assert.deepEqual([csp.leap, cb.swell], [0, 1]);
+  assert.equal(client.events.filter(([name]) => name !== 'hurt').length, 0);
+});
+
+test('snapshot: a blot that went off tells the client to splash; one that was beaten only dies', () => {
+  const host = fakeMgr(), client = fakeMgr('me');
+  const went = host.spawn('blot', 1, 30, 1), beaten = host.spawn('blot', 5, 30, 5);
+  went.swell = 0.8;
+  applyEntities(client, snapshotOf(host.list), 0);
+  Object.assign(went, { swell: 1, burst: true, dying: true, health: 0 });
+  Object.assign(beaten, { swell: 0, dying: true, health: 0 });
+  const snap = snapshotOf(host.list);
+  assert.deepEqual([snap[0].state, snap[0].swell, snap[0].burst], ['dying', 1, true]);
+  assert.ok(snap[1].state === 'dying' && !('burst' in snap[1]));
+  applyEntities(client, snap, 0.1);
+  applyEntities(client, snap, 0.2);                        // the same news twice is still one burst
+  assert.deepEqual(client.events, [['burst', went.id], ['died', went.id], ['died', beaten.id]]);
+  assert.equal(client.get(went.id).swell, 1, 'drawn full as it goes');
 });
 
 // ------------------------------------------------------------------ applying snapshots

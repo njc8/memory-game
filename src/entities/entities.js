@@ -13,6 +13,10 @@
 //     spawner off; upsertPlayer / removePlayer keep one model per remote player, entity id 'player:<id>'
 //     everywhere (sync.js), so damage('player:<id>') hurts that player even where no model exists (the host).
 //
+// Phase 4 (lane E2): the spider and the blot (ai.js decides, this file carries it out). A blot's burst emits
+// entity:burst {x, y, z} on the bus, on the host and, from the snapshot, on every client: the net does not
+// need to replay it.
+//
 // Entities are plain data (multiplayer will send {id, type, x, y, z, yaw, health, state} snapshots):
 //   { id: 'e17', type, body (makeBody), yaw, health, maxHealth, state, stateT, target, mesh: null,
 //     hurtTime, ...type fields (wool, shorn for sheep; name, scarf, playerId for players; vel, life for
@@ -350,15 +354,20 @@ export function createEntities(game, opts = {}) {
   // that falls off with distance and throws players back, and the colour blotted out of the ground around
   // it. Then it is gone, and since nobody beat it its death names no one. It never touches a block.
   function burst(e, T, players) {
-    const p = e.body.pos, at = { x: p.x, y: p.y + e.body.h * 0.5, z: p.z };
-    e.swell = 1;
-    bus.emit('entity:burst', { x: at.x, y: at.y, z: at.z });
+    e.swell = 1; e.burst = true;          // the snapshot carries both, so a client's mirror splashes it too
+    const at = splash(e, T);
     for (const h of burstHits(T, at, players, { x: -Math.sin(e.yaw), z: -Math.cos(e.yaw) })) {
       game.authority.damagePlayer(h.id, h.amount, { type: e.type, dir: h.dir });
     }
+    die(e, null);
+  }
+  // What a burst leaves on this screen (the host's own, or a client's copy of it): the event and the erased colour.
+  function splash(e, T) {
+    const p = e.body.pos, at = { x: p.x, y: p.y + e.body.h * 0.5, z: p.z };
+    bus.emit('entity:burst', { x: at.x, y: at.y, z: at.z });
     const memory = game.renderer && game.renderer.memory;
     if (memory && typeof memory.erase === 'function') memory.erase(at.x, at.z, T.blotOut);
-    die(e, null);
+    return at;
   }
 
   function updateArrow(e, dt, players) {
@@ -452,6 +461,7 @@ export function createEntities(game, opts = {}) {
     fx: {
       hurt(e) { e.hurtTime = now(); const p = e.body.pos; sound('mob:hurt', p.x, p.y + e.body.h * 0.6, p.z); },
       died(e) { deathPuff(e); },
+      burst(e) { splash(e, TYPES[e.type]); },       // the host's blot went off: the blow itself comes through the authority
       sheared(e) { const p = e.body.pos; view.particles.tufts(p.x, p.y + 0.85, p.z, WOOL_HEX[e.wool] || '#f2eee6', 14); sound('mob:sheep', p.x, p.y + 1, p.z); },
       // The new name is already on e (from the snapshot). The net replays the host's own entity:named, with
       // its author, so announcing it again here would fire it twice on a client.

@@ -554,3 +554,27 @@ test('manager: a spider caught in the air at dawn comes down while it dissolves,
   assert.equal(st.E.list.length, 0);
   assert.deepEqual(st.events, [], 'and the dawn hurt no one and burst nothing');
 });
+
+test('manager: a client mirroring the host sees the swell rise and the burst splash, and takes no blow of its own', () => {
+  const host = stage(), client = stage({ at: [8.5, 8.5] });
+  const b = host.put('blot', 18.5, 16.5), sp = host.put('spider', 16.5, 21.5);
+  let seenSwell = 0, seenLeap = 0;
+  host.run(4, () => {
+    client.E.applySnapshot(JSON.parse(JSON.stringify(host.E.snapshot())));
+    client.clock += DT;
+    client.E.update(DT);
+    const cb = client.E.get(b.id), cs = client.E.get(sp.id);
+    if (cb) seenSwell = Math.max(seenSwell, cb.swell);
+    if (cs) seenLeap = Math.max(seenLeap, cs.leap);
+    return host.of('entity:died').length > 0 && !host.E.get(b.id);
+  });
+  assert.equal(client.E.mirroring, true);
+  assert.ok(seenSwell > 0.9, 'the client drew the blot swelling: ' + seenSwell);
+  assert.equal(seenLeap, 1, 'and the spider crouching and jumping');
+  assert.equal(host.of('entity:burst').length, 1);
+  assert.deepEqual(client.events.map(([k]) => k), ['entity:burst'], 'one splash on the client, and nothing else: the host owns the blow');
+  assert.ok(Math.abs(client.of('entity:burst')[0].x - host.of('entity:burst')[0].x) < 0.5);
+  assert.equal(client.erased.length, 1, 'its own colour is blotted out too');
+  assert.equal(client.me.health, 20);
+  assert.equal(client.edits, 0);
+});
