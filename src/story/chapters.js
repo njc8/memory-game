@@ -158,10 +158,8 @@ export const STORY = {
     budget: 2500,                // route cells searched per frame while a route is being found
     offRoute: 8, offFor: 2, rerouteEvery: 4,
   },
-  // chapter 3: the ring that shows where the torch goes, round the middle of your house, is this wide
-  // (metres). fillSplash is no longer read (there are no sketched cells to fill since phase 5); it stays
-  // only while tests/story-chapters.test.js pins it, and goes with that line.
-  fillSplash: 1.2, placeRing: 0.6,
+  // chapter 3: the ring that shows where the torch goes, round the middle of your house, is this wide (metres)
+  placeRing: 0.6,
   // chapter 4: the painted path leads back to your house (or the yard) once you have wandered this far from it
   houseCall: 24,
   // chapter 4: the horde comes when the wooden sword is first held, or this many seconds in if it never is

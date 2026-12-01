@@ -265,8 +265,7 @@ test('the fight\'s night: dusk falls to deep night, holds with the moon near its
   assert.ok(STORY.houseCall > FIGHT.ring[1], 'the path back shows only beyond where the horde appears');
 });
 
-test('the old house and the mine: the small numbers of chapters 3 and 5', () => {
-  assert.equal(STORY.fillSplash, 1.2);
+test('your house and the mine: the small numbers of chapters 3 and 5', () => {
   assert.equal(STORY.placeRing, 0.6);
   assert.ok(STORY.mineNear > STORY.chestNear && STORY.mineLevel > 0 && STORY.mineLevel < STORY.mineNear);
   // chapter 3 still holds at golden hour, and chapter 5 is the next morning
