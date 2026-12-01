@@ -10,6 +10,8 @@ import {
 // facts with a set of remembered keys
 const facts = (o = {}, remembered = []) => ({ has: k => remembered.includes(k), held: null, holdsBlock: false, ...o });
 const idOf = (ch, f) => { const s = currentStep(ch, f); return s ? s.id : null; };
+// the two long dashes the player never reads (by character code, so this file has none either)
+const LONG_DASH = new RegExp('[' + String.fromCharCode(0x2013, 0x2014) + ']');
 
 // ---------------------------------------------------------------- the words
 
@@ -46,7 +48,7 @@ test('every step is {id, text, keys}: one plain sentence, keycaps we can draw, n
     assert.equal(new Set(list.map(s => s.id)).size, list.length, 'ids are unique in chapter ' + ch);
     for (const s of list.concat([SCROLL])) {
       assert.match(s.text, /^[A-Z].*\.$/, s.text);
-      assert.ok(!s.text.includes('—') && !s.text.includes('–'), 'no long dash: ' + s.text);
+      assert.ok(!LONG_DASH.test(s.text), 'no long dash: ' + s.text);
       assert.ok(s.text.length <= 80, 'short enough for one line: ' + s.text);
       assert.ok(Array.isArray(s.keys) && s.keys.length >= 1 && s.keys.every(k => caps.has(k)), 'keys of ' + s.id);
     }
