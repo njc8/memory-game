@@ -76,7 +76,7 @@ Multiplayer's flat world is untouched.
 - **Splitting one working tree into several commits** in a shared worktree: save the final files outside it, write each intermediate state from them by exact removals, test, commit with explicit paths, repeat.
 
 ## Proof
-- `node --test 'tests/*.test.js'`: 951 tests, 950 pass. The one failure is `tests/office-props.test.js` ("everything but your own desk goes down with the floor"), another lane's file with uncommitted changes at the time. `tests/gen*.test.js`: 290 of 290.
+- `node --test 'tests/*.test.js'`: 952 tests, 952 pass, with the other lanes' work in the tree. (One run before it had a single failure in `tests/office-props.test.js`, another lane's file in the middle of an edit; it was green by the next run.) `tests/gen*.test.js`: 290 of 290.
 - Sweep, scratch copies with 101 other seeds: `gen-story` 1113 of 1113; `gen-mine` 1111 of 1114 (the three old ones above).
 - Generation: node, 80 seeds, median 99 ms, max 164 ms; headless Chrome 138, 158 and 172 ms on three islands; the `ruin` phase rounds to 0 ms. Budget 2500 ms.
 - Smoke (`tests/gen-smoke.js`, seed 1556162409): boot 750 ms, 61 fps, no page errors. `tests/gen-mine-smoke.js` (seed 1653666706): boot 735 ms, 61 fps, no page errors, the sign's words show.
