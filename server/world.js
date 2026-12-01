@@ -40,7 +40,7 @@ const noView = () => ({
   sync() {},
 });
 
-export function createWorld({ relay, storage = null, pvp = false, log = console.log, tickMs = 50, saveEvery = 30, launch = '?mode=multiplayer' } = {}) {
+export function createWorld({ relay, storage = null, pvp = true, log = console.log, tickMs = 50, saveEvery = 30, launch = '?mode=multiplayer' } = {}) {
   const say = (...a) => { if (log) log('[world]', ...a); };
   const config = configFor(parseLaunch(launch), { server: true });
   config.creative.pvp = !!pvp;

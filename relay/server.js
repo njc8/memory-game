@@ -6,13 +6,13 @@
 // page that chooses Multiplayer joins, in this same process: room 'WORLD' (see "A host in this process").
 //
 //   npm run serve                          http://0.0.0.0:8080, rooms at ws://<host>:8080/relay
-//   node relay/server.js --port 8205 --host 127.0.0.1 [--root <dir>] [--data <dir>] [--pvp] [--no-world] [--quiet]
-//   PORT=8080 HOST=0.0.0.0 DATA_DIR=<dir> PVP=on ALLOWED_ORIGINS=https://a.example,https://b.example node relay/server.js
+//   node relay/server.js --port 8205 --host 127.0.0.1 [--root <dir>] [--data <dir>] [--no-pvp] [--no-world] [--quiet]
+//   PORT=8080 HOST=0.0.0.0 DATA_DIR=<dir> PVP=off ALLOWED_ORIGINS=https://a.example,https://b.example node relay/server.js
 // WebSockets are taken only from pages on this server, on localhost, on DEFAULT_ORIGINS, and on --origins
 // (ALLOWED_ORIGINS, comma separated); a page anywhere else is refused with 403 (see originAllowed).
 // --data (DATA_DIR) is where the world's save is written: every 30 s while anyone plays, when the last player
-// leaves, and on SIGTERM / SIGINT (default <root>/.data, which is never served). --pvp (PVP=on) lets players
-// hurt each other in the shared world; it is off by default, since strangers share it. --no-world: the relay
+// leaves, and on SIGTERM / SIGINT (default <root>/.data, which is never served). --no-pvp (PVP=off) stops players
+// hurting each other in the shared world; fighting is on by default. --no-world: the relay
 // alone, as before.
 //
 // Wire format (both directions, every frame). The route says where a frame goes or where it came from:
@@ -410,7 +410,8 @@ if (isMain) {
   const host = String(a.host || process.env.HOST || '0.0.0.0');
   const root = a.root ? path.resolve(String(a.root)) : path.resolve(HERE, '..');
   const dir = path.resolve(String(a.data || process.env.DATA_DIR || path.join(root, '.data')));
-  const pvp = !!a.pvp || /^(1|on|true|yes)$/i.test(String(process.env.PVP || ''));
+  // fighting is on unless the command line or PVP says off
+  const pvp = !a['no-pvp'] && !/^(0|off|false|no)$/i.test(String(process.env.PVP || ''));
   const log = a.quiet ? null : console.log;
   const more = String(a.origins || process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
   const relay = createRelay({ port, host, root, log, origins: [...DEFAULT_ORIGINS, ...more] });

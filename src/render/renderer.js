@@ -26,6 +26,7 @@ import { createEffects } from './effects.js';
 import { createSketch } from './sketch.js';
 import { createGlow } from './glow.js';
 import { createColourLevel, paintAround } from './colour.js';
+import { createMsaa } from './msaa.js';
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const WARM = new THREE.Color('#ffb45e');
@@ -61,7 +62,8 @@ export function createRenderer(game, canvas) {
   camera.rotation.order = 'YXZ';
   const handScene = new THREE.Scene();
   const handCamera = new THREE.PerspectiveCamera(70, 1, 0.01, 10);
-  const rt = new THREE.WebGLRenderTarget(4, 4, { samples: 4 });
+  // the world and the hand are drawn into one multisampled target, resolved once a frame (msaa.js)
+  const msaa = createMsaa(gl, 4);
 
   // ---------------------------------------------------------------- lights
   const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 1);
@@ -86,7 +88,7 @@ export function createRenderer(game, canvas) {
   memU.uMem.value = memTex;
   const sky = createSky(palette.paper, memU.uTime);
   scene.add(sky.mesh);
-  const post = createPost(rt.texture, memU.uTime, reduceMotion);
+  const post = createPost(msaa.texture, memU.uTime, reduceMotion);
 
   // ---------------------------------------------------------------- the office layer (story mode)
   // Its own uniforms (the same shader code as the island's materials): no paint around the camera, no
@@ -140,6 +142,7 @@ export function createRenderer(game, canvas) {
   viewRT.texture.generateMipmaps = true;                 // the far monitors show it small
   viewRT.texture.minFilter = THREE.LinearMipmapLinearFilter;
   viewRT.texture.name = 'island-view';
+  gl.properties.get(viewRT).__ignoreDepthValues = true;   // three resolves its colour only: its depth is never read
   const viewCam = new THREE.PerspectiveCamera(R.fov, VIEW.w / VIEW.h, 0.05, 600);
   viewCam.rotation.order = 'YXZ';
   const viewStats = { ms: 0, maxMs: 0, calls: 0, triangles: 0, frames: 0 };
@@ -296,8 +299,8 @@ export function createRenderer(game, canvas) {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
     gl.setSize(w, h, false);
     const pw = Math.max(1, Math.floor(w * dpr)), ph = Math.max(1, Math.floor(h * dpr));
-    rt.setSize(pw, ph);
-    post.uniforms.uRes.value.set(pw, ph);
+    msaa.setSize(pw, ph);
+    post.setSize(gl, pw, ph);
     camera.aspect = handCamera.aspect = w / h;
     camera.updateProjectionMatrix();
     handCamera.updateProjectionMatrix();
@@ -373,7 +376,7 @@ export function createRenderer(game, canvas) {
       if (!query) { query = ctx.createQuery(); ctx.beginQuery(timer.TIME_ELAPSED_EXT, query); queryOpen = true; }
     }
     if (layer === 'office' && viewOn && me && (viewTick++ & 1) === 0) renderView();
-    gl.setRenderTarget(rt);
+    gl.setRenderTarget(msaa.target);
     if (layer === 'office') {
       // the island first when it shows around the peeling office, then the office over it, depth kept
       // (a Color background would clear the target even with autoClear off)
@@ -398,6 +401,7 @@ export function createRenderer(game, canvas) {
       gl.render(handScene, handCamera);
       gl.autoClear = true;
     }
+    msaa.resolve();
     gl.setRenderTarget(null);
     gl.render(post.scene, post.camera);
     if (queryOpen) { ctx.endQuery(timer.TIME_ELAPSED_EXT); queryOpen = false; }

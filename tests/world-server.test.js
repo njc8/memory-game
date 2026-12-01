@@ -21,7 +21,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'memory-world-'));
 
 // A relay, the shared world inside it, and node clients that join it by name.
-async function shared({ dir = null, pvp = false, saveEvery = 30 } = {}) {
+async function shared({ dir = null, pvp = true, saveEvery = 30 } = {}) {
   const relay = createRelay({ port: 0, host: '127.0.0.1', log: null, heartbeatMs: 60000 });
   await relay.listen();
   const url = `ws://127.0.0.1:${relay.port}/relay`;
@@ -64,7 +64,7 @@ test('the shared world boots in node with no browser, and two players join it by
     const host = s.world.game;
     assert.equal(host.localPlayer, null, 'no player of its own');
     assert.equal(host.net.room, WORLD_ROOM);
-    assert.equal(host.config.creative.pvp, false, 'fighting is off by default');
+    assert.equal(host.config.creative.pvp, true, 'fighting is on by default');
     const sam = await s.join('Sam'), kim = await s.join('Kim');
     assert.ok(sameWorld(host, sam) && sameWorld(sam, kim), 'both have the world exactly');
     assert.deepEqual(host.net.players.map(p => p.name), ['Sam', 'Kim']);
@@ -139,11 +139,13 @@ test('a new server on the same disk brings the world back: the builds, and each 
   } finally { await b.end(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the world can let players fight when the server says so', async () => {
-  const s = await shared({ pvp: true });
-  try {
-    assert.equal(s.world.game.config.creative.pvp, true);
-  } finally { await s.end(); }
+test('fighting is on by default, and the server can turn it off', async () => {
+  for (const pvp of [false, true]) {
+    const s = await shared({ pvp });
+    try {
+      assert.equal(s.world.game.config.creative.pvp, pvp);
+    } finally { await s.end(); }
+  }
 });
 
 test('node relay/server.js runs the world, writes it on SIGTERM, and says where everything is', async () => {

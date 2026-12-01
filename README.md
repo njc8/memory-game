@@ -42,7 +42,7 @@ Type your name once (this browser remembers it) and you are in; old links (`?mod
 
 It is one flat world where everything is already remembered: breaking is near-instant, a double tap of Space flies, there are animals and day and night but no night monsters, and nobody ever loses their satchel.
 What anyone builds stays for everyone, and each player's satchel is kept by name, so coming back under the same name brings it back.
-Players cannot hurt each other, since strangers share the world (the server can allow it: `PVP=on`).
+Players can fight each other; nobody ever loses their satchel (the server can turn fighting off: `PVP=off`).
 
 ### Where the world lives
 
@@ -78,7 +78,7 @@ Pages on other sites cannot connect to the server; to allow one, add it to `ALLO
 
 `npm run serve` runs the same server on your computer, with its own shared world: open `http://localhost:8080/` and choose **Multiplayer**.
 Pages it serves use its own relay; it prints its address on the network too, so others on the same Wi-Fi can open it (`http://192.168.1.20:8080/`).
-The world is saved in `.data/` next to the game (`--data <dir>` to put it elsewhere); `--pvp` lets players fight, `--no-world` runs the relay alone.
+The world is saved in `.data/` next to the game (`--data <dir>` to put it elsewhere); `--no-pvp` stops players fighting, `--no-world` runs the relay alone.
 `&relay=wss://<server>` points any page at another server, and `&relay=loopback` connects pages of one browser with no server at all (for tests).
 
 How it works, the protocol and the relay's rooms are in `docs/MULTIPLAYER.md`.

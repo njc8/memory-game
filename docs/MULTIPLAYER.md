@@ -17,7 +17,7 @@ README.md "Multiplayer" has the short version and the deploy steps.
   It hosts with the game's own `src/net/host.js`, which has no player of its own here (`game.localPlayer` is null).
 - **Browsers are always clients.** Nobody's tab has to stay open, and no page can host.
 - **It runs only while someone is there.** With nobody connected the world stands still and costs nothing.
-- **Fighting is off** unless the server says so (`--pvp`, `PVP=on`); the rule reaches every page in the welcome (`rules.pvp`).
+- **Fighting is on** unless the server says otherwise (`--no-pvp`, `PVP=off`); the rule reaches every page in the welcome (`rules.pvp`).
 
 ## Keeping the world
 
