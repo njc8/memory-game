@@ -64,9 +64,11 @@ try {
   if (R.setColorLevel) R.setColorLevel(1, { instant: true });
   const r2 = v => Math.round(v * 100) / 100;
   // The world is new on every boot, and a spider will not leap at someone far above or below it: stand the
-  // player at one end of the nearest strip of level open ground, three cells wide and ten long, looking along it.
+  // player at one end of the nearest strip of level open ground, three cells wide and ten long, looking along
+  // it, and a block clear of the desk left in the meadow (nothing leaps through its chair).
   const strip = (() => {
-    const level = (x, z, y) => { if (W.topY(x, z) !== y) return false; const b = BLOCKS[W.get(x, y, z)]; return b.solid && b.sound !== 'leaf'; };
+    const desk = (x, z) => (W.boxes || []).some(q => x + 2 > q.x0 && x - 1 < q.x1 && z + 2 > q.z0 && z - 1 < q.z1);
+    const level = (x, z, y) => { if (W.topY(x, z) !== y || desk(x, z)) return false; const b = BLOCKS[W.get(x, y, z)]; return b.solid && b.sound !== 'leaf'; };
     const cx = Math.floor(sp.x), cz = Math.floor(sp.z), cells = [];
     for (let dz = -48; dz <= 48; dz++) for (let dx = -48; dx <= 48; dx++) cells.push([Math.hypot(dx, dz), cx + dx, cz + dz]);
     cells.sort((a, b) => a[0] - b[0]);
