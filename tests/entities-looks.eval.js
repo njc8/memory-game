@@ -163,6 +163,44 @@ await snap('death-puff-night');
 flow = 1;
 await sleep(1200);
 
+// ---------------------------------------------------------------- in real play: the behaviour drives the looks
+// No puppets here: lane E2's own spider crouches and leaps at you, and its own blot swells and bursts.
+out.play = {};
+{
+  clear();
+  await lookFrom(at(-6, 0), at(0, 0), G + 0.5);
+  const frame = () => new Promise(r => requestAnimationFrame(() => r()));
+  const until = async (test, ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { if (test()) return true; await frame(); } return false; };
+  const health = me.health;
+  const a = at(-1.5, 0.5);
+  const spider = E.spawn('spider', a.x, floorY(a.x, a.z), a.z, { yaw: facing });
+  let crouch = 0;
+  const seen = () => { if (spider.state !== 'leap') crouch = Math.max(crouch, spider.look.arm); };
+  tasks.add(seen);
+  const leapt = await until(() => spider.state === 'leap', 6000);
+  tasks.delete(seen);
+  await snap('play-spider-leap');
+  out.play.spider = { leapt, deepestCrouch: +crouch.toFixed(2), flung: +spider.look.fling.toFixed(2) };
+  await until(() => spider.state !== 'leap', 3000);
+  E.remove(spider.id);
+
+  const b = at(-4, 0);
+  let burst = null;
+  const off = game.bus.on('entity:burst', ev => { burst = ev; });
+  const live0 = P.live;
+  const blot = E.spawn('blot', b.x, floorY(b.x, b.z), b.z, { yaw: facing });
+  await until(() => blot.swell > 0.55, 6000);
+  await snap('play-blot-swelling');
+  const burstSeen = await until(() => burst, 6000);
+  await sleep(160); flow = 0; await sleep(60);
+  await snap('play-blot-burst');
+  out.play.blot = { burst: burstSeen, at: burst && { x: +burst.x.toFixed(2), y: +burst.y.toFixed(2), z: +burst.z.toFixed(2) }, particles: P.live - live0, healthLost: health - me.health };
+  flow = 1;
+  off();
+  me.health = health;
+  await sleep(1500);
+}
+
 // ---------------------------------------------------------------- forty at once
 clear();
 await light(DAY);
