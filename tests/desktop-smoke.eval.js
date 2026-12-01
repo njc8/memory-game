@@ -135,6 +135,11 @@ hitClick($('.dk-mail .dk-btn', screenEl));
 await sleep(200);
 out.checks.markAll = $('.dk-mail .dk-status', screenEl).textContent;
 out.checks.noFocusKept = !screenEl.contains(document.activeElement);
+// the page is hidden on a quad that is not really in view: the monitor almost in the plane of the eye (its far
+// side thousands of pixels away), or off the edge of the view
+const FLUNG_QUAD = [{ x: 1100, y: 300 }, { x: 14000, y: -4000 }, { x: 14000, y: 5000 }, { x: 1100, y: 620 }];
+const hiddenOn = async q => { desk.setQuad(q); await sleep(120); const v = getComputedStyle(screenEl).visibility; desk.setQuad(Q); await sleep(120); return v; };
+out.checks.hiddenWhenNotInView = await hiddenOn(FLUNG_QUAD) + ',' + await hiddenOn([{ x: 1400, y: 300 }, { x: 2000, y: 300 }, { x: 2000, y: 700 }, { x: 1400, y: 700 }]) + ' -> ' + getComputedStyle(screenEl).visibility;
 
 // ---------------------------------------------------------------- the mandatory movement break
 step = 'the mandatory movement break';
@@ -404,6 +409,7 @@ const fin = desk.showGameWindow('final');
 await until(() => desk.debug.soaking, 3000);
 await sleep(1500);
 await shot('d-32-final-bloom-mid');
+out.checks.hiddenMidArrival = desk.debug.soaking + ' ' + await hiddenOn(FLUNG_QUAD) + ' -> ' + getComputedStyle(screenEl).visibility;
 await fin;
 await sleep(200);
 out.checks.finalOffice = desk.gameWindow;

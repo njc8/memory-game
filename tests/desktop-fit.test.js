@@ -63,6 +63,57 @@ test('usable accepts a convex clockwise quad and refuses folded, mirrored or tin
   assert.ok(!usable([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]), 'tiny');
 });
 
+test('given the view, usable also wants the quad on screen, not flung far outside it, and not edge-on', () => {
+  const view = { w: 1280, h: 800, aspect: 1.6 };
+  const rect = (x, y, w, h) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+  assert.ok(usable(rect(330, 170, 620, 390), view), 'the monitor from the chair');
+  assert.ok(usable(rect(0, 0, 1280, 800), view), 'the whole view (the page over the live game)');
+  assert.ok(usable(rect(-300, -200, 1880, 1200), view), 'bigger than the view (the dive into the screen)');
+  assert.ok(usable(rect(1200, 300, 620, 390), view), 'half off the right edge is still in view');
+  assert.ok(!usable(rect(1300, 300, 620, 390), view), 'wholly off the right edge');
+  assert.ok(!usable(rect(300, -500, 620, 390), view), 'wholly above the view');
+  // one side many thousands of pixels away: the monitor is almost in the plane of the eye
+  assert.ok(!usable([{ x: 1100, y: 300 }, { x: 14000, y: -4000 }, { x: 14000, y: 5000 }, { x: 1100, y: 620 }], view), 'flung out');
+  assert.ok(usable([{ x: 900, y: 300 }, { x: 3000, y: -200 }, { x: 3000, y: 1100 }, { x: 900, y: 620 }], view), 'a hard angle, but still drawable');
+  // seen from the side, from across the room: a sliver
+  assert.ok(!usable(rect(600, 300, 12, 200), view), 'edge-on');
+  assert.ok(usable(rect(600, 300, 60, 200), view), 'steep, but readable as a screen');
+  // without a view the old rule holds (tests, and callers that pin the quad themselves)
+  assert.ok(usable(rect(1300, 300, 620, 390)));
+});
+
+test('a head turned as far as the chair allows hides the page before the screen\'s far side runs off to infinity', async () => {
+  const { projectPoint, NEAR_EYE } = await import('../src/office/desktop-fit.js');
+  const vw = 1280, vh = 800, f = 1 / Math.tan((35 * Math.PI) / 180), near = 0.05, far = 200;
+  const proj = [f / (vw / vh), 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0];
+  // the eye at the origin, the monitor 0.75 m straight ahead of the chair; the head turns left by `deg`
+  const monitor = { x: 0, y: 0, z: -0.75, w: 0.96, h: 0.6, normal: { x: 0, y: 0, z: 1 } };
+  const quadAt = deg => {
+    const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    const view = [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1];
+    const pts = monitorCorners(monitor, { x: 0, y: 0, z: 0 }).map(p => projectPoint(view, proj, p, vw, vh));
+    return { pts, ok: pts.every(p => p.visible && p.w >= NEAR_EYE) && usable(pts, { w: vw, h: vh, aspect: 1.6 }) };
+  };
+  const ahead = quadAt(0);
+  assert.ok(ahead.ok, 'straight ahead');
+  assert.ok(Math.abs(ahead.pts[0].w - 0.75) < 1e-9, 'w is the depth in front of the eye');
+  assert.ok(ahead.pts[0].x < 640 && ahead.pts[1].x > 640 && ahead.pts[0].y < 400 && ahead.pts[3].y > 400);
+  assert.ok(quadAt(30).ok, 'a glance aside still shows the page');
+  assert.ok(quadAt(-30).ok);
+  // at 55 degrees (the limit of the seated look) the far corners are about 4 cm in front of the eye's plane
+  const limit = quadAt(55);
+  assert.ok(limit.pts.some(p => p.w > 0 && p.w < NEAR_EYE), 'the far side is all but in the plane of the eye');
+  assert.ok(!limit.ok, 'so the page is hidden');
+  assert.ok(!quadAt(-55).ok);
+  assert.ok(!quadAt(120).ok, 'behind you');
+  // and it never shows on a quad wider than a few views, at any angle on the way round
+  for (let deg = 0; deg <= 180; deg += 1) {
+    const q = quadAt(deg);
+    if (!q.ok) continue;
+    for (const p of q.pts) assert.ok(p.x > -2.5 * vw - 1 && p.x < 3.5 * vw + 1, deg + ' degrees: ' + p.x);
+  }
+});
+
 test('rectQuad fits the page aspect inside the viewport, or stretches over it', () => {
   const q = rectQuad(1280, 800, W, H, { frac: 0.5 });
   assert.ok(near(q[1].x - q[0].x, 640) && near(q[3].y - q[0].y, 400));

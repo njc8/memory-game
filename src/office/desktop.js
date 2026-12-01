@@ -54,7 +54,7 @@
 // tests/desktop-smoke.eval.js.
 import { h, uiRoot, play as playSound } from '../ui/hud-dom.js';
 import * as T from './desktop-words.js';
-import { monitorCorners, homography, invert, apply, cssMatrix, usable, moved, rectQuad, projectPoint } from './desktop-fit.js';
+import { monitorCorners, homography, invert, apply, cssMatrix, usable, moved, rectQuad, projectPoint, NEAR_EYE } from './desktop-fit.js';
 import { ICON_SVG, CHROME_SVG, CHECK_SVG, CURSOR_SVG, TITLE_STROKE_SVG, MOUSE_SVG, flowerSvg, paintIsland, paintPlay } from './desktop-art.js';
 import { makeTask, chrome, localRect, breakable } from './desktop-tasks.js';
 import { createSoak, SOAK } from './desktop-soak.js';
@@ -232,15 +232,20 @@ export function createDesktop(game) {
     const q = [];
     for (const c of monitorCorners(m, cam && cam.position)) {
       const s = project(c);
-      if (!s || !s.visible) return null;
+      // behind the eye, or so nearly in its plane that the corner projects off toward infinity
+      if (!s || !s.visible || s.w < NEAR_EYE) return null;
       q.push({ x: s.x, y: s.y });
     }
     return q;
   }
+  // The page is drawn only on a quad that is really in view (desktop-fit.js usable): on screen, facing you,
+  // not edge-on, no corner flung far outside. Anything else hides it, whatever it is in the middle of (an
+  // arrival's soak carries on unseen), and the sheet under it that drains the colour goes with it.
   function fit(force) {
     const q = targetQuad();
-    const ok = !!q && usable(q);
-    if (ok !== !hiddenFit) { hiddenFit = !ok; screen.style.visibility = ok ? '' : 'hidden'; }
+    vp.aspect = W / Hh;
+    const ok = !!q && usable(q, vp);
+    if (ok !== !hiddenFit) { hiddenFit = !ok; screen.style.visibility = drainEl.style.visibility = ok ? '' : 'hidden'; }
     if (!ok) return;
     if (!force && moved(q, lastQ) < 0.05) return;
     const m = homography(W, Hh, q);
