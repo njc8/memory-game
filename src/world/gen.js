@@ -28,6 +28,7 @@ import { furnishCabin, ruinHouse, storyChests, placeMeadowDesk } from './gen-sto
 import { digMine, mineNote } from './gen-mine.js';
 import { growPlants } from './gen-plants.js';
 import { FLAT, fillFlat, digPond, plantFlat, placeFlatSpawn } from './gen-flat.js';
+import { PARKOUR, buildParkour } from './gen-parkour.js';
 
 // Offsets in blocks from the world centre; +x is east, -z is north.
 export const LAYOUT = {
@@ -108,12 +109,13 @@ function createContext(world, seed) {
 //     meadowDesk {x, y, z, yaw} the ending's desk: the cell it stands in (grass at y - 1, a flat pad
 //             around it); forward = (-sin yaw, 0, -cos yaw) looks at the lake
 //   'flat': the multiplayer lawn. -> { spawn, notes: [], info }
+//   'parkour': the parkour course (gen-parkour.js). -> { spawn, notes, info, ...what buildParkour returns }
 // Each mode sets world.sea to its water level (island 26, flat 30: the pond lies level with the grass).
 // The only words the island is generated with are on the kid's sign; players write their own on signs.
 export function generate(world, seed, { mode = 'story' } = {}) {
-  if (mode !== 'story' && mode !== 'flat') throw new Error('generate: unknown world mode ' + mode);
+  if (mode !== 'story' && mode !== 'flat' && mode !== 'parkour') throw new Error('generate: unknown world mode ' + mode);
   const t0 = now();
-  world.sea = mode === 'flat' ? FLAT.ground : LAYOUT.sea;
+  world.sea = mode === 'flat' ? FLAT.ground : mode === 'parkour' ? PARKOUR.sea : LAYOUT.sea;
   const ctx = createContext(world, seed | 0);
   ctx.data.fill(0);
   const ms = {};
@@ -136,6 +138,12 @@ export function generate(world, seed, { mode = 'story' } = {}) {
     const spawn = placeFlatSpawn(ctx);
     finish(spawn, 'flat world');
     return { spawn, notes: [], info: ctx.info };
+  }
+  if (mode === 'parkour') {
+    const out = buildParkour(ctx, phase) || {};
+    phase('tops', () => world.recomputeTops());
+    finish(out.spawn, 'parkour course');
+    return { notes: [], ...out, info: ctx.info };
   }
   phase('shape', shapeTerrain);
   phase('fill', fillTerrain);
