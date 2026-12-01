@@ -131,8 +131,9 @@ export function installStorage() {
 }
 
 // mode: 'story' | 'host' | 'join'. Returns a game in 'play' with a local player at spawn, like main.js
-// leaves it before it creates game.net (lane M2 creates the net last).
-export function makeGame({ mode = 'host', name = mode === 'host' ? 'Ada' : 'Sam', room = null, relay = null, world: size = SMALL_WORLD } = {}) {
+// leaves it before it creates game.net (lane M2 creates the net last). player: false leaves out the local
+// player (and the renderer), as the shared world's host has none (server/world.js).
+export function makeGame({ mode = 'host', name = mode === 'host' ? 'Ada' : 'Sam', room = null, relay = null, world: size = SMALL_WORLD, player = true } = {}) {
   const q = mode === 'story' ? '' : '?mode=' + mode + (room ? '&room=' + room : '') + (name ? '&name=' + name : '') + (relay ? '&relay=' + encodeURIComponent(relay) : '');
   const config = configFor(parseLaunch(q));
   config.world = { ...size };
@@ -165,15 +166,17 @@ export function makeGame({ mode = 'host', name = mode === 'host' ? 'Ada' : 'Sam'
     effects: { burst() {}, popBlock() {}, setBreaking() {}, setHighlight() {} },
     memory: { stamp() {}, toBytes: () => null, fromBytes() {} },
   };
-  game.world.addListener((x, y, z, prev, id) => { const keys = game.light.onBlockChanged(x, y, z, prev, id) || []; game.renderer.onBlockChanged(x, y, z, keys); });
+  game.world.addListener((x, y, z, prev, id) => { const keys = game.light.onBlockChanged(x, y, z, prev, id) || []; if (game.renderer) game.renderer.onBlockChanged(x, y, z, keys); });
   game.audio = { played: [], play(n, o) { this.played.push([n, o]); }, unlock() {} };
-  const me = game.makePlayer('local', name || 'You');
-  game.players.set(me.id, me);
-  game.localPlayer = me;
   game.authority = createAuthority(game);
   game.memories = createMemories(game);
   game.entities = fakeEntities(game);
-  game.authority.respawn(me.id);
+  if (player) {
+    const me = game.makePlayer('local', name || 'You');
+    game.players.set(me.id, me);
+    game.localPlayer = me;
+    game.authority.respawn(me.id);
+  } else game.renderer = null;
   // Record every event, for assertions.
   game.events = [];
   const emit = bus.emit.bind(bus);
@@ -211,7 +214,7 @@ export async function session(kind = 'relay') {
   const s = {
     relay, url, games,
     async host(opts = {}) {
-      const g = makeGame({ mode: 'host', name: opts.name || 'Ada' });
+      const g = makeGame({ mode: 'host', name: opts.name || 'Ada', player: opts.player !== false });
       if (opts.before) opts.before(g);
       games.push(g);
       g.net = createNet(g, { role: 'host', room: opts.room, relay: url });

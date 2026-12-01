@@ -5,7 +5,9 @@
 //   - runs clients' intents through the real game.authority, with the sender as the acting player
 //   - mirrors every world change, the events everyone should see, players (15 Hz), creatures (10 Hz), time
 //   - keeps each player's state by name, so someone who reloads keeps their satchel (saved with the world)
-// Wire format: protocol.js. The host's own player is 'local' here and 'host' on the wire.
+// Wire format: protocol.js. The host's own player, when it has one, is 'local' here and 'host' on the wire.
+// The shared world (server/world.js) hosts with no player of its own: game.localPlayer is null there, and
+// the room holds only the players who joined.
 import { PROTOCOL, HOST_ID, LOCAL_ID, RATE, EVENTS, INTENTS, PREDICTED, PLAYER_NAME_MAX, q2, q3, pack, unpack, wireIds, encodeWelcome, okArg, isVec3 } from './protocol.js';
 import { connect } from './transport.js';
 import { remoteBlockFx } from './fx.js';
@@ -23,9 +25,9 @@ export const playerName = raw => cleanName(raw).slice(0, PLAYER_NAME_MAX).trim()
 
 export function startHost(game, net, { url, room, name }) {
   const { world, bus, config } = game;
-  const me = game.localPlayer;
-  me.name = name ? playerName(name) : (me.name && me.name !== 'You' ? me.name : 'Host');
-  net.name = me.name;
+  const me = game.localPlayer || null;
+  if (me) me.name = name ? playerName(name) : (me.name && me.name !== 'You' ? me.name : 'Host');
+  net.name = me ? me.name : null;
   net.id = HOST_ID;
 
   const peers = new Map();                   // peer id -> { id, name, token, player, seq, tp, dirty, sendPos, sendUnlocked, lastStateAt, bucket, bucketAt }
@@ -69,7 +71,7 @@ export function startHost(game, net, { url, room, name }) {
     const b = p.body.pos;
     return { id, name: p.name, x: q2(b.x), y: q2(b.y), z: q2(b.z), yaw: q3(p.yaw), pitch: q3(p.pitch), held: held(p), health: p.health, dead: !!p.dead, sneaking: !!p.sneaking };
   };
-  const playersList = () => [entry(HOST_ID, me), ...[...peers.values()].map(r => entry(r.id, r.player))];
+  const playersList = () => [...(me ? [entry(HOST_ID, me)] : []), ...[...peers.values()].map(r => entry(r.id, r.player))];
 
   function entityList() {
     const ents = game.entities;
@@ -94,7 +96,7 @@ export function startHost(game, net, { url, room, name }) {
   }
 
   function refreshPlayers() {
-    net.players = [{ id: HOST_ID, name: me.name, me: true, host: true }, ...[...peers.values()].map(r => ({ id: r.id, name: r.name, me: false, host: false }))];
+    net.players = [...(me ? [{ id: HOST_ID, name: me.name, me: true, host: true }] : []), ...[...peers.values()].map(r => ({ id: r.id, name: r.name, me: false, host: false }))];
   }
 
   // ------------------------------------------------------------------------------------------ mirroring
@@ -124,9 +126,11 @@ export function startHost(game, net, { url, room, name }) {
   for (const type of ['inventory:changed', 'inventory:selected', 'player:damaged', 'player:died']) offs.push(bus.on(type, touch));
   // The authority moved a player (waking up): that client must take the new position, and its older reports are void.
   offs.push(bus.on('player:respawned', p => { const rec = p && peers.get(p.id); if (rec) { rec.dirty = true; rec.sendPos = true; rec.tp++; } }));
-  // Someone else's block: their pop, chips and sound on this page too.
-  offs.push(bus.on('block:broken', e => { if (e && e.by !== LOCAL_ID) remoteBlockFx(game, e, false); }));
-  offs.push(bus.on('block:placed', e => { if (e && e.by !== LOCAL_ID) remoteBlockFx(game, e, true); }));
+  // Someone else's block: their pop, chips and sound on this page too (a host with a screen).
+  if (game.renderer) {
+    offs.push(bus.on('block:broken', e => { if (e && e.by !== LOCAL_ID) remoteBlockFx(game, e, false); }));
+    offs.push(bus.on('block:placed', e => { if (e && e.by !== LOCAL_ID) remoteBlockFx(game, e, true); }));
+  }
 
   // ------------------------------------------------------------------------------------------ players
   function makePlayer(id, pname) {
@@ -165,7 +169,7 @@ export function startHost(game, net, { url, room, name }) {
     };
   }
 
-  const nameTaken = n => n === me.name || [...peers.values()].some(r => r.name === n);
+  const nameTaken = n => (!!me && n === me.name) || [...peers.values()].some(r => r.name === n);
   function freeName(n) {
     for (let i = 2; ; i++) { const c = n.slice(0, PLAYER_NAME_MAX - 3).trim() + ' ' + i; if (!nameTaken(c)) return c; }
   }
@@ -238,7 +242,7 @@ export function startHost(game, net, { url, room, name }) {
     args[0] = rec.id;                        // a client only ever acts as itself
     if (m.m === 'attackEntity') {
       if (args[1] === LOCAL_ID) return;
-      if (args[1] === HOST_ID) args[1] = LOCAL_ID;
+      if (args[1] === HOST_ID) { if (!me) return; args[1] = LOCAL_ID; }
     }
     origin = PREDICTED.includes(m.m) ? rec.id : null;
     let ok = false;
