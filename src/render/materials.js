@@ -124,7 +124,8 @@ gDark = (1.0 - smoothstep(0.03, 0.5, max(pow(vLit.x, 1.4), pow(vLit.y, 1.6)))) *
 // sketch's: they fade out as the paint rises, so a remembered place shows only watercolour.
 // The watercolour (col, painted) and the pencil (the ink lines L and the hatching) are each worked out only
 // where they show: the paint where pow(paint, 0.8) > 0, the lines where the sketch is not wholly painted
-// over (paint < 1) or the dark draws them in chalk. Where a part is skipped its weight below is exactly 0
+// over (paint < 1) or the dark draws them in chalk, and within that the ink only near an inked edge and the
+// hatching only in shade. Where a part is skipped its value or its weight below is exactly 0
 // (mix(sketchC, painted, 0), mix(sketchC, painted, 1), mix(paperL, memC, 0)), so every pixel is what the
 // full sum gives; derivatives are taken before any branch. Water's ripples are its paint and glass's lines
 // make its alpha, so both always draw their lines. Tests define MEM_NEED(c) as true to work out everything.
@@ -187,16 +188,24 @@ const MEM_MAIN = /* glsl */`
   vec2 fw2v = fwidth(vUvf);
   float fw2 = (fw2v.x + fw2v.y) * 4.0;
   if (needLines) {
-    float lw = 0.03 + (mNoise(vWorld * 2.3) - 0.5) * 0.035;
-    L = max(L, vEdges.x * (1.0 - smoothstep(lw, lw + fw2v.x * 1.5 + 0.004, vUvf.x)));
-    L = max(L, vEdges.y * (1.0 - smoothstep(lw, lw + fw2v.x * 1.5 + 0.004, 1.0 - vUvf.x)));
-    L = max(L, vEdges.z * (1.0 - smoothstep(lw, lw + fw2v.y * 1.5 + 0.004, vUvf.y)));
-    L = max(L, vEdges.w * (1.0 - smoothstep(lw, lw + fw2v.y * 1.5 + 0.004, 1.0 - vUvf.y)));
-    L *= 0.6 + 0.4 * smoothstep(0.3, 0.6, mNoise(vWorld * 1.9 + 4.0));
-    float hs = (vUvf.x + vUvf.y) * 4.0 + (mNoise(vWorld * 3.0) - 0.5) * 0.5;
-    float hl = abs(fract(hs) - 0.5);
-    hatch = smoothstep(0.43 - fw2, 0.465, hl) * step(0.4, mNoise(vWorld * 1.3 + floor(hs) * 3.1)) * smoothstep(0.45, 0.85, max(shade, dark));
-    hatch *= 1.0 - smoothstep(20.0, 45.0, d);
+    // an ink line reaches at most lw + fw * 1.5 + 0.004 into the face from an inked edge (lw is at most
+    // 0.0475): farther in from every inked edge, or past 88 blocks, L is exactly 0
+    vec4 inkReach = step(vec4(vUvf.x, 1.0 - vUvf.x, vUvf.y, 1.0 - vUvf.y), vec4(fw2v.xx, fw2v.yy) * 1.5 + 0.052);
+    if (MEM_NEED(dot(vEdges, inkReach) > 0.0 && d < 89.0)) {
+      float lw = 0.03 + (mNoise(vWorld * 2.3) - 0.5) * 0.035;
+      L = max(L, vEdges.x * (1.0 - smoothstep(lw, lw + fw2v.x * 1.5 + 0.004, vUvf.x)));
+      L = max(L, vEdges.y * (1.0 - smoothstep(lw, lw + fw2v.x * 1.5 + 0.004, 1.0 - vUvf.x)));
+      L = max(L, vEdges.z * (1.0 - smoothstep(lw, lw + fw2v.y * 1.5 + 0.004, vUvf.y)));
+      L = max(L, vEdges.w * (1.0 - smoothstep(lw, lw + fw2v.y * 1.5 + 0.004, 1.0 - vUvf.y)));
+      L *= 0.6 + 0.4 * smoothstep(0.3, 0.6, mNoise(vWorld * 1.9 + 4.0));
+    }
+    // the hatching is exactly 0 in the light (max(shade, dark) <= 0.45) and past 45 blocks
+    if (MEM_NEED(max(shade, dark) > 0.45 && d < 46.0)) {
+      float hs = (vUvf.x + vUvf.y) * 4.0 + (mNoise(vWorld * 3.0) - 0.5) * 0.5;
+      float hl = abs(fract(hs) - 0.5);
+      hatch = smoothstep(0.43 - fw2, 0.465, hl) * step(0.4, mNoise(vWorld * 1.3 + floor(hs) * 3.1)) * smoothstep(0.45, 0.85, max(shade, dark));
+      hatch *= 1.0 - smoothstep(20.0, 45.0, d);
+    }
   }
 #endif
   L *= 1.0 - smoothstep(55.0, 88.0, d);
