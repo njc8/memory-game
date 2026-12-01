@@ -2,18 +2,16 @@
 // on the sender's timeline, timeouts, reconnecting with backoff, and staying quiet with no relay.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  createPresence, encodeState, decodeState, frameIn, frameOut, peerQuery,
-  RATE, KEEP_ALIVE, TIMEOUT, BACKOFF, MAX_FRAME,
-} from '../src/net/presence.js';
+import { createPresence, encodeState, decodeState, RATE, KEEP_ALIVE, TIMEOUT, BACKOFF, MAX_FRAME } from '../src/net/presence.js';
 import { sampleTrack } from '../src/entities/puppet.js';
 
-// A relay in a box: every socket the presence opens, what it sent, and hooks to talk back.
+// A transport in a box (the shape of src/net/transport.js connect): every connection the presence opens, what
+// it sent, and hooks to talk back as the relay would.
 function fakeNet() {
   const socks = [];
-  const connect = (url, on) => {
-    const s = { url, on, sent: [], closed: false, up: false,
-      send(text) { if (!s.up || s.closed) return false; s.sent.push(text); return true; },
+  const connect = (opts, on) => {
+    const s = { opts, on, sent: [], closed: false, up: false,
+      send(to, text) { if (!s.up || s.closed) return false; s.sent.push({ to, text }); return true; },
       close() { s.closed = true; } };
     socks.push(s);
     return s;
@@ -21,15 +19,16 @@ function fakeNet() {
   return {
     socks, connect,
     get last() { return socks[socks.length - 1]; },
-    accept(s = socks[socks.length - 1], peer = 'p1') { s.up = true; s.on.open(); s.on.message('@\n' + JSON.stringify({ t: 'joined', peer })); },
-    drop(s = socks[socks.length - 1]) { s.up = false; s.on.close(); },
-    from(peer, body, s = socks[socks.length - 1]) { s.on.message(peer + '\n' + body); },
+    accept(s = socks[socks.length - 1], peer = 'p1') { s.up = true; s.on('joined', { peer, room: s.opts.room, peers: [] }); },
+    drop(s = socks[socks.length - 1]) { s.up = false; s.on('closed', { reason: 'lost', code: 1006 }); },
+    from(peer, data, s = socks[socks.length - 1]) { s.on('message', { from: peer, data }); },
+    notice(type, peer, s = socks[socks.length - 1]) { s.on(type, { peer }); },
   };
 }
 const clock = () => { const c = { t: 1000 }; c.now = () => c.t; return c; };
 const quiet = () => { const l = { warns: [] }; l.warn = m => l.warns.push(m); return l; };
 const climber = (o = {}) => ({ name: 'Ada', x: 10, y: 30, z: 12, yaw: 0.5, pitch: -0.1, cp: 2, done: false, best: 71.3, ...o });
-const bodyOf = text => JSON.parse(text.slice(text.indexOf('\n') + 1));
+const bodyOf = m => JSON.parse(m.text);
 
 test('a state goes on the wire small, rounded and back intact', () => {
   const s = climber({ x: 10.123456, yaw: 7, done: true, time: 64.27 });
@@ -62,19 +61,12 @@ test('nothing from the wire is trusted', () => {
   assert.equal(s.done, false);
 });
 
-test('the framing: out on route *, in from a peer id or a relay notice', () => {
-  assert.equal(frameOut('{}'), '*\n{}');
-  assert.deepEqual(frameIn('p3\n{"a":1}'), { from: 'p3', body: '{"a":1}' });
-  assert.deepEqual(frameIn('@\n{"t":"close","peer":"p3"}'), { notice: { t: 'close', peer: 'p3' } });
-  assert.equal(frameIn('no newline'), null);
-  assert.equal(frameIn('\nbody'), null);
-  assert.equal(frameIn('@\nnot json'), null);
-  assert.equal(peerQuery('PARKOUR'), 'role=peer&room=PARKOUR');
+test('it asks the transport for a peer room, on the relay it was given', () => {
   const net = fakeNet();
   createPresence({ url: 'ws://h/relay', connect: net.connect, now: clock().now, log: quiet() });
-  assert.equal(net.last.url, 'ws://h/relay?role=peer&room=PARKOUR');
-  createPresence({ url: 'ws://h/relay?x=1', room: 'A B', connect: net.connect, now: clock().now, log: quiet() });
-  assert.equal(net.last.url, 'ws://h/relay?x=1&role=peer&room=A%20B');
+  assert.deepEqual(net.last.opts, { relay: 'ws://h/relay', role: 'peer', room: 'PARKOUR' });
+  createPresence({ url: 'loopback', room: 'OTHER', connect: net.connect, now: clock().now, log: quiet() });
+  assert.deepEqual(net.last.opts, { relay: 'loopback', role: 'peer', room: 'OTHER' });
 });
 
 test('sends at about 10 Hz while moving, a keep-alive while still, and at once to a newcomer', () => {
@@ -90,7 +82,7 @@ test('sends at about 10 Hz while moving, a keep-alive while still, and at once t
   for (let i = 0; i < 60; i++) { x += 0.1; pr.send(climber({ x })); pr.update(1 / 60); c.t += 1000 / 60; }
   const n = net.last.sent.length;
   assert.ok(n >= 9 && n <= 11, 'about ten sends in a second of moving, got ' + n);
-  assert.ok(net.last.sent.every(t => t.startsWith('*\n')));
+  assert.ok(net.last.sent.every(m => m.to === '*'), 'always to everyone else in the room');
   assert.equal(bodyOf(net.last.sent[0]).n, 'Ada');
   // standing still: only keep-alives
   const before = net.last.sent.length;
@@ -99,7 +91,7 @@ test('sends at about 10 Hz while moving, a keep-alive while still, and at once t
   assert.ok(still >= 2 && still <= 4, 'a keep-alive every ' + KEEP_ALIVE + ' ms, got ' + still + ' in 6 s');
   // a newcomer: sent on the next frame, even standing still (once RATE has passed)
   const k = net.last.sent.length;
-  net.last.on.message('@\n{"t":"open","peer":"p9"}');
+  net.notice('open', 'p9');
   c.t += RATE; pr.update(0.016);
   assert.equal(net.last.sent.length, k + 1);
   // the name a state brings is cleaned and kept
@@ -138,7 +130,7 @@ test('peers come, move smoothly on their own timeline, and go', () => {
   assert.ok(steps.length > 30, 'frames sampled: ' + steps.length);
   for (const s of steps) assert.ok(Math.abs(s - want) < want * 0.35, 'steady step ' + s.toFixed(4) + ' vs ' + want.toFixed(4));
   // the relay says p2 closed: gone at once
-  net.last.on.message('@\n{"t":"close","peer":"p2"}');
+  net.notice('close', 'p2');
   assert.equal(pr.peers.has('p2'), false);
   // a peer that falls silent is dropped after TIMEOUT
   net.from('p3', encodeState(climber({ name: 'Kit' }), 1));
@@ -185,7 +177,7 @@ test('reconnects with a doubling backoff, and starts gently again after a good c
   assert.ok(c.t - t0 <= BACKOFF[0] * 1.2 + 50, 'gentle again after a steady connection: ' + (c.t - t0));
   // a late close from an old socket changes nothing
   net.accept();
-  net.socks[0].on.close();
+  net.socks[0].on('closed', { reason: 'lost' });
   assert.equal(pr.status, 'open');
   // close() is for good
   pr.close();
@@ -216,13 +208,13 @@ test('a socket that throws, or a send that throws, never reaches the game', () =
   for (let i = 0; i < 200; i++) { c.t += 100; pr.update(0.1); }
   assert.ok(log.warns.length <= 1);
   const net = fakeNet();
-  const pr2 = createPresence({ url: 'ws://h/relay', connect: (u, on) => { const s = net.connect(u, on); s.send = () => { throw new Error('boom'); }; return s; }, now: c.now, log: quiet() });
+  const pr2 = createPresence({ url: 'ws://h/relay', connect: (o, on) => { const s = net.connect(o, on); s.send = () => { throw new Error('boom'); }; return s; }, now: c.now, log: quiet() });
   net.accept();
   pr2.send(climber());
   assert.doesNotThrow(() => { for (let i = 0; i < 10; i++) { c.t += 200; pr2.update(0.2); } });
 });
 
 test('the whole state stays well under 2 KB, whatever the name', () => {
-  const text = frameOut(encodeState(climber({ name: '\u{1F600}'.repeat(40), done: true, time: 359999, best: 359999 }), 1e12));
+  const text = '*\n' + encodeState(climber({ name: '\u{1F600}'.repeat(40), done: true, time: 359999, best: 359999 }), 1e12);
   assert.ok(Buffer.byteLength(text) < 400, Buffer.byteLength(text) + ' bytes');
 });

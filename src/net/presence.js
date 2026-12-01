@@ -4,11 +4,13 @@
 // Pure JS with a socket seam, so node tests drive it with a fake (tests/presence-*.test.js).
 //
 // createPresence({ url, room, name, now, connect, log }) -> presence
-//   url      the relay's WebSocket URL (ws://host/relay), or null: no relay, nothing is ever sent or kept
+//   url      the relay's WebSocket URL (ws://host/relay), 'loopback' (pages of one origin, no server), or
+//            null: no relay, nothing is ever opened, sent or kept
 //   room     the peer room ('PARKOUR')
 //   name     shown over your ghost on the other pages (send() can change it)
 //   now      a clock in milliseconds (performance.now in the page); every timer here runs on it from update()
-//   connect  (fullUrl, {open, message(text), close()}) -> {send(text) -> bool, close()}: the socket seam
+//   connect  src/net/transport.js connect ({relay, role: 'peer', room}, on) -> {send('*', text), close()},
+//            which does the relay's framing; tests pass a fake with the same shape
 //   log      where the one quiet warning goes (console)
 //
 // presence.send(state)   your state {name, x, y, z, yaw, pitch, cp, done, best, time}: kept, and sent from
@@ -22,6 +24,7 @@
 //
 // It never throws, and with no relay (url null) it costs a property read per frame.
 import { createTrack, pushSample, cleanName } from '../entities/puppet.js';
+import { connect as transportConnect } from './transport.js';
 
 export const RATE = 100;            // ms between two sends while you move (10 Hz)
 export const KEEP_ALIVE = 2000;     // ms between two sends while you stand still
@@ -73,40 +76,10 @@ export function decodeState(text) {
   };
 }
 
-// The relay's peer-room framing (relay/server.js): a text frame "<route>\n<body>". We send on route '*'
-// (everyone else in the room); we hear "<peer id>\n<body>" from a peer and "@\n<json>" for the relay's notices.
-export const peerQuery = room => 'role=peer&room=' + encodeURIComponent(room);
-export const frameOut = body => '*\n' + body;
-export function frameIn(raw) {
-  if (typeof raw !== 'string') return null;
-  const nl = raw.indexOf('\n');
-  if (nl <= 0) return null;
-  const route = raw.slice(0, nl), body = raw.slice(nl + 1);
-  if (route !== '@') return { from: route, body };
-  let n = null;
-  try { n = JSON.parse(body); } catch (e) { return null; }
-  return n && typeof n === 'object' ? { notice: n } : null;
-}
-
-// The browser's socket, behind the seam. Binary frames are not ours: ignored.
-export function wsConnect(url, on) {
-  const ws = new WebSocket(url);
-  ws.binaryType = 'arraybuffer';
-  ws.onopen = () => on.open();
-  ws.onmessage = ev => { if (typeof ev.data === 'string') on.message(ev.data); };
-  ws.onerror = () => {};                               // a close always follows
-  ws.onclose = () => on.close();
-  return {
-    send(text) { if (ws.readyState !== 1) return false; ws.send(text); return true; },
-    close() { ws.onclose = null; try { ws.close(1000); } catch (e) { /* already closed */ } },
-  };
-}
-
 // ------------------------------------------------------------------------------------------- presence
-export function createPresence({ url = null, room = 'PARKOUR', name = '', now = () => performance.now(), connect = wsConnect, log = console } = {}) {
+export function createPresence({ url = null, room = 'PARKOUR', name = '', now = () => performance.now(), connect = transportConnect, log = console } = {}) {
   const peers = new Map();
-  const full = url ? url + (url.includes('?') ? '&' : '?') + peerQuery(room) : null;
-  let status = full ? 'connecting' : 'off';
+  let status = url ? 'connecting' : 'off';
   let sock = null, gen = 0, me = null;
   let state = null, sentBody = '', sentAt = -Infinity;
   let retryAt = 0, wait = BACKOFF[0], openedAt = 0, warned = false;
@@ -120,12 +93,19 @@ export function createPresence({ url = null, room = 'PARKOUR', name = '', now = 
     const my = ++gen;
     status = 'connecting';
     stats.connects++;
-    // every callback checks it still belongs to the newest socket: a late close of an old one changes nothing
-    sock = safe(() => connect(full, {
-      open: () => { if (my === gen) { status = 'open'; openedAt = now(); sentBody = ''; } },
-      message: text => { if (my === gen) safe(() => hear(text)); },
-      close: () => { if (my === gen) lost(); },
-    })) || null;
+    // every callback checks it still belongs to the newest connection: a late word from an old one changes nothing
+    const s = safe(() => connect({ relay: url, role: 'peer', room }, (type, info) => {
+      if (my !== gen) return;
+      safe(() => {
+        if (type === 'joined') { status = 'open'; openedAt = now(); sentBody = ''; me = info && info.peer; }
+        else if (type === 'message') hear(info.from, info.data);
+        else if (type === 'open') sentBody = '';                   // someone new: tell them where we are at once
+        else if (type === 'close') peers.delete(info.peer);
+        else if (type === 'closed') lost();
+      });
+    }));
+    if (my !== gen) return;                                        // it finished before it was handed back
+    sock = s || null;
     if (!sock) lost();
   }
 
@@ -134,33 +114,24 @@ export function createPresence({ url = null, room = 'PARKOUR', name = '', now = 
     if (status === 'closed') return;
     const t = now();
     if (status === 'open' && t - openedAt >= STEADY) wait = BACKOFF[0];      // it had been fine: start again gently
-    if (status !== 'open' && stats.connects === 1) warn('no relay at ' + url + ': climbing alone for now, trying again in a while');
+    if (status !== 'open' && stats.connects === 1) warn('no relay at ' + url + ': alone for now, trying again in a while');
     status = 'waiting';
     retryAt = t + wait * (0.8 + Math.random() * 0.4);
     wait = Math.min(BACKOFF[1], wait * 2);
     peers.clear();                                     // they cannot be seen any more; they come back with their next state
   }
 
-  function hear(raw) {
-    const f = frameIn(raw);
-    if (!f) return;
-    if (f.notice) {
-      const n = f.notice;
-      if (n.t === 'joined' && typeof n.peer === 'string') me = n.peer;
-      else if (n.t === 'close' && typeof n.peer === 'string') peers.delete(n.peer);
-      else if (n.t === 'open') sentBody = '';         // someone new: tell them where we are at once
-      return;
-    }
-    if (f.from === me) return;
-    const s = decodeState(f.body);
+  function hear(from, data) {
+    if (typeof from !== 'string' || from === me) return;
+    const s = decodeState(data);
     if (!s) { stats.dropped++; return; }
     stats.received++;
     const t = now();
-    let p = peers.get(f.from);
+    let p = peers.get(from);
     if (!p) {
       if (peers.size >= MAX_PEERS) { stats.dropped++; return; }
-      p = { id: f.from, name: '', x: 0, y: 0, z: 0, yaw: 0, pitch: 0, cp: 0, done: false, best: null, time: null, t, track: createTrack(), off: null, heard: t };
-      peers.set(f.from, p);
+      p = { id: from, name: '', x: 0, y: 0, z: 0, yaw: 0, pitch: 0, cp: 0, done: false, best: null, time: null, t, track: createTrack(), off: null, heard: t };
+      peers.set(from, p);
     }
     // the sender's clock -> ours: the smallest (arrival - sent) seen is the delay of an unhurried frame; it
     // creeps up slowly (2 ms a second) so a drifting clock or a slower route is followed, never a hiccup
@@ -187,8 +158,8 @@ export function createPresence({ url = null, room = 'PARKOUR', name = '', now = 
       if (status !== 'open' || !state || !sock) return;
       const body = encodeState(state);
       if ((body !== sentBody && t - sentAt >= RATE) || t - sentAt >= KEEP_ALIVE) {
-        const text = frameOut(encodeState(state, t));
-        if (text.length <= MAX_FRAME && sock.send(text)) { sentBody = body; sentAt = t; stats.sent++; }
+        const text = encodeState(state, t);
+        if (text.length < MAX_FRAME - 2 && sock.send('*', text)) { sentBody = body; sentAt = t; stats.sent++; }
       }
     });
   }
@@ -207,13 +178,13 @@ export function createPresence({ url = null, room = 'PARKOUR', name = '', now = 
     if (s) safe(() => s.close());
   }
 
-  if (full) open();
+  if (url) open();
 
   return {
     peers, send, update, close, stats,
     get status() { return status; },
     get id() { return me; },
     get name() { return myName; },
-    get url() { return full; },
+    get url() { return url; },
   };
 }
