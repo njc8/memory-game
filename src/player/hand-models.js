@@ -1,13 +1,14 @@
-// The first-person mitten and the little models it holds. Everything is soft, rounded and outlined in
-// ink like the prototype's mitten; every material goes through displayOut (see src/render/shared.js).
+// The first-person arm and the little models it holds. The arm is squared off: a forearm and a blocky fist
+// made of boxes with the slightest bevel. What it holds is soft and rounded, as in the prototype. Everything
+// is outlined in ink, and every material goes through displayOut (see src/render/shared.js).
 //
-// buildMitten() -> THREE.Group
+// buildArm() -> { group, forearm }: the fist (and thumb) and, inside the group, the forearm on its wrist.
 // buildHeld(game, key) -> { group, pose: { pos: [x,y,z], rot: [x,y,z] }, light? } or null for an empty hand.
 // Held models are built in "item space": the grip (or resting point) is the origin.
 import * as THREE from 'three';
 import { displayOut, makeOutlineMaterial } from '../render/shared.js';
 import { BLOCKS } from '../world/blocks.js';
-import { blockFaceCanvas } from './hand-blocktex.js';
+import { blockFaceCanvas, armSkinCanvas, ARM_TILES } from './hand-blocktex.js';
 
 export const TIER_COLORS = { wood: '#b88a58', stone: '#9d9e98', iron: '#dcdad4', gold: '#e8c24a', diamond: '#7fe3e6' };
 const HANDLE = '#8d6a4a';
@@ -28,22 +29,6 @@ export function roundedBox(w, h, d, r, s = 4) {
     p.setXYZ(i, v.x, v.y, v.z);
   }
   return g;
-}
-
-// Knit stitches (ported from the prototype): v stitches on the mitten, ribbing on the cuff.
-function knitTexture(base, stripe, cuff) {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = base; g.fillRect(0, 0, 128, 128);
-  if (stripe) { g.fillStyle = stripe; g.fillRect(0, 78, 128, 16); }
-  g.lineWidth = 2; g.lineCap = 'round';
-  for (let y = 0; y < 128; y += 8) for (let x = 0; x < 128; x += 8) {
-    g.strokeStyle = (x / 8 + y / 8) % 2 ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.16)';
-    g.beginPath();
-    if (cuff) { g.moveTo(x + 4, y); g.lineTo(x + 4, y + 8); } else { g.moveTo(x + 1, y + 1); g.lineTo(x + 4, y + 7); g.lineTo(x + 7, y + 1); }
-    g.stroke();
-  }
-  return canvasTexture(c, true);
 }
 
 function canvasTexture(canvas, repeat) {
@@ -104,15 +89,109 @@ function part(parent, geo, mat, pos = [0, 0, 0], rot = [0, 0, 0], how = 'hull') 
   return ink(m, how);
 }
 
-// ---------------------------------------------------------------- the mitten
-export function buildMitten() {
-  const g = new THREE.Group();
-  const knit = displayOut(new THREE.MeshStandardMaterial({ map: knitTexture('#c4574a', '#efe3cf', false), roughness: 1 }), true);
-  const cuff = displayOut(new THREE.MeshStandardMaterial({ map: knitTexture('#efe3cf', null, true), roughness: 1 }), true);
-  part(g, roundedBox(0.15, 0.17, 0.08, 0.036, 5), knit);
-  part(g, roundedBox(0.05, 0.09, 0.05, 0.022, 4), knit, [-0.078, 0.045, -0.012], [0, 0, 0.6]);
-  part(g, roundedBox(0.16, 0.065, 0.095, 0.028, 4), cuff, [0, -0.11, 0.004]);
+// ---------------------------------------------------------------- the arm
+// The six faces of a box: n the outward normal, u and v the face's own axes (u x v = n). On the top face v
+// runs away from the eye, so a drawing's lower edge is the edge nearest the player.
+const FACES = [
+  { name: 'right', n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
+  { name: 'left', n: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
+  { name: 'top', n: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1] },
+  { name: 'bottom', n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] },
+  { name: 'front', n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
+  { name: 'back', n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
+];
+const axisOf = a => (a[0] ? 0 : a[1] ? 1 : 2);
+
+// A box with flat faces, straight edges and a bevel of `bevel` along every edge, as plain arrays (no
+// three.js, so node can test it). Every face is a 3 x 3 grid whose outer ring folds over the edge; the
+// normals there lean out over the edge, so a hull pushed along them is an even ink line all the way round.
+// `tiles` gives each face its rectangle of the texture ({ u0, v0, u1, v1 } by face name, or `all`).
+// `at` is the box's centre.
+export function bevelBoxArrays(w, h, d, bevel, tiles = {}, at = [0, 0, 0]) {
+  const half = [w / 2, h / 2, d / 2];
+  const b = Math.max(1e-5, Math.min(bevel, half[0] / 2, half[1] / 2, half[2] / 2));
+  const position = [], normal = [], uv = [], index = [];
+  const p = [0, 0, 0], c = [0, 0, 0];
+  for (const f of FACES) {
+    const ni = axisOf(f.n), ui = axisOf(f.u), vi = axisOf(f.v), hu = half[ui], hv = half[vi];
+    const t = tiles[f.name] || tiles.all || { u0: 0, v0: 0, u1: 1, v1: 1 };
+    const base = position.length / 3;
+    for (const sv of [-hv, -hv + b, hv - b, hv]) for (const su of [-hu, -hu + b, hu - b, hu]) {
+      // the point on the sharp box, pulled back onto the box that is smaller by the bevel, then pushed out again
+      for (let a = 0; a < 3; a++) { p[a] = f.n[a] * half[ni] + f.u[a] * su + f.v[a] * sv; c[a] = clamp(p[a], b - half[a], half[a] - b); }
+      const dx = p[0] - c[0], dy = p[1] - c[1], dz = p[2] - c[2], len = Math.hypot(dx, dy, dz);
+      normal.push(dx / len, dy / len, dz / len);
+      position.push(c[0] + dx / len * b + at[0], c[1] + dy / len * b + at[1], c[2] + dz / len * b + at[2]);
+      uv.push(t.u0 + (su + hu) / (2 * hu) * (t.u1 - t.u0), t.v0 + (sv + hv) / (2 * hv) * (t.v1 - t.v0));
+    }
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { const a = base + j * 4 + i; index.push(a, a + 1, a + 5, a, a + 5, a + 4); }
+  }
+  return { position, normal, uv, index };
+}
+
+// Several sets of arrays as one (one mesh, one draw call).
+export function joinArrays(parts) {
+  const out = { position: [], normal: [], uv: [], index: [] };
+  for (const a of parts) {
+    const base = out.position.length / 3;
+    out.position.push(...a.position); out.normal.push(...a.normal); out.uv.push(...a.uv);
+    for (const i of a.index) out.index.push(base + i);
+  }
+  return out;
+}
+
+function arraysGeometry(a) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(a.position, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(a.normal, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(a.uv, 2));
+  g.setIndex(a.index);
   return g;
+}
+
+// The arm's measurements, in the hand's own space (the origin is where the hand turns when it swings).
+// The fist and thumb turn with the hand. The forearm hangs from `wrist`, low inside the fist, in a space
+// of its own: it rests at `lean` (its far end down, right and towards the eye, where an elbow would be)
+// and takes only `follow` of the hand's turn (bendForearm), so the wrist bends in a swing and the elbow
+// stays off screen. The fist overhangs the forearm on every side, which gives the wrist its ink line, and
+// the forearm's upper end stays buried in the fist however far the wrist bends (tests/hand-arm.test.js).
+export const ARM = {
+  bevel: 0.006,
+  fist: { size: [0.13, 0.105, 0.095], at: [0, 0.016, -0.006] },
+  thumb: { size: [0.034, 0.066, 0.048], at: [-0.078, 0.006, 0.008] },
+  wrist: [0, -0.022, -0.006],
+  forearm: { size: [0.094, 0.34, 0.072], at: [0, -0.158, 0] },
+  lean: [-0.22, 0, 0.2],
+  follow: 0.4,
+};
+
+// The forearm's turn in the hand's space, written into `out`. `rig` is the hand's turn and `part` is the
+// turn of a hand that took only ARM.follow of the swing (both quaternions, in the camera's space). The
+// forearm bends at the wrist without twisting: its long axis goes where that slower hand's forearm would
+// point, and nothing else about it moves. A twist would swing the corners of its square end out through
+// the fist's faces.
+const LEAN_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...ARM.lean));
+const LEAN_AXIS = new THREE.Vector3(0, -1, 0).applyQuaternion(LEAN_Q);
+const bendQ = new THREE.Quaternion(), bendV = new THREE.Vector3();
+export function bendForearm(out, rig, part) {
+  bendV.copy(LEAN_AXIS).applyQuaternion(part).applyQuaternion(bendQ.copy(rig).invert());
+  return out.setFromUnitVectors(LEAN_AXIS, bendV).multiply(LEAN_Q);
+}
+
+let skinMap = null;
+export function buildArm() {
+  if (!skinMap) skinMap = canvasTexture(armSkinCanvas(), false);
+  const skin = paint('#ffffff', { map: skinMap });
+  const T = ARM_TILES, group = new THREE.Group(), forearm = new THREE.Group();
+  part(group, arraysGeometry(joinArrays([
+    bevelBoxArrays(...ARM.fist.size, ARM.bevel, { all: T.skin, top: T.knuckles, front: T.back }, ARM.fist.at),
+    bevelBoxArrays(...ARM.thumb.size, ARM.bevel, { all: T.skin }, ARM.thumb.at),
+  ])), skin);
+  part(forearm, arraysGeometry(bevelBoxArrays(...ARM.forearm.size, ARM.bevel, { all: T.forearm }, ARM.forearm.at)), skin);
+  forearm.position.set(...ARM.wrist);
+  forearm.rotation.set(...ARM.lean);
+  group.add(forearm);
+  return { group, forearm };
 }
 
 // ---------------------------------------------------------------- blocks

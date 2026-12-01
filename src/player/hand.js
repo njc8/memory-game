@@ -1,15 +1,15 @@
-// The first-person mitten (ported from prototypes/memory-walk.html) and whatever it holds, drawn in
+// The first-person arm (a squared-off forearm and a blocky fist) and whatever it holds, drawn in
 // game.renderer.handScene on top of the world. It bobs with the walk, sways with the view, swings on
 // break / place / attack, dips to change items, breathes when idle, and is lit like the world around
 // the player: the prototype's time-of-day light, darkened in caves, warmed by nearby lanterns.
 import * as THREE from 'three';
-import { buildMitten, buildHeld } from './hand-models.js';
+import { buildArm, buildHeld, bendForearm, ARM } from './hand-models.js';
 
-// The mitten sits at a fixed place on screen whatever the window's shape: ANCHOR is where its centre
-// lands in normalised screen coordinates (x right, y up), at DEPTH in front of the hand camera. It is
-// drawn at SCALE of the prototype's size so it never crowds the hotbar.
+// The fist sits at a fixed place on screen whatever the window's shape: ANCHOR is where the point it
+// turns about lands in normalised screen coordinates (x right, y up), at DEPTH in front of the hand
+// camera. It is drawn at SCALE of the prototype's size so it never crowds the hotbar.
 const ANCHOR = [0.63, -0.8], DEPTH = 0.5, SCALE = 0.75;
-const REST_ROT = [-0.12, -0.42, 0.18];
+export const REST_ROT = [-0.12, -0.42, 0.18];
 const SWING_TIME = 0.24;        // seconds; mining ticks come every 0.22 s so the swings run together
 const DIP_SPEED = 4;            // the item-change dip runs 1 -> 0 at this rate per second
 const SHOWN_IN = new Set(['play', 'inventory', 'note', 'resuming']);
@@ -30,6 +30,12 @@ const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const swingEase = u => 1 - (1 - u) * (1 - u);
 const swingHeight = u => Math.sin(Math.PI * swingEase(u));
 const risingAt = h => 1 - Math.sqrt(1 - Math.asin(clamp(h, 0, 1)) / Math.PI);
+// How far the hand turns from REST_ROT at swing height s (0..1), written into `out` as [x, y, z]: a tool
+// chops harder than a block or a bare fist. `follow` (-1..1) is the little sideways follow-through.
+export function swingTurn(out, s, follow, isTool) {
+  out[0] = -s * (isTool ? 0.8 : 0.45); out[1] = s * 0.2 + follow * 0.04; out[2] = s * (isTool ? 0.32 : 0.15);
+  return out;
+}
 
 export function createHand(game) {
   const R = game.renderer;
@@ -37,9 +43,10 @@ export function createHand(game) {
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 1);
   const sun = new THREE.DirectionalLight(0xffffff, 2);
-  const glow = new THREE.PointLight(0xffc46b, 0, 0.5, 2);     // a held torch or lantern lights the mitten
+  const glow = new THREE.PointLight(0xffc46b, 0, 0.5, 2);     // a held torch or lantern lights the arm
   const rig = new THREE.Group(), hand = new THREE.Group(), slot = new THREE.Group();
-  rig.add(hand); hand.add(buildMitten()); hand.add(slot); hand.add(glow);
+  const arm = buildArm();
+  rig.add(hand); hand.add(arm.group); hand.add(slot); hand.add(glow);
   rig.scale.setScalar(SCALE); rig.rotation.set(...REST_ROT);
   R.handScene.add(hemi, sun, rig);
 
@@ -49,6 +56,7 @@ export function createHand(game) {
   const sway = { x: 0, y: 0 };
   const stillMotion = { bobPhase: 0, amount: 0, landKick: 0, sprint: 0 };
   const sunDir = new THREE.Vector3(), camInv = new THREE.Quaternion();
+  const turn = [0, 0, 0], partQ = new THREE.Quaternion(), partE = new THREE.Euler();
 
   function model(key) {
     if (!key) return null;
@@ -74,7 +82,7 @@ export function createHand(game) {
     else hand.add(glow);
   }
 
-  // Change what the mitten holds: it dips out of view, the item changes at the bottom, it rises again.
+  // Change what the hand holds: it dips out of view, the item changes at the bottom, it rises again.
   function setHeld(key, instant = false) {
     key = key || null;
     if (key === wantKey) return;
@@ -119,7 +127,7 @@ export function createHand(game) {
     light += (clamp(sky > 0.02 ? here / sky : here, 0.2, 1.15) - light) * k;
     warm += ((blockLight / 15) * (1 - (skyLight / 15) * (1 - night)) - warm) * k;
 
-    // The world draws darkness as indigo paper, so a dark mitten turns indigo rather than black.
+    // The world draws darkness as indigo paper, so a dark arm turns indigo rather than black.
     const dark = clamp((0.6 - light) / 0.4, 0, 1) * 0.75;
     hemi.color.lerp(NIGHT.hsC, dark); hemi.groundColor.lerp(NIGHT.hgC, dark);
     hemi.color.lerp(LAMP, clamp(warm, 0, 0.8));
@@ -167,14 +175,20 @@ export function createHand(game) {
         - land * 0.035 - sprint * 0.012 + s * 0.015) * k,
       -DEPTH - s * 0.07 * k,
     );
-    rig.rotation.set(
-      REST_ROT[0] - s * (isTool ? 0.8 : 0.45) + breathe * 0.01 - sprint * 0.06,
-      REST_ROT[1] + s * 0.2 + follow * 0.04,
-      REST_ROT[2] + s * (isTool ? 0.32 : 0.15),
-    );
+    swingTurn(turn, s, follow, isTool);
+    turn[0] += breathe * 0.01 - sprint * 0.06;
+    rig.rotation.set(REST_ROT[0] + turn[0], REST_ROT[1] + turn[1], REST_ROT[2] + turn[2]);
+    // The forearm takes only part of that turn (the wrist bends), so it keeps pointing down at an elbow
+    // that is off screen instead of swinging up into the view.
+    const f = ARM.follow;
+    partQ.setFromEuler(partE.set(REST_ROT[0] + turn[0] * f, REST_ROT[1] + turn[1] * f, REST_ROT[2] + turn[2] * f));
+    bendForearm(arm.forearm.quaternion, rig.quaternion, partQ);
     lightUp(dt, p);
   }
 
-  // `debug` is for smoke scripts: the rig and the current item group, to check poses.
-  return { update, setHeld: key => setHeld(key), swing, get held() { return shownKey; }, debug: { rig, slot, get item() { return shown; } } };
+  // `debug` is for smoke scripts: the rig, the forearm and the current item group, to check poses, and the
+  // clock that drives the idle breath and the torch flicker, so a script can put the hand in the same pose
+  // every run.
+  const debug = { rig, slot, forearm: arm.forearm, get item() { return shown; }, set clock(v) { clock = v; } };
+  return { update, setHeld: key => setHeld(key), swing, get held() { return shownKey; }, debug };
 }

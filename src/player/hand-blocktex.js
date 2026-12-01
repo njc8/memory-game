@@ -1,6 +1,7 @@
-// Painted face textures for a block held in the mitten: the block's colour with a small hand-drawn hint
-// of its surface pattern (plank lines, ore flecks, brick mortar, wool stitches ...). Drawn once per
-// block face on a 64 x 64 canvas and cached. Canvas 2D only; the caller wraps it in a texture.
+// Painted textures for the first-person hand. For a held block: the block's colour with a small
+// hand-drawn hint of its surface pattern (plank lines, ore flecks, brick mortar, wool stitches ...), drawn
+// once per block face on a 64 x 64 canvas and cached. For the arm itself: one sheet of skin (at the end of
+// this file). Canvas 2D only; the caller wraps a canvas in a texture.
 import { PATTERN as K } from '../world/blocks.js';
 
 const S = 64;
@@ -181,5 +182,82 @@ export function blockFaceCanvas(block, face) {
   // Pigment pools at the edge of each face, like a wash drying.
   g.strokeStyle = shade(base, -0.28, 0.45); g.lineWidth = 3; g.strokeRect(1.5, 1.5, S - 3, S - 3);
   cache.set(key, c);
+  return c;
+}
+
+// ---------------------------------------------------------------- the arm's skin
+// One 256 x 256 sheet for the whole arm, painted the way the blocks above are: a wash of skin colour with
+// a few blooms, the paper's grain, pigment pooled at the edge of every face, and pen strokes where the
+// fingers part. Our own drawing: no pattern, sleeve or colour taken from anywhere else.
+const SHEET = 256;
+export const SKIN = '#f1bc9b';
+const BLUSH = 'rgba(226,132,112,';
+
+// A tile of the sheet and its UV rectangle (v runs up, the canvas runs down), pulled in by a texel and a
+// half so a face never samples its neighbour.
+const tile = (x, y, w, h) => ({ x, y, w, h, u0: (x + 1.5) / SHEET, u1: (x + w - 1.5) / SHEET, v0: 1 - (y + h - 1.5) / SHEET, v1: 1 - (y + 1.5) / SHEET });
+export const ARM_TILES = {
+  skin: tile(0, 0, 128, 128),          // any plain face
+  knuckles: tile(128, 0, 128, 128),    // the top of the fist: four fingers side by side, running away from the eye
+  back: tile(0, 128, 128, 128),        // the back of the hand, which faces the eye
+  forearm: tile(128, 128, 64, 128),    // the long faces of the forearm
+};
+
+// A longer pen stroke than stroke() draws: it wanders a little every few pixels.
+function penLine(g, r, x0, y0, x1, y1, color, width) {
+  const n = Math.max(2, Math.round(Math.hypot(x1 - x0, y1 - y0) / 14)), pts = [];
+  for (let i = 0; i <= n; i++) pts.push([x0 + (x1 - x0) * i / n + (r() - 0.5) * 2.2, y0 + (y1 - y0) * i / n + (r() - 0.5) * 2.2]);
+  stroke(g, r, pts, color, width);
+}
+
+function skinTile(g, r, t, marks, pool = 'all') {
+  const { w, h } = t;
+  g.save();
+  g.beginPath(); g.rect(t.x, t.y, w, h); g.clip();
+  g.translate(t.x, t.y);
+  g.fillStyle = SKIN; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 8; i++) {                                  // watercolour blooms, a few of them a warmer pink
+    g.fillStyle = i % 3 === 2 ? BLUSH + (0.1 + r() * 0.1).toFixed(3) + ')' : shade(SKIN, (r() - 0.5) * 0.2, 0.45);
+    g.beginPath(); g.ellipse(r() * w, r() * h, 14 + r() * 30, 10 + r() * 22, r() * 3, 0, Math.PI * 2); g.fill();
+  }
+  for (let i = 0; i < (w * h) / 16; i++) {                       // the paper's grain
+    g.fillStyle = 'rgba(80,60,40,' + (r() * 0.08).toFixed(3) + ')';
+    g.fillRect(r() * w, r() * h, 1, 1);
+  }
+  if (marks) marks(w, h);
+  g.strokeStyle = shade(SKIN, -0.3, 0.4); g.lineWidth = 5;       // pigment pools at the edge of the face
+  if (pool === 'all') g.strokeRect(2.5, 2.5, w - 5, h - 5);
+  else { g.beginPath(); g.moveTo(2.5, 0); g.lineTo(2.5, h); g.moveTo(w - 2.5, 0); g.lineTo(w - 2.5, h); g.stroke(); }
+  g.restore();
+}
+
+let armSkin = null;
+
+// The arm's sheet, drawn once. Returns a cached HTMLCanvasElement laid out as ARM_TILES says.
+export function armSkinCanvas() {
+  if (armSkin) return armSkin;
+  const c = document.createElement('canvas');
+  c.width = c.height = SHEET;
+  const g = c.getContext('2d'), r = rng(4015);
+  const line = shade(SKIN, -0.4, 0.8), soft = shade(SKIN, -0.26, 0.55);
+  g.fillStyle = SKIN; g.fillRect(0, 0, SHEET, SHEET);
+  skinTile(g, r, ARM_TILES.skin);
+  // Looking down on the fist: the three gaps between four fingers, from the knuckles (bottom) to where
+  // the fingers fold out of sight (top).
+  skinTile(g, r, ARM_TILES.knuckles, (w, h) => {
+    for (const x of [0.26, 0.5, 0.74]) penLine(g, r, x * w, 3, x * w, h - 3, line, 2.4);
+  });
+  // The back of the hand: the same three gaps running a little way down from the knuckles, and a small
+  // curve under each knuckle.
+  skinTile(g, r, ARM_TILES.back, (w, h) => {
+    for (const x of [0.26, 0.5, 0.74]) penLine(g, r, x * w, 3, x * w + (r() - 0.5) * 3, h * 0.17, line, 2.4);
+    g.strokeStyle = soft; g.lineWidth = 1.8; g.lineCap = 'round';
+    for (const x of [0.13, 0.38, 0.62, 0.87]) { g.beginPath(); g.arc(x * w + (r() - 0.5) * 2, h * 0.1, w * 0.07, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke(); }
+  });
+  // The forearm: a few long, faint strokes along its length, pooled only down its two long edges.
+  skinTile(g, r, ARM_TILES.forearm, (w, h) => {
+    for (let i = 0; i < 3; i++) { const x = w * (0.25 + r() * 0.5), y = r() * h * 0.5; penLine(g, r, x, y, x + (r() - 0.5) * 4, y + 26 + r() * 30, shade(SKIN, -0.14, 0.4), 1.4); }
+  }, 'sides');
+  armSkin = c;
   return c;
 }
