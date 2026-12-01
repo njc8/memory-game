@@ -5,7 +5,7 @@ import { FIGHT, createTally } from '../src/story/fight.js';
 
 const ME = 'local';
 
-test('the fight: ten of each of four kinds, fourteen alive, in a ring round the house', () => {
+test('the fight: ten of each of four kinds, fourteen alive, in a ring round your house', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(FIGHT)), { each: 10, kinds: ['zombie', 'skeleton', 'spider', 'blot'], alive: 14, ring: [9, 20] });
   assert.ok(Object.isFrozen(FIGHT) && Object.isFrozen(FIGHT.kinds) && Object.isFrozen(FIGHT.ring), 'the numbers are one table, never changed in play');
 });

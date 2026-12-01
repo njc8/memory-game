@@ -5,7 +5,7 @@
 //   each    strokes a tally needs before its kind stops coming
 //   kinds   the four kinds of monster, in the order their tallies sit under the goal
 //   alive   how many monsters the horde keeps alive at once (game.entities.horde, lane E2)
-//   ring    how far from the house they appear, in blocks: [nearest, farthest]
+//   ring    how far from your house (or the yard) they appear, in blocks: [nearest, farthest]
 //
 // createTally(fight = FIGHT) ->
 //   count(type, by, playerId)  one monster went down: adds a stroke when a player's own hit beat it

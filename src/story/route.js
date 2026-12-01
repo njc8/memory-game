@@ -180,7 +180,7 @@ export function nearestBlock(world, from, ids, { radius = 40, below = 8, above =
 }
 
 // The closest tree to `from`: a trunk of natural logs (never placed) with leaves within `crown` cells above
-// its top, so the cabin's log corner posts (a roof over them, not leaves) never count. Returns the trunk's
+// its top, so a log post under a roof (a roof over it, not leaves) never counts. Returns the trunk's
 // lowest log {x, y, z, id}, the one you punch from the ground, or null.
 export function nearestTree(world, from, { radius = 40, below = 6, above = 10, crown = 3 } = {}) {
   const logs = new Set(['oak_log', 'birch_log', 'pine_log'].filter(k => BLOCK[k]).map(k => BLOCK[k].id));

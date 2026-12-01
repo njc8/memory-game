@@ -36,8 +36,8 @@ const solidAt = (world, x, y, z) => { const b = BLOCKS[world.get(x, y, z)]; retu
 
 // Chapter 3: "a torch is placed inside a roofed space you built". The light at x,y,z (a torch or lantern
 // you placed) counts when all four hold:
-//   roof    the first solid block straight above it, within `roof` cells, was placed by a player (so the
-//           cabin, a cave or a tree never count: you built the roof)
+//   roof    the first solid block straight above it, within `roof` cells, was placed by a player (so a
+//           cave, an overhang or a tree never counts: you built the roof)
 //   cover   at least `cover` of the 9 columns around it (3 x 3) have a solid block within `roof` cells above
 //           its height: the roof covers a room, not one block over a torch
 //   walls   of 8 rays (4 straight, 4 diagonal) at its height and one above, at least `walls` hit a solid
@@ -295,7 +295,7 @@ export function dugDown(world, surface, body, depth = RULES.dig.depth) {
   return e === AIR || e === WATER;
 }
 
-// get_lost: this far (horizontally) from the cabin.
+// get_lost: this far (horizontally) from the yard.
 export function farFrom(pos, centre, distance = RULES.lost.distance) {
   return Math.hypot(pos.x - centre.x, pos.z - centre.z) >= distance;
 }
