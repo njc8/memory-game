@@ -17,7 +17,7 @@
 //   done                       every tally is full: the sun may come up
 //   toJSON() / fromJSON(o)     {zombie: 3, ...}; a fall in the night keeps the tallies as they were
 export const FIGHT = Object.freeze({
-  each: 10,
+  each: 5,
   kinds: Object.freeze(['zombie', 'skeleton', 'spider', 'blot']),
   alive: 14,
   ring: Object.freeze([9, 20]),

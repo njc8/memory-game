@@ -6,14 +6,14 @@ import { FIGHT, createTally } from '../src/story/fight.js';
 const ME = 'local';
 
 test('the fight: ten of each of four kinds, fourteen alive, in a ring round your house', () => {
-  assert.deepEqual(JSON.parse(JSON.stringify(FIGHT)), { each: 10, kinds: ['zombie', 'skeleton', 'spider', 'blot'], alive: 14, ring: [9, 20] });
+  assert.deepEqual(JSON.parse(JSON.stringify(FIGHT)), { each: 5, kinds: ['zombie', 'skeleton', 'spider', 'blot'], alive: 14, ring: [9, 20] });
   assert.ok(Object.isFrozen(FIGHT) && Object.isFrozen(FIGHT.kinds) && Object.isFrozen(FIGHT.ring), 'the numbers are one table, never changed in play');
 });
 
 test('a fresh tally: four empty tallies, every kind still wanted', () => {
   const t = createTally();
   assert.deepEqual(t.list(), [
-    { type: 'zombie', n: 0, of: 10 }, { type: 'skeleton', n: 0, of: 10 }, { type: 'spider', n: 0, of: 10 }, { type: 'blot', n: 0, of: 10 },
+    { type: 'zombie', n: 0, of: 5 }, { type: 'skeleton', n: 0, of: 5 }, { type: 'spider', n: 0, of: 5 }, { type: 'blot', n: 0, of: 5 },
   ]);
   assert.deepEqual(t.left(), ['zombie', 'skeleton', 'spider', 'blot']);
   assert.equal(t.done, false);
@@ -34,30 +34,30 @@ test('only a monster you beat yourself adds a stroke', () => {
 
 test('a full tally stops counting and its kind stops being wanted', () => {
   const t = createTally();
-  for (let i = 0; i < 10; i++) assert.equal(t.count('spider', ME, ME), true, 'stroke ' + (i + 1));
-  assert.equal(t.count('spider', ME, ME), false, 'the eleventh spider does not count');
-  assert.deepEqual(t.list()[2], { type: 'spider', n: 10, of: 10 });
+  for (let i = 0; i < 5; i++) assert.equal(t.count('spider', ME, ME), true, 'stroke ' + (i + 1));
+  assert.equal(t.count('spider', ME, ME), false, 'the sixth spider does not count');
+  assert.deepEqual(t.list()[2], { type: 'spider', n: 5, of: 5 });
   assert.deepEqual(t.left(), ['zombie', 'skeleton', 'blot']);
   assert.equal(t.done, false);
 });
 
 test('done when all four are full, and not a stroke before', () => {
   const t = createTally();
-  for (const k of FIGHT.kinds) for (let i = 0; i < 10; i++) {
+  for (const k of FIGHT.kinds) for (let i = 0; i < 5; i++) {
     assert.equal(t.done, false);
     t.count(k, ME, ME);
   }
   assert.equal(t.done, true);
   assert.deepEqual(t.left(), []);
-  assert.ok(t.list().every(x => x.n === 10 && x.of === 10));
+  assert.ok(t.list().every(x => x.n === 5 && x.of === 5));
 });
 
 test('the tally survives a save, and a fall in the night', () => {
   const a = createTally();
-  for (let i = 0; i < 10; i++) a.count('zombie', ME, ME);
+  for (let i = 0; i < 5; i++) a.count('zombie', ME, ME);
   for (let i = 0; i < 4; i++) a.count('blot', ME, ME);
   const saved = JSON.parse(JSON.stringify(a));
-  assert.deepEqual(saved, { zombie: 10, skeleton: 0, spider: 0, blot: 4 });
+  assert.deepEqual(saved, { zombie: 5, skeleton: 0, spider: 0, blot: 4 });
   const b = createTally().fromJSON(saved);
   assert.deepEqual(b.list(), a.list());
   assert.deepEqual(b.left(), ['skeleton', 'spider', 'blot']);
@@ -70,7 +70,7 @@ test('a broken save never breaks the tally', () => {
   const t = createTally();
   t.count('zombie', ME, ME);
   t.fromJSON({ zombie: 99, skeleton: -3, spider: 'seven', blot: 2.9, dragon: 5 });
-  assert.deepEqual(t.list().map(x => x.n), [10, 0, 0, 2], 'clamped, floored, unknown kinds dropped');
+  assert.deepEqual(t.list().map(x => x.n), [5, 0, 0, 2], 'clamped, floored, unknown kinds dropped');
   assert.deepEqual(Object.keys(t.toJSON()), ['zombie', 'skeleton', 'spider', 'blot']);
   for (const bad of [null, undefined, 7, 'x', []]) {
     t.fromJSON(bad);

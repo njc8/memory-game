@@ -22,7 +22,7 @@ Edit anything; the build follows this page.
 5. **Chapter 3 builds a little house of your own** (phase 5: there is no cabin and no ruin any more, so nothing sits beside it).
    The torch is waiting in the kid's old chest, out in the yard.
 6. **Chapter 4 is a fight.**
-   Lots of monsters come in the night, and the night lasts until you have beaten ten of each kind.
+   Lots of monsters come in the night, and the night lasts until you have beaten five of each kind.
 7. **The whole story runs about 15 minutes.**
    That is a target to design and tune toward, not a timer the game enforces (see Pacing).
 8. **Clicks made for trackpads.**
@@ -255,7 +255,7 @@ After the last chapter comes the ending: the window will not close.
 | 1 | curiosity | Punch a tree. | Walk to the tree. / Hold left click on its trunk. | a log is remembered | "...huh." |
 | 2 | making | Make planks, then a wooden pickaxe. | Press E. / Click the planks. / Click the wooden pickaxe. | the pickaxe is in your hand | "I used to be good at this." |
 | 3 | a place of your own | Build a little house of your own before dark, and light it. | Hold left click to place blocks: four walls and a roof. / The old chest in the yard has a torch: click it. / Take the torch. / Put the torch inside your house. | a torch you placed has walls round it and a roof of yours over it | "Mine." |
-| 4 | courage | Make it through the night. | Press E, then click the wooden sword. / Hold the sword and left click the monsters (the four tallies). | ten of each kind are beaten, and the sun comes up | "I wasn't scared of this before." |
+| 4 | courage | Make it through the night. | Press E, then click the wooden sword. / Hold the sword and left click the monsters (the four tallies). | five of each kind are beaten, and the sun comes up | "I wasn't scared of this before." |
 | 5 | wonder | Go down into the cave and find something that shines. | Follow the colour to the cave. / The way in is blocked: hold your pickaxe, then hold left click on the rubble. / Follow the old torches down. / Open the old chest: click it. / Take what is inside. | the kid's diamond is remembered | (no words) |
 
 Between chapters the character closes the game ("Back to work.").
@@ -281,14 +281,14 @@ It is the only place the old you speaks.
 
 - Dusk falls and the step line has you make the kid's weapon: press E, click the wooden sword.
 - Then they come, and there are a lot of them: zombies, skeletons, spiders and blots, a dozen or more at once, from every side of the house.
-- Under the goal line sit four crayon tallies, one per kind, each counting to ten.
+- Under the goal line sit four crayon tallies, one per kind, each counting to five.
   Every monster you beat adds a stroke; a kind whose tally is full stops coming.
 - The night does not end by itself.
   The moon holds at its height until all four tallies are full; then the sun comes up fast, whatever is left dissolves in the light, and the thought appears.
 - With the wooden sword every monster goes down in two hits, so the fight is about numbers and footwork, not about how tough each one is.
 - The house you built is your refuge: its torch keeps anything from appearing inside, and your health comes back once you have gone a few seconds without being hit.
 - If you fall, you wake in the yard with your tallies as they were and the fight goes on.
-- The counts (ten of each) are one line of numbers, meant to be tuned after the class has played it.
+- The counts (five of each) are one line of numbers, meant to be tuned after the class has played it.
 
 ### The mine (chapter 5)
 

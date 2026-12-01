@@ -1965,10 +1965,10 @@ test('chapter 4, the fight: the sword brings the horde, your own hits fill the t
   assert.equal(calls(s, 'horde').length, 1, 'the horde is not asked again for every stroke');
   // a kind whose tally is full stops coming
   down(s, 'zombie', FIGHT.each - 1);
-  assert.equal(tallies(s), '10 3 2 1');
+  assert.equal(tallies(s), FIGHT.each + ' 3 2 1');
   assert.deepEqual(hordes(s), ['zombie+skeleton+spider+blot', 'skeleton+spider+blot']);
   down(s, 'zombie', 2);
-  assert.equal(tallies(s), '10 3 2 1', 'a full tally takes no more strokes');
+  assert.equal(tallies(s), FIGHT.each + ' 3 2 1', 'a full tally takes no more strokes');
   down(s, 'blot', FIGHT.each - 1);
   assert.deepEqual(hordes(s).pop(), 'skeleton+spider');
   assert.equal(step(s), 'play');
@@ -2001,19 +2001,19 @@ test('the night does not end by itself: the moon holds until all four tallies ar
   assert.equal(T.speed, 0);
   // the last strokes: the horde is called off and the sun comes up
   for (const k of FIGHT.kinds) down(s, k, FIGHT.each);
-  assert.equal(tallies(s), '10 10 10 10');
+  assert.equal(tallies(s), '5 5 5 5');
   assert.equal(hordes(s).pop(), 'off');
   assert.equal(calls(s, 'horde').filter(h => h[1] === null).length, 1);
   await run(s, 0.1);
   assert.ok(T.speed > 4, 'the sky runs at ' + T.speed.toFixed(1));
   assert.equal(line(s), 'fight done', 'the last step stays, ticked, while the sun comes up');
-  assert.equal(tallies(s), '10 10 10 10', 'and the four full tallies with it');
+  assert.equal(tallies(s), '5 5 5 5', 'and the four full tallies with it');
   const rose = await until(s, () => step(s) === 'thought', 30, 0.1);
   assert.ok(Math.abs(rose - c.rise) < 2, 'dawn came in ' + rose.toFixed(1) + ' s');
   assert.equal(T.phase(), 'dawn');
   assert.equal(st.stepLine, null);
   await until(s, () => st.thought === 'I wasn\'t scared of this before.', 5);
-  assert.equal(tallies(s), '10 10 10 10', 'still there under the struck goal');
+  assert.equal(tallies(s), '5 5 5 5', 'still there under the struck goal');
   // the sun keeps coming up through the thought, so whatever is left dissolves in the light
   await until(s, () => T.t < 0.5 && T.speed === 1, 10, 0.1);
   await outOfChapter(s, 5);
@@ -2135,7 +2135,7 @@ test('a save from the middle of the fight resumes chapter 4 with its strokes', a
   down(s, 'zombie', FIGHT.each); down(s, 'spider', 4);
   const saved = JSON.parse(JSON.stringify(s.story.toJSON()));
   assert.equal(saved.chapter, 4);
-  assert.deepEqual(saved.track.tally, { zombie: 10, skeleton: 0, spider: 4, blot: 0 });
+  assert.deepEqual(saved.track.tally, { zombie: 5, skeleton: 0, spider: 4, blot: 0 });
 
   const t = setup();
   assert.equal(t.story.fromJSON(saved), true);
@@ -2145,7 +2145,7 @@ test('a save from the middle of the fight resumes chapter 4 with its strokes', a
   await intoChapter(t);
   t.hold('wood_sword');
   await run(t, 0.2);
-  assert.equal(tallies(t), '10 0 4 0');
+  assert.equal(tallies(t), '5 0 4 0');
   assert.equal(hordes(t).join(), 'skeleton+spider+blot', 'the zombies are done with');
   // a fresh story reaching chapter 4 starts from nothing, whatever an earlier fight left
   const u = setup();
