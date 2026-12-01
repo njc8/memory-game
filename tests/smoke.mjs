@@ -64,12 +64,7 @@ try {
   // whoever is using this Mac. Without the method the game plays in drag-look (src/player/input.js).
   await page.evaluateOnNewDocument(() => { delete Element.prototype.requestPointerLock; });
   const logs = [];
-  // Lanes H and S are still writing these two modules (phase 4, part 1). src/main.js asks the server whether
-  // each is there before it imports it, and Chrome logs the 404 that answers "not yet": that line alone is
-  // let through. TODO(integration): drop this (and loadIfThere in src/main.js) once both have landed.
-  const NOT_YET = ['/src/office/haunt.js', '/src/ui/office-ui.js'];
-  const notYet = m => /\b404\b/.test(m.text()) && NOT_YET.some(f => String((m.location() || {}).url || '').split('?')[0].endsWith(f));
-  page.on('console', m => { const t = m.type(); if ((t === 'error' && !notYet(m)) || t === 'warning') logs.push(t + ': ' + m.text().slice(0, 800)); });
+  page.on('console', m => { const t = m.type(); if (t === 'error' || t === 'warning') logs.push(t + ': ' + m.text().slice(0, 800)); });
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
   page.on('requestfailed', r => { if (!r.url().includes('fonts.g')) logs.push('requestfailed: ' + r.url()); });
   await page.setViewport({ width: w, height: h, deviceScaleFactor: 1 });

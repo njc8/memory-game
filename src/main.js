@@ -41,17 +41,6 @@ async function load(path, lane) {
   try { return await import(path); }
   catch (e) { console.error('[boot] lane ' + lane + ': ' + path + ' failed to load, using the stub.', e); return null; }
 }
-// Lanes H and S are still writing these two modules (phase 4, part 1). Until a file is there its no-op stands
-// in without a word: the server is asked first, and only a file that exists is imported.
-// TODO(integration): once both have landed, load them with load() like every other module, so a missing
-// file is an error again (and drop the matching leniency in tests/smoke.mjs).
-async function loadIfThere(path, lane) {
-  try {
-    const r = await fetch(new URL(path, import.meta.url), { method: 'HEAD', cache: 'no-store' });
-    if (r.status === 404) return null;
-  } catch (e) { /* no answer: let the import speak for itself */ }
-  return load(path, lane);
-}
 function make(lane, factory, stub, ...args) {
   if (typeof factory !== 'function') return stub(...args);
   try { return factory(...args); }
@@ -131,7 +120,7 @@ async function boot() {
     multi ? load('./net/net.js', 'M1') : null,
     story ? load('./office/officeWorld.js', 'O') : null, story ? load('./office/desktop.js', 'D') : null, story ? load('./office/cinema.js', 'C') : null,
     story ? load('./office/walker.js', 'C') : null,
-    story ? loadIfThere('./office/haunt.js', 'H') : null, story ? loadIfThere('./ui/office-ui.js', 'S') : null,
+    story ? load('./office/haunt.js', 'H') : null, story ? load('./ui/office-ui.js', 'S') : null,
   ]);
 
   const game = {
