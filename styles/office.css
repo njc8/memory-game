@@ -38,7 +38,12 @@
    desktop-soak.js), and once the whole screen is the island it is gone, so the page is a hole. */
 .dk-cover { position: absolute; inset: 0; background: linear-gradient(170deg, var(--dk-wall-top), var(--dk-wall-low)); }
 .dk-cover.is-gone { visibility: hidden; }
-/* on your feet the computer is a thing on a desk: it takes no pointer */
+/* On your feet the page is not drawn at all. It is DOM over the canvas, so the room could never stand in
+   front of it; the monitor in the 3D scene shows a stand-in instead (lanes R and H, from desktop:screen).
+   The page fades out as you get up and in as you sit, and with it the sheet under it that drains the colour.
+   It takes no pointer either: a press where it was reaches the canvas. */
+.dk > .dk-screen { transition: opacity 0.25s ease; }
+.dk.is-away > .dk-screen, .dk.is-away > .dk-drain { opacity: 0; visibility: hidden; transition: opacity 0.25s ease, visibility 0s linear 0.25s; }
 .dk-screen.is-away, .dk-screen.is-away * { pointer-events: none !important; }
 /* a faint sheen and the dark corners of a screen seen in a dark room */
 .dk-wall {
@@ -347,11 +352,13 @@
 /* a painted page slapped flat onto the screen, a little crooked (the second arrival) */
 .dk-page {
   position: absolute; left: 50%; top: 52%; z-index: 7; width: 300px; height: 204px; margin: -102px 0 0 -150px;
-  padding: 12px 12px 14px; visibility: hidden; pointer-events: none; transform: rotate(-4.5deg);
+  padding: 12px 12px 14px; display: none; pointer-events: none; transform: rotate(-4.5deg);
   background: rgb(var(--paper-rgb)); border-radius: 2px;
   box-shadow: 0 12px 30px rgba(10, 12, 16, 0.4), 0 1px 3px rgba(10, 12, 16, 0.3);
 }
-.dk-page.is-on { visibility: visible; }
+/* (shown with display, never with visibility: a child made visible would still be drawn when the page itself
+   is hidden, which is how the page is hidden when the monitor is out of view or you are on your feet) */
+.dk-page.is-on { display: block; }
 .dk-page-art { display: block; width: 100%; height: 100%; }
 /* a dark screen: black round one small dot of colour ('dot'), dark and waiting ('dark'), or off at once like
    every other light in the building ('black') */

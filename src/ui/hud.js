@@ -180,10 +180,11 @@ export function createHud(game) {
       panelSize.h = 0;                // a different number of rows: measured again when it is next needed
     }
     if (aim !== aimShown) { aimShown = aim; root.dataset.aim = String(aim); }
-    // The office panel never lies over the computer's page: where the page is fitted over the panel's place
-    // (you are standing beside the desk, or the window is small) the panel moves to a spot that is clear,
-    // and comes back when its own is (desktop-fit.js clearSpot; the rules for each spot are in hud.css).
-    const page = layer === 'office' && d && !cover ? d.rect : null;
+    // The office panel never lies over the computer's screen: where the monitor is in the view over the
+    // panel's place (you are standing beside the desk, or the window is small) the panel moves to a spot that
+    // is clear, and comes back when its own is (desktop-fit.js clearSpot; the rules for each spot are in
+    // hud.css). On your feet the page is not drawn, but the screen is still there in the room: monitorRect.
+    const page = layer === 'office' && d && !cover ? (d.monitorRect || d.rect) : null;
     let spot = 'left';
     if (page) {
       if (!panelSize.h) { panelSize.w = officePanel.offsetWidth; panelSize.h = officePanel.offsetHeight; }

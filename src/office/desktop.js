@@ -47,12 +47,16 @@
 // in the 3D scene behind the page, where lane H renders the island, live. When the game is closed the colour
 // drains and the cover soaks back.
 //
-// Sitting and standing: the mouse is the computer's cursor only while you sit. While game.walker says you are
-// standing (or the last office:posture did) the whole page is inert to the pointer (a press on it reaches the
-// canvas behind, so you can look and use things through it), it takes no key, and nothing new starts. The
-// keys that stand you up (W, A, S, D, Space) are never taken by the computer at all. An arrival plays whether
-// you sit or stand, but the game's own things (its title bar, its name, Play) wait for you to sit down: until
-// then the screen is only the island.
+// Sitting and standing: the page is for whoever is sitting at it. It is DOM, drawn over the canvas, so nothing
+// in the room can stand in front of it; while game.walker says you are standing (or the last office:posture
+// did) it is not drawn at all. It fades out as you get up and in as you sit (about a quarter of a second),
+// and meanwhile the monitor in the 3D scene shows a stand-in the room occludes properly: lane R's mesh for
+// the grey work, the dot and the dark, lane H's live quad for the island. They follow desktop:screen {mode}
+// and desktop:soak (desktop-screen.js). Unseen, everything carries on exactly as it would: tasks, arrivals,
+// their Promises and their events. The page is also inert to the pointer while you stand (a press where it
+// was reaches the canvas, so you can look and use things), it takes no key, and nothing new starts on it.
+// The keys that stand you up (W, A, S, D, Space) are never taken by the computer at all. The game's own
+// things (its title bar, its name, Play) wait for you to sit down: the name is written as you do.
 // Cost: update() projects four points and writes one transform only when a corner moved; tasks touch the
 // DOM only when something changes. An arrival's soak runs on its own frames. Measured in
 // tests/desktop-smoke.eval.js.
@@ -286,7 +290,8 @@ export function createDesktop(game) {
       lastQ = null;
     }
     const off = away();
-    if (off !== awayShown) { awayShown = off; screen.classList.toggle('is-away', off); }
+    // on your feet the page is not drawn (styles/office.css fades it out and in), and takes no pointer
+    if (off !== awayShown) { awayShown = off; screen.classList.toggle('is-away', off); root.classList.toggle('is-away', off); }
     // the open window's own things are for whoever is sitting at it: on your feet the screen is only the
     // island, and its name is written when you sit down
     const far = off && gw.state === 'windowed';
@@ -946,8 +951,11 @@ export function createDesktop(game) {
     get el() { return root; },
     get frameMs() { return frameMs; },
     // the box round the page where it is drawn on screen ({x0, y0, x1, y1} in pixels), or null while it is not
-    // drawn: the HUD keeps its office panel clear of it
-    get rect() { return shown() && !hiddenFit ? pageBox : null; },
+    // drawn (closed, the monitor not in view, or you are on your feet)
+    get rect() { return shown() && !hiddenFit && !away() ? pageBox : null; },
+    // ... and the box round the monitor's screen in the view whether or not the page is drawn on it (null
+    // when the monitor is not in view): the HUD keeps its office panel clear of the screen either way
+    get monitorRect() { return shown() && !hiddenFit ? pageBox : null; },
     setStage(n) { stage = Math.max(0, Math.min(5, n | 0)); stageSet = true; },
     setMonitor(m) { monitorPin = m || null; lastQ = null; },
     setQuad(q) { quadPin = q || null; lastQ = null; if (shown()) fit(true); },

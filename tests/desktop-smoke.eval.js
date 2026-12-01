@@ -95,6 +95,13 @@ const island = document.createElement('canvas');
 paintIsland(island, 800, 500, 1);
 island.style.cssText = 'position:fixed;left:0;top:0;width:800px;height:500px;transform-origin:0 0;z-index:1;pointer-events:none';
 backdrop.after(island);
+// ... and, like lane H's quad, it is only there while the screen says it is the island (desktop:screen); the
+// rest of the time the dark panel of the backdrop stands for lane R's mesh
+const mirror = mode => { island.style.visibility = mode === 'island' ? '' : 'hidden'; };
+game.bus.on('desktop:screen', e => mirror(e.mode));
+mirror(desk.screenMode);
+// Is the page drawn? Not when it is hidden, and not when it has faded to nothing.
+const pageDrawn = () => { const s = getComputedStyle(screenEl); return !desk.el.hidden && s.visibility !== 'hidden' && +s.opacity > 0.01; };
 // Flip the layer as the story does; in the game layer the page covers the whole view (no pinned quad, no
 // fake office), and main.js asks for a pointer lock headless Chrome cannot give, so play resumes by hand.
 const setLayer = l => {
@@ -502,13 +509,19 @@ game.walker.locked = false;
 await sleep(250);
 out.checks.hudFreed = panelText();
 posture('standing');
-await sleep(400);
+// the page fades out as you get up: part way there after a tenth of a second, gone after four
+await sleep(110);
+const fadingOut = +(+getComputedStyle(screenEl).opacity).toFixed(2);
+await sleep(290);
 const mailBefore = $('.dk-mail-head', screenEl).textContent;
 const pe = getComputedStyle(screenEl).pointerEvents;
 // a press on the page goes through it to the canvas, so on your feet you can look and use things through it
 const through = document.elementFromPoint(centre(screenEl).x, centre(screenEl).y);
 hitClick($$('.dk-mail .dk-mail-row.is-unread', screenEl)[0]);
 out.checks.hudStanding = { posture: hud.dataset.posture, panel: panelText(), cross: getComputedStyle($('.lh-cross')).display, hotbar: getComputedStyle($('.lh-bottom')).display, away: desk.away, pagePointer: pe, pressLandsOn: through && (through.id || through.tagName), ignoresClick: $('.dk-mail-head', screenEl).textContent === mailBefore, ignoresKeys: !key('0') };
+// on your feet the page is not drawn at all (the room could not stand in front of it): it has faded out, it
+// says it has no place on screen, and the work on it carries on unseen
+out.checks.standingPage = { fadingOut, drawn: pageDrawn(), opacity: getComputedStyle(screenEl).opacity, visibility: getComputedStyle(screenEl).visibility, rect: desk.rect, monitorInView: !!desk.monitorRect, mode: desk.screenMode, task: desk.task && desk.task.name };
 await shot('d-39-hud-standing');
 game.walker.target = { id: 'printer', kind: 'printer' };
 await sleep(300);
@@ -517,13 +530,13 @@ await shot('d-40-hud-standing-aim');
 // the panel keeps clear of the page: standing beside the desk the monitor fills the lower left of the view,
 // right where the panel lives, so the panel moves to a spot that is clear and comes home afterwards
 const BESIDE = [{ x: 28, y: 462 }, { x: 512, y: 470 }, { x: 510, y: 800 }, { x: 30, y: 800 }];
-const touching = () => { const r = $('.lh-panel--office').getBoundingClientRect(), b = desk.rect; return !!b && r.left < b.x1 && r.right > b.x0 && r.top < b.y1 && r.bottom > b.y0; };
+const touching = () => { const r = $('.lh-panel--office').getBoundingClientRect(), b = desk.monitorRect; return !!b && r.left < b.x1 && r.right > b.x0 && r.top < b.y1 && r.bottom > b.y0; };
 backdrop.firstChild.style.visibility = 'hidden';
 desk.setQuad(BESIDE);
 await sleep(150);
 island.style.transform = screenEl.style.transform;
 await sleep(650);
-out.checks.panelKeepsClear = { dock: hud.dataset.dock, touching: touching(), page: desk.rect && Object.values(desk.rect).map(Math.round).join(',') };
+out.checks.panelKeepsClear = { dock: hud.dataset.dock, touching: touching(), screen: desk.monitorRect && Object.values(desk.monitorRect).map(Math.round).join(',') };
 await shot('d-44-panel-keeps-clear');
 desk.setQuad(Q);
 await sleep(150);
@@ -531,12 +544,21 @@ island.style.transform = screenEl.style.transform;
 backdrop.firstChild.style.visibility = '';
 await sleep(650);
 out.checks.panelHome = hud.dataset.dock + ' touching=' + touching();
-// an arrival plays the same on your feet, but the window's own things wait until you sit down
+// an arrival plays the same on your feet, unseen: the page is not drawn at any moment of it, while the
+// screen says what it is showing and announces its soak for the stand-in in the room; and the window's own
+// things wait until you sit down
 posture('standing');
+modesTo('between: the HUD, seated and standing');
+const unseen = { samples: 0, drawn: 0 };
+let watching = true;
+(async () => { while (watching) { unseen.samples++; if (pageDrawn()) unseen.drawn++; await sleep(40); } })();
+const soaksBefore = out.soaks.length;
 await desk.showGameWindow('final');
 await sleep(400);
+watching = false;
+out.checks.arrivalUnseen = { ...unseen, modes: modesTo('arrival 5 on your feet'), soaks: out.soaks.length - soaksBefore, rect: desk.rect, window: desk.gameWindow };
 const gwinEl = $('.dk-game', screenEl);
-const own = () => 'far=' + gwinEl.classList.contains('is-far') + ' title=' + getComputedStyle($('.dk-gtitle', screenEl)).opacity + ' bar=' + getComputedStyle($('.dk-gbar', screenEl)).opacity + ' writing=' + gwinEl.classList.contains('is-writing');
+const own = () => 'drawn=' + pageDrawn() + ' far=' + gwinEl.classList.contains('is-far') + ' title=' + getComputedStyle($('.dk-gtitle', screenEl)).opacity + ' bar=' + getComputedStyle($('.dk-gbar', screenEl)).opacity + ' writing=' + gwinEl.classList.contains('is-writing');
 out.checks.openStanding = desk.gameWindow + ' ' + own();
 await shot('d-41-open-standing');
 posture('seated');
@@ -545,7 +567,7 @@ out.checks.openSatDown = desk.gameWindow + ' ' + own();
 await shot('d-42-open-sat-down');
 desk.hideGameWindow();
 await sleep(300);
-out.checks.hudSeatedAgain = hud.dataset.posture + ' away=' + desk.away;
+out.checks.hudSeatedAgain = hud.dataset.posture + ' away=' + desk.away + ' drawn=' + pageDrawn() + ' rect=' + !!desk.rect;
 game.walker = realWalker;
 setLayer('game');
 await sleep(300);
