@@ -11,7 +11,7 @@ Lane S wires it into the director; until then the proof sets the state by hand.
 - `src/story/steps.js` (new, pure): the five chapters' steps as data and `currentStep(chapter, facts)`.
 - `src/story/fight.js` (new, pure): `FIGHT` and `createTally()`.
 - `src/story/triggers.js`: `sketchLeft`, `insideBox`, `lightInside` added; every earlier export and test kept.
-- `src/ui/story-ui.js`: draws `state.step`, `state.ring`, `state.tallies`, passes `state.satchelRing` on; everything phase 3 drew still works.
+- `src/ui/story-ui.js`: draws `state.stepLine`, `state.ring`, `state.tallies`, passes `state.satchelRing` on; everything phase 3 drew still works.
 - `src/ui/story-crayon.js`: `ringLoop`, `arrowLines`, `tallyGate`, `svgPath`, `CREATURES` / `paintCreature`, `RING_COLOUR`, and `crayonStroke(...).points`.
 - `styles/story.css`: the step line, keycaps, tallies, ring and arrow.
 - `tests/story-steps.test.js` (new, 14), `tests/story-fight.test.js` (new, 8), `tests/story-triggers.test.js` (24 kept, 5 added).
@@ -49,12 +49,12 @@ With a block in hand at a breaking step (the trunk, the rubble) it returns `{id:
 
 | Field | Shape | Drawn as |
 |---|---|---|
-| `step` | `{text, keys, n, of, done, pulse}` or null; pass `id` and `index` through from `currentStep` | the step line under the goal |
+| `stepLine` | `{text, keys, n, of, done, pulse}` or null; pass `id` and `index` through from `currentStep` | the step line under the goal |
 | `ring` | `{x, y, z, kind: 'block' \| 'cell' \| 'point', r}` or null | block and cell take a cell's whole-number corner, a point takes metres and `r` metres |
 | `tallies` | `[{type, n, of}]` or null | four tallies under the step line |
 | `satchelRing` | item key or null | `game.inventoryScreen.highlight(key)`, once per change |
 
-Simplest wiring: `state.step = step && {...step, done: false, pulse: draggedOn}`.
+Simplest wiring: `state.stepLine = step && {...step, done: false, pulse: draggedOn}`.
 Keycap words the UI draws: a letter or word is a paper key (`'W'`, `'E'`, `'Esc'`); `'left click'`, `'right click'`, `'click'` (either button) and `'scroll'` are a little mouse with that part inked in.
 `ringFor(chapter, step, at)` and `satchelRingFor(chapter, step, facts)` in `steps.js` say which thing each step is about; using them is optional.
 
@@ -81,7 +81,7 @@ Keycap words the UI draws: a letter or word is a paper key (`'W'`, `'E'`, `'Esc'
 - **Ring or arrow, with a margin between.** The ring becomes an arrow when its centre comes within 22 px of the view's edge and comes back once it is 60 px inside, so it never flickers between the two.
 - **Where the arrow sits:** 300 px in from the sides (clear of the controls panel), 118 px from the top (between the toasts and the goal), 176 px from the bottom (above the hotbar).
   Ahead of you it points toward the place on screen; behind you it points the shorter way round, keeps its side when the place is almost straight behind, and never points more up or down than round.
-- **"The crayon ring grows" (docs/STORY.md, Pacing) is `state.step.pulse`:** the tag breathes, the ring is 1.2 times larger with a thicker line, the arrow larger. No extra field.
+- **"The crayon ring grows" (docs/STORY.md, Pacing) is `state.stepLine.pulse`:** the tag breathes, the ring is 1.2 times larger with a thicker line, the arrow larger. No extra field.
 - **Tallies are SVG strokes in `var(--ink)`** with ten faint strokes already there, so "ten of each" reads before the first hit; a new stroke draws itself in; a full tally gets a crayon tick over its creature, which dims.
 - **Creatures at 28 px:** one bold shape each (arms held out; a skull over ribs with a bow; eight legs; a splat on stubs with drops flying off). Eyes and sockets are in the colour layer so they stay dark when the ink turns to chalk.
 - **`insideBox` uses whole cells, inclusive at both ends,** the convention of `places.house.inside` (lane W). A test holds the three checks against the generated house.
@@ -96,9 +96,9 @@ Keycap words the UI draws: a letter or word is a paper key (`'W'`, `'E'`, `'Esc'
 
 ## Gotchas
 
-- **`state.step` is two things.** It is the director's phase word today (`'office'`, `'play'`, ...) and the contract's step line object.
-  This UI no longer reads the phase word (the goal shows while `state.goal` is set) and treats anything that is not an object as "no step line", so both can live in one field only until lane S wires part 2.
-  One of them needs another name (lane S's report says the same).
+- **The step line is `state.stepLine`, not `state.step`** (the orchestrator's ruling; `docs/PHASE4.md`'s J contract was written with `state.step`).
+  `state.step` is the director's phase word (`'office'`, `'play'`, `'opening'`, ...), read by the evals and lane A.
+  This UI never reads it: the goal shows while `state.goal` is set, and an object put in `state.step` by mistake draws nothing (the eval checks both).
 - Lane K's `inventoryScreen.highlight` imports `ringLoop` and `svgPath` from `story-crayon.js`: keep their shapes (`ringLoop(seed) -> [main, second]`, points round a unit circle).
 - `#ui > * { pointer-events: auto }` in base.css: the ring's SVG needs `#ui > .st-ring { pointer-events: none }`.
 - The ring reads `camera.matrixWorldInverse`, which three.js refreshes inside `renderer.render`; `storyUi.update` runs after it in the frame, so it is this frame's.

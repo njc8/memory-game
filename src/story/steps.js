@@ -1,7 +1,7 @@
 // The step line's rules (story mode v3, docs/STORY.md "Help that is always there"). Lane J.
 // Pure JS (no DOM, no three.js, no world): the director (story.js, lane S) gathers a plain `facts` object
 // every frame, asks currentStep() which sentence is on screen, and hands the answer to the story UI as
-// state.step. Node tests walk every chapter through it (tests/story-steps.test.js).
+// state.stepLine. Node tests walk every chapter through it (tests/story-steps.test.js).
 //
 // A chapter's steps are data, in order: {id, text, keys} plus the rule that says when the step is behind
 // you. currentStep() returns the FIRST step whose rule is not met, so the line always follows what is true

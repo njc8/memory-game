@@ -5,7 +5,7 @@
 //
 //   goal         one handwritten line where the HUD's goal line sits (the HUD hushes its own in story
 //                mode): the chapter's goal while you play it, crossed out in crayon when it is met
-//   step         {text, keys, n, of, done, pulse} (src/story/steps.js): the step line right under the goal,
+//   stepLine     {text, keys, n, of, done, pulse} (src/story/steps.js): the step line right under the goal,
 //                from the first second. The keys are drawn as small paper keycaps, then the sentence. When
 //                the step changes the old one gets a crayon tick and slides out and the next slides in
 //                (a step that only stands in for another, or a step back, slides without a tick). `pulse`
@@ -25,8 +25,8 @@
 //   thought      the character's one thought at the end of a chapter, in the middle of the screen, once
 //   notebook     after the ending: the v1 crayon notebook as "Things to do", twelve doodles in wobbly boxes
 //
-// (state.step was the director's own phase word in phase 3. This file no longer reads it as one: the goal
-// shows while state.goal is set, and a state.step that is not an object draws no step line.)
+// (state.step is the director's own phase word, a string such as 'office' or 'play'. This file never reads
+// it: the goal shows while state.goal is set, and the step line is state.stepLine and nothing else.)
 //
 // Anything that is already so on the first frame it can be seen is a load from a save, drawn as it stands;
 // after that, changes animate. Cost: update() compares a few strings and flags, and with a ring showing
@@ -615,7 +615,7 @@ export function createStoryUi(game) {
     }
 
     // the step line: under the goal while you play, above the card while the satchel or a chest is open
-    const line = st.step && typeof st.step === 'object' && st.step.text ? st.step : null;
+    const line = st.stepLine && typeof st.stepLine === 'object' && st.stepLine.text ? st.stepLine : null;
     if (playing || card) setStep(line, st, animate);
     else hideSteps();
     moveSteps(dt);
