@@ -55,9 +55,10 @@ export function configFor(launch = parseLaunch(''), { debug = false } = {}) {
     mobs: { hostileCap: multi ? 0 : 10, passiveCap: launch.mode === 'join' ? 0 : 24, despawnDistance: 80, hordeEvery: 0.3, hordeClear: 6 },
     combat: { attackCooldown: 0.4, reach: 3.5, knockback: 6 },
     // One save per world: the story island and the hosted world never overwrite each other. A client never saves.
-    // The story save is v2: story mode v2 (phase 3) changed the island (the kid's mine, the meadow pad) and the
-    // story, so a phase 2 save (v1) is left alone rather than replayed onto a world it no longer fits.
-    save: { key: launch.mode === 'host' ? 'memory-game-host-v1' : 'memory-game-save-v2', autosaveSeconds: 30 },
+    // The story save is v3: story mode v3 (phase 4) changes the island again (the ruined house, the rubble in
+    // the mine's doorway, the chests) and the story, so a phase 3 save (v2) is left alone rather than replayed
+    // onto a world it no longer fits.
+    save: { key: launch.mode === 'host' ? 'memory-game-host-v1' : 'memory-game-save-v3', autosaveSeconds: 30 },
     creative: multi ? creativeRules() : null,
     // net.relay: the relay a page on static hosting (GitHub Pages has no /relay) uses when its URL names none,
     // e.g. 'wss://memory-relay.example.org/relay' (relay/server.js on a small VM). A page served by
