@@ -31,7 +31,7 @@ function tableSteps() {
 test('the sentences are the chapter table of docs/STORY.md, word for word', () => {
   const table = tableSteps();
   for (let ch = 1; ch <= 5; ch++) {
-    // a step that only shows when it is needed (chapter 3's hold) is not in the table
+    // a step that only shows when it is needed (none today) is not in the table
     const mine = stepsOf(ch).filter(s => !s.optional).map(s => {
       if (ch === 4 && s.id === 'fight') return s.text.replace(/\.$/, ' (the four tallies).');
       return s.text;
@@ -69,7 +69,8 @@ test('what a step carries: its place in the chapter, a copy of its keys, no coun
   s.keys.push('X');
   assert.deepEqual(currentStep(1, facts()).keys, ['W'], 'the data is not shared');
   assert.equal(currentStep(1, undefined).id, 'walk', 'no facts at all: the first step');
-  assert.equal(currentStep(3, {}).id, 'hold', 'empty facts: the first step, nothing thrown');
+  assert.equal(currentStep(3, {}).id, 'build', 'empty facts: the first step, nothing thrown');
+  assert.equal(currentStep(3, {}).n, null, 'and no count without one');
 });
 
 // ---------------------------------------------------------------- chapter by chapter
@@ -97,48 +98,43 @@ test('chapter 2: press E, click the planks, click the wooden pickaxe', () => {
   for (const p of PLANKS) assert.equal(idOf(2, facts({ satchelOpen: true }, [p])), 'pickaxe', p);
 });
 
-test('chapter 3: planks in hand, build four walls and a roof, open the old chest, take the torch, put it inside', () => {
-  const planks = { held: 'oak_planks', holdsBlock: true };
-  assert.deepEqual(stepsOf(3).map(s => s.id), ['hold', 'build', 'chest', 'take', 'place']);
-  assert.deepEqual(stepsOf(3).map(s => !!s.optional), [true, false, false, false, false], 'only the hold step is conditional');
-  // nothing in hand that places: press E and click the planks, with the planks circled
-  let s = currentStep(3, facts({ held: 'wood_pickaxe' }));
-  assert.deepEqual([s.id, s.text, s.keys, s.index, s.total, s.n], ['hold', 'Press E, then click the planks.', ['E'], 0, 5, null]);
-  assert.equal(idOf(3, facts({ held: null })), 'hold', 'an empty hand too');
-  // any block in hand will do
-  s = currentStep(3, facts(planks));
-  assert.deepEqual([s.id, s.text, s.keys, s.index], ['build', 'Hold left click to place blocks: four walls and a roof.', ['left click'], 1]);
-  assert.equal(idOf(3, facts({ held: 'cobblestone', holdsBlock: true })), 'build');
-  assert.equal(idOf(3, facts({ held: 'wood_pickaxe' })), 'hold', 'scrolled away from the blocks before the house stands: back to the planks');
-  // the house stands: the old chest, whatever is in hand
-  for (const f of [planks, { held: 'wood_pickaxe' }, { held: null }]) {
-    s = currentStep(3, facts({ ...f, built: true }));
-    assert.deepEqual([s.id, s.text, s.keys, s.index], ['chest', 'The old chest in the yard has a torch: click it.', ['click'], 2]);
+test('chapter 3: click the pencil outlines (counted), open the old chest, take the torch, put it inside', () => {
+  const plan = (left, o = {}) => facts({ planLeft: left, planTotal: 38, ...o });
+  assert.deepEqual(stepsOf(3).map(s => s.id), ['build', 'chest', 'take', 'place']);
+  assert.ok(stepsOf(3).every(s => !s.optional && !s.alt), 'no step that comes and goes, and one sentence each');
+  // the outlines, counted as they fill, whatever is in hand
+  let s = currentStep(3, plan(38));
+  assert.deepEqual([s.id, s.text, s.keys, s.index, s.total, s.n, s.of], ['build', 'Click the pencil outlines to build your house.', ['click'], 0, 4, 0, 38]);
+  assert.equal(stepLine(s), 'Click the pencil outlines to build your house (0 of 38).');
+  s = currentStep(3, plan(26, { held: 'wood_pickaxe' }));
+  assert.deepEqual([s.id, s.n, s.of], ['build', 12, 38]);
+  assert.equal(stepLine(s), 'Click the pencil outlines to build your house (12 of 38).');
+  assert.deepEqual([currentStep(3, plan(1, { held: 'cobblestone', holdsBlock: true })).id, currentStep(3, plan(1)).n], ['build', 37]);
+  assert.equal(currentStep(3, plan(50)).n, 0, 'never below nothing');
+  // every one filled: the old chest, whatever is in hand
+  for (const f of [{ held: 'oak_planks', holdsBlock: true }, { held: 'wood_pickaxe' }, { held: null }]) {
+    s = currentStep(3, plan(0, f));
+    assert.deepEqual([s.id, s.text, s.keys, s.index, s.n], ['chest', 'The old chest in the yard has a torch: click it.', ['click'], 1, null]);
   }
-  assert.equal(idOf(3, facts({ built: true, chestOpen: true })), 'take');
-  assert.equal(currentStep(3, facts({ built: true, chestOpen: true })).text, 'Take the torch.');
-  assert.equal(idOf(3, facts({ built: true, chestOpen: false })), 'chest', 'closed it without the torch: open it again');
-  s = currentStep(3, facts({ built: true, chestOpen: true, torchTaken: true, held: 'torch', holdsBlock: true }));
-  assert.deepEqual([s.id, s.text, s.keys, s.index], ['place', 'Put the torch inside your house.', ['left click'], 4]);
-  assert.equal(idOf(3, facts({ built: true, torchTaken: true })), 'place', 'chest closed again, torch in the satchel');
-  // put down, but not closed in: the same step, another sentence
-  s = currentStep(3, facts({ built: true, torchTaken: true, torchPlaced: true }));
-  assert.deepEqual([s.id, s.text, s.index], ['place', 'Close it in: walls all round the torch, and a roof over it.', 4]);
-  assert.equal(idOf(3, facts({ built: true, torchTaken: true, lit: true })), null, 'lit: the chapter ends');
+  assert.equal(idOf(3, plan(0, { chestOpen: true })), 'take');
+  assert.equal(currentStep(3, plan(0, { chestOpen: true })).text, 'Take the torch.');
+  assert.equal(idOf(3, plan(0, { chestOpen: false })), 'chest', 'closed it without the torch: open it again');
+  s = currentStep(3, plan(0, { chestOpen: true, torchTaken: true, held: 'torch', holdsBlock: true }));
+  assert.deepEqual([s.id, s.text, s.keys, s.index], ['place', 'Put the torch inside your house.', ['left click'], 3]);
+  assert.equal(idOf(3, plan(0, { torchTaken: true })), 'place', 'chest closed again, torch in the satchel');
+  assert.equal(idOf(3, plan(0, { torchTaken: true, lit: true })), null, 'in the room: the chapter ends');
 });
 
-test('chapter 3 in any order: the torch first, the house broken into, a light of your own', () => {
-  // the torch out of the chest before anything is built: the house still comes first
-  assert.equal(idOf(3, facts({ torchTaken: true, held: 'torch', holdsBlock: true })), 'build');
-  assert.equal(idOf(3, facts({ torchTaken: true, held: 'wood_pickaxe' })), 'hold');
-  // a torch put down out on the grass first: build, then close it in
-  assert.equal(idOf(3, facts({ torchPlaced: true, held: 'oak_planks', holdsBlock: true })), 'build');
-  assert.equal(currentStep(3, facts({ torchPlaced: true, built: true })).text, 'Close it in: walls all round the torch, and a roof over it.', 'no need to open the chest again');
-  // a house broken back below house size asks you to build again
-  assert.equal(idOf(3, facts({ built: false, torchTaken: true, held: 'oak_planks', holdsBlock: true })), 'build');
-  // lit is lit, however it came about (a lantern of your own, a house a little under size): nothing left
-  assert.equal(idOf(3, facts({ lit: true })), null);
-  assert.equal(idOf(3, facts({ lit: true, held: 'wood_pickaxe' })), null);
+test('chapter 3 in any order: the torch first, an outline broken open again, no plan at all', () => {
+  // the torch out of the chest before the house is done: the outlines still come first
+  assert.equal(idOf(3, facts({ planLeft: 5, planTotal: 38, torchTaken: true, held: 'torch', holdsBlock: true })), 'build');
+  // a block broken out of the house: its outline is back, and so is the build step, with the count
+  const s = currentStep(3, facts({ planLeft: 1, planTotal: 38, torchTaken: true, lit: true }));
+  assert.deepEqual([s.id, s.n, s.of], ['build', 37, 38]);
+  // an island with no plan: nothing to fill, straight to the chest
+  assert.equal(idOf(3, facts({ planLeft: 0, planTotal: 0 })), 'chest');
+  assert.equal(currentStep(3, facts({ planLeft: 0, planTotal: 0 })).n, null, 'and no count');
+  assert.equal(idOf(3, facts({ planLeft: 0, lit: true })), null);
 });
 
 test('chapter 4: make the sword, then the fight until every tally is full', () => {
@@ -207,9 +203,9 @@ test('steps that do not break never ask you to scroll', () => {
   const block = { held: 'oak_planks', holdsBlock: true };
   assert.equal(idOf(2, facts({ ...block })), 'satchel');
   assert.equal(idOf(2, facts({ ...block, satchelOpen: true })), 'planks');
-  assert.equal(idOf(3, facts({ ...block })), 'build', 'a block in hand is what builds');
-  assert.equal(idOf(3, facts({ ...block, built: true })), 'chest');
-  assert.equal(idOf(3, facts({ held: 'torch', holdsBlock: true, built: true, torchTaken: true })), 'place');
+  assert.equal(idOf(3, facts({ ...block, planLeft: 3, planTotal: 38 })), 'build', 'filling an outline is a click, whatever is in hand');
+  assert.equal(idOf(3, facts({ ...block, planLeft: 0 })), 'chest');
+  assert.equal(idOf(3, facts({ held: 'torch', holdsBlock: true, planLeft: 0, torchTaken: true })), 'place');
   assert.equal(idOf(5, facts({ ...block, mineStage: 'cave', rubbleLeft: 2 })), 'cave');
   assert.equal(idOf(5, facts({ ...block, mineStage: 'torches', rubbleLeft: 0 })), 'torches');
   assert.equal(idOf(5, facts({ ...block, mineStage: 'chest', rubbleLeft: 0 })), 'chest', 'a chest opens whatever you hold');
@@ -231,25 +227,27 @@ test('the count goes before the full stop, and only when there is one', () => {
 
 // ---------------------------------------------------------------- where the crayon goes
 
-test('ringFor: the trunk, the old chest, the middle of your house, the cave, the rubble', () => {
+test('ringFor: the trunk, the nearest outline, the old chest, the middle of the room, the cave, the rubble', () => {
   const at = {
     tree: { x: 40, y: 31, z: 52 }, chest: { x: 60, y: 30, z: 61 },
     rubble: [{ x: 90, y: 20, z: 90 }, { x: 90, y: 21, z: 90 }],
-    build: { x: 70.5, y: 31.8, z: 66.5 }, cave: { x: 80, y: 28, z: 85 },
+    plan: [{ x: 70, y: 31, z: 64 }, { x: 64, y: 31, z: 61 }, { x: 70, y: 33, z: 66 }],
+    inside: { x0: 69, y0: 31, z0: 65, x1: 70, y1: 32, z1: 66 }, cave: { x: 80, y: 28, z: 85 },
     from: { x: 62.5, y: 31, z: 60.5 },
   };
+  const plan = (left, o = {}) => ({ planLeft: left, planTotal: 38, ...o });
   const step = (ch, f) => currentStep(ch, facts(f));
   assert.deepEqual(ringFor(1, step(1, {}), at), { x: 40, y: 31, z: 52, kind: 'block', r: 0 });
   assert.deepEqual(ringFor(1, step(1, { nearTree: true }), at), { x: 40, y: 31, z: 52, kind: 'block', r: 0 });
   assert.deepEqual(ringFor(1, step(1, { nearTree: true, holdsBlock: true }), at), { x: 40, y: 31, z: 52, kind: 'block', r: 0 }, 'the scroll step keeps the ring on the trunk');
   assert.equal(ringFor(2, step(2, {}), at), null, 'the satchel steps have no place in the world');
-  assert.equal(ringFor(3, step(3, {}), at), null, 'nothing to circle for the planks');
-  assert.equal(ringFor(3, step(3, { holdsBlock: true }), at), null, 'nor for the building: it is your house and your spot');
-  assert.deepEqual(ringFor(3, step(3, { built: true }), at), { x: 60, y: 30, z: 61, kind: 'block', r: 0 }, 'the old chest');
-  assert.deepEqual(ringFor(3, step(3, { built: true, chestOpen: true }), at), { x: 60, y: 30, z: 61, kind: 'block', r: 0 }, 'still the chest while you take the torch');
-  assert.deepEqual(ringFor(3, step(3, { built: true, torchTaken: true }), at), { x: 70.5, y: 31.8, z: 66.5, kind: 'point', r: 0.6 }, 'the middle of your house');
-  assert.deepEqual(ringFor(3, step(3, { built: true, torchPlaced: true }), at), { x: 70.5, y: 31.8, z: 66.5, kind: 'point', r: 0.6 }, 'and while you close it in');
-  assert.equal(ringFor(3, step(3, { built: true, torchTaken: true }), { ...at, build: null }), null);
+  assert.deepEqual(ringFor(3, step(3, plan(3)), at), { x: 64, y: 31, z: 61, kind: 'cell', r: 0 }, 'the outline nearest you');
+  assert.deepEqual(ringFor(3, step(3, plan(3)), { ...at, from: null }), { x: 70, y: 31, z: 64, kind: 'cell', r: 0 }, 'nowhere to measure from: the first');
+  assert.equal(ringFor(3, step(3, plan(3)), { ...at, plan: [] }), null);
+  assert.deepEqual(ringFor(3, step(3, plan(0)), at), { x: 60, y: 30, z: 61, kind: 'block', r: 0 }, 'the old chest');
+  assert.deepEqual(ringFor(3, step(3, plan(0, { chestOpen: true })), at), { x: 60, y: 30, z: 61, kind: 'block', r: 0 }, 'still the chest while you take the torch');
+  assert.deepEqual(ringFor(3, step(3, plan(0, { torchTaken: true })), at), { x: 70, y: 31, z: 66, kind: 'point', r: 0.6 }, 'the middle of the room\'s floor');
+  assert.equal(ringFor(3, step(3, plan(0, { torchTaken: true })), { ...at, inside: null }), null);
   assert.equal(ringFor(4, step(4, { swordHeld: true }), at), null);
   assert.deepEqual(ringFor(5, step(5, { rubbleLeft: 2 }), at), { x: 80.5, y: 29.1, z: 85.5, kind: 'point', r: 2.2, min: 34, sight: true }, 'the right cave\'s mouth, big enough to read from the meadow');
   assert.equal(ringFor(5, step(5, { mineStage: 'rubble', rubbleLeft: 2 }), { ...at, from: { x: 90.5, y: 21.2, z: 88 } }).y, 21);
@@ -259,20 +257,18 @@ test('ringFor: the trunk, the old chest, the middle of your house, the cave, the
   assert.equal(ringFor(1, null, at), null);
   assert.equal(ringFor(1, step(1, {}), null), null);
   assert.equal(ringFor(1, step(1, {}), {}), null, 'no tree found: no ring');
-  assert.equal(ringFor(3, step(3, { built: true }), {}), null, 'no chest found: no ring');
+  assert.equal(ringFor(3, step(3, plan(0)), {}), null, 'no chest found: no ring');
 });
 
-test('satchelRingFor: the planks of the wood you have, the pickaxe, the planks to build with, the torch, the sword, the diamond', () => {
+test('satchelRingFor: the planks of the wood you have, the pickaxe, the torch, the sword, the diamond', () => {
   const step = (ch, f, r) => currentStep(ch, facts(f, r));
   assert.equal(satchelRingFor(2, step(2, {}), facts()), null, 'press E first');
   assert.equal(satchelRingFor(2, step(2, { satchelOpen: true }, ['birch_log']), facts({}, ['birch_log'])), 'birch_planks');
   assert.equal(satchelRingFor(2, step(2, { satchelOpen: true }), facts()), 'oak_planks');
   assert.equal(satchelRingFor(2, step(2, { satchelOpen: true }, ['oak_planks']), facts()), 'wood_pickaxe');
-  assert.equal(satchelRingFor(3, step(3, {}), facts()), 'oak_planks', 'no planks remembered: oak');
-  assert.equal(satchelRingFor(3, step(3, {}, ['birch_planks']), facts({}, ['birch_planks'])), 'birch_planks', 'the planks you remember');
-  assert.equal(satchelRingFor(3, step(3, { holdsBlock: true }), facts()), null, 'a block in hand: nothing to circle');
-  assert.equal(satchelRingFor(3, step(3, { built: true, chestOpen: true }), facts()), 'torch');
-  assert.equal(satchelRingFor(3, step(3, { built: true }), facts()), null);
+  assert.equal(satchelRingFor(3, step(3, { planLeft: 4, planTotal: 38 }), facts()), null, 'the outlines need nothing from the satchel');
+  assert.equal(satchelRingFor(3, step(3, { planLeft: 0, chestOpen: true }), facts()), 'torch');
+  assert.equal(satchelRingFor(3, step(3, { planLeft: 0 }), facts()), null);
   assert.equal(satchelRingFor(4, step(4, {}), facts()), 'wood_sword');
   assert.equal(satchelRingFor(4, step(4, { swordHeld: true }), facts()), null);
   assert.equal(satchelRingFor(5, step(5, { mineStage: 'chest', rubbleLeft: 0, chestOpen: true }), facts()), 'diamond');

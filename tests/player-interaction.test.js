@@ -689,6 +689,81 @@ test('sketched cells: a sketch that throws is reported once and ignored, and the
   } finally { console.error = was; }
 });
 
+test('only on the sketch: a placement anywhere the sketch does not allow is refused, with no swing, no sound and no block', () => {
+  for (const button of ['left', 'right']) {
+    const s = sketchSetup([[16, 11, 20]], { held: 'oak_planks' });    // a sketched cell well behind you
+    const asked = [], refused = [];
+    s.game.sketch.only = true;
+    s.game.sketch.allows = (x, y, z, key) => { asked.push([x, y, z, key]); return false; };
+    s.game.sketch.refused = (x, y, z, key) => refused.push([x, y, z, key]);
+    s.inp.click(button);
+    run(s.game, DT, { interaction: s.it });
+    assert.equal(s.world.get(16, 11, 15), AIR, button + ': nothing goes against the wall');
+    assert.deepEqual(asked, [[16, 11, 15, 'oak_planks']], 'asked about the cell the block would go in, with the held thing');
+    assert.deepEqual(refused, [[16, 11, 15, 'oak_planks']]);
+    assert.equal(s.swings.length, 0, 'the hand does not swing a placement');
+    assert.deepEqual(s.game.sounds, []);
+    assert.ok(!s.fx.calls.some(c => c[0] === 'popBlock' || c[0] === 'burst'));
+    // held: asked again at the placing repeat, never placed
+    run(s.game, 0.5, { interaction: s.it });
+    assert.equal(refused.length, 3, 'once per repeat (0.22 s)');
+    assert.equal(s.world.get(16, 11, 15), AIR);
+    assert.equal(s.it.breaking, null, 'and a block in hand still breaks nothing');
+  }
+  // the cells it allows take the block as ever (the torch inside the house)
+  const t = sketchSetup([[16, 11, 20]], { held: 'torch' });
+  t.game.renderer.camera.rotation.set(-0.9, 0, 0);       // down at the ground in front
+  t.game.sketch.only = true;
+  t.game.sketch.allows = (x, y, z, key) => key === 'torch' && z === 15;
+  t.inp.click('right');
+  run(t.game, DT, { interaction: t.it });
+  assert.equal(t.world.get(16, 10, 15), BLOCK.torch.id);
+  assert.equal(t.swings.length, 1);
+  // a sketch with only and no allows allows nothing; without only, everything places as it always has
+  const u = sketchSetup([[16, 11, 20]], { held: 'oak_planks' });
+  u.game.sketch.only = true;
+  u.inp.click('right');
+  run(u.game, DT, { interaction: u.it });
+  assert.equal(u.world.get(16, 11, 15), AIR);
+  const v = sketchSetup([[16, 11, 20]], { held: 'oak_planks' });
+  v.game.sketch.allows = () => false;
+  v.inp.click('right');
+  run(v.game, DT, { interaction: v.it });
+  assert.equal(v.world.get(16, 11, 15), BLOCK.oak_planks.id, 'allows is read only while only is set');
+});
+
+test('only on the sketch: breaking, filling, chests and creatures are as ever', () => {
+  // an empty hand breaks the wall
+  const s = sketchSetup([[16, 11, 20]]);
+  s.game.sketch.only = true; s.game.sketch.allows = () => false;
+  holdLeft(s);
+  run(s.game, 1, { interaction: s.it });
+  assert.equal(s.world.get(16, 11, 14), AIR, 'broken');
+  // a sketched cell in front is filled by the sketch, whatever is in hand
+  const f = sketchSetup([[16, 11, 15]], { held: 'cobblestone' });
+  f.game.sketch.only = true; f.game.sketch.allows = () => false;
+  f.inp.click('left');
+  run(f.game, DT, { interaction: f.it });
+  assert.deepEqual(f.fills, [[16, 11, 15, 'local']]);
+  // a chest still opens with a block in hand
+  const c = chestSetup({ held: 'oak_planks' });
+  c.game.sketch = { has: () => false, fill() {}, only: true, allows: () => false };
+  c.inp.click('right');
+  run(c.game, DT, { interaction: c.it });
+  assert.deepEqual(c.opened, [[16, 11, 14]]);
+  // a sketch whose allows throws is reported once and lets the block go down
+  const e = sketchSetup([[16, 11, 20]], { held: 'oak_planks' });
+  e.game.sketch.only = true; e.game.sketch.allows = () => { throw new Error('boom'); };
+  const errors = [], was = console.error;
+  console.error = (...a) => errors.push(a);
+  try {
+    e.inp.click('right');
+    run(e.game, 0.5, { interaction: e.it });
+  } finally { console.error = was; }
+  assert.equal(e.world.get(16, 11, 15), BLOCK.oak_planks.id);
+  assert.equal(errors.length, 1);
+});
+
 test('place: tall grass gives way; non-block items place nothing', () => {
   const s = setup({ held: 'cobblestone' });
   s.world.setRaw(16, 10, 15, BLOCK.tall_grass.id);

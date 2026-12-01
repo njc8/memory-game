@@ -1,6 +1,8 @@
-// Chapter 3's "lit" (docs/STORY.md "Your own house"): a torch or lantern you placed, with walls round it and
-// a roof of yours over it (src/story/triggers.js sheltered). Small houses built by hand, block by block,
-// the way a first-time player builds them: the ones that must count and the ones that must not.
+// A sheltered light (src/story/triggers.js sheltered): a torch or lantern you placed, with walls round it and
+// a roof of yours over it. Chapter 3 no longer ends on it (it asks for a light in the room of the house
+// built on its plan, docs/STORY.md "Your own house"), but the helper stays: small houses built by hand,
+// block by block, the way a first-time player builds them: the ones that must count and the ones that
+// must not.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/world/world.js';
@@ -76,7 +78,7 @@ test('an open lean-to (one wall and a roof) is not a house, though it is house-s
   assert.equal(r.ok, false, JSON.stringify(r));
   assert.equal(r.roof, true, 'it has a roof');
   assert.ok(r.walls < 6, 'but not the walls: ' + r.walls);
-  assert.ok(houseClusterBox(w, 12, 21, 10), 'house-sized all the same (the build step would be behind you)');
+  assert.ok(houseClusterBox(w, 12, 21, 10), 'house-sized all the same (bad_house would tick)');
 });
 
 test('three walls and a roof (one whole side open) is not closed in', () => {

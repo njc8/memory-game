@@ -28,6 +28,12 @@
 //                     is outlined like a targeted block. A press of either button calls game.sketch.fill once
 //                     (never again while held, at most one fill every 0.15 s) and does nothing else, even
 //                     once the cell has become a block.
+//                     While game.sketch.only is true (story chapter 3: the house is built only on its plan),
+//                     a held block goes nowhere else: a placement into a cell that game.sketch.allows(x, y, z,
+//                     itemKey) does not allow is refused before it reaches the authority (nothing is placed,
+//                     no sound, no swing) and game.sketch.refused(x, y, z, itemKey) is told, at most once per
+//                     placing repeat. Breaking, chests, signs and creatures are as ever. A sketch whose allows
+//                     is missing allows nothing; one that throws is reported once and allows everything.
 //   Middle            pick the targeted block into your hand, if remembered
 //   1-9, wheel, Q     choose a hotbar slot; empty the selected slot (it stays remembered)
 //
@@ -141,7 +147,7 @@ export function createInteraction(game) {
   let leftDown = false, leftPlaces = false, leftFor = 0, leftUp = false, chestPress = null;
   // A press that landed on a sketched cell is spent: it does nothing else until that button is let go.
   const spent = { left: false, right: false };
-  let fillWait = 0, sketchFailed = false;
+  let fillWait = 0, sketchFailed = false, allowsFailed = false;
 
   const interaction = { target: null, desk: false, update, clear, get breaking() { return breaking; } };
 
@@ -283,6 +289,22 @@ export function createInteraction(game) {
     }
   }
 
+  // While the story builds only on its plan (game.sketch.only), may the held thing go into this cell?
+  function mayPlace(x, y, z, key) {
+    const sk = game.sketch;
+    if (!sk || !sk.only) return true;
+    let ok = false;
+    try { ok = typeof sk.allows === 'function' && sk.allows(x, y, z, key) === true; }
+    catch (e) {
+      if (!allowsFailed) { allowsFailed = true; console.error('[interaction] sketch.allows() threw', e); }
+      return true;
+    }
+    if (!ok && typeof sk.refused === 'function') {
+      try { sk.refused(x, y, z, key); } catch (e) { console.error('[interaction] sketch.refused() threw', e); }
+    }
+    return ok;
+  }
+
   // ---------------------------------------------------------------- chests
   // A chest opens on a click once main.js knows how (lane C's game.openChest). Shift makes it a block again.
   const opens = (block, inp) => block.key === 'chest' && typeof game.openChest === 'function' && !shiftHeld(inp);
@@ -386,6 +408,7 @@ export function createInteraction(game) {
     if (blockId == null) return;
     // Tall grass gives way to the new block instead of the block landing in front of it.
     const [x, y, z] = hit.replaceable ? [t.x, t.y, t.z] : [t.px, t.py, t.pz];
+    if (!mayPlace(x, y, z, key)) return;
     if (!game.authority.placeBlock(p.id, x, y, z, key)) return;
     const e = fx();
     e.popBlock(x, y, z, blockId, true);
