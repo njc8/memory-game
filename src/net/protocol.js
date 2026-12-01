@@ -26,6 +26,9 @@
 export const PROTOCOL = 2;
 export const HOST_ID = 'host';
 export const LOCAL_ID = 'local';
+// The shared world's room on the relay (server/world.js hosts it). Not a four-letter code, so no browser
+// that hosts can ever be given it.
+export const WORLD_ROOM = 'WORLD';
 
 // Seconds between periodic messages.
 export const RATE = { players: 1 / 15, entities: 1 / 10, time: 5, state: 1 / 15, stateIdle: 1 };

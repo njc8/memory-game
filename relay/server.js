@@ -2,9 +2,16 @@
 // that forwards messages between a host and the clients in its room. It has no game logic, so it never
 // needs updating when the game changes, and it runs the same on a laptop, on the LAN or on a small VM.
 //
+// From the command line it also runs the shared world (server/world.js), the one multiplayer world every
+// page that chooses Multiplayer joins, in this same process: room 'WORLD' (see "A host in this process").
+//
 //   npm run serve                          http://0.0.0.0:8080, rooms at ws://<host>:8080/relay
-//   node relay/server.js --port 8205 --host 127.0.0.1 [--root <dir>] [--quiet]
-//   PORT=8080 HOST=0.0.0.0 node relay/server.js
+//   node relay/server.js --port 8205 --host 127.0.0.1 [--root <dir>] [--data <dir>] [--pvp] [--no-world] [--quiet]
+//   PORT=8080 HOST=0.0.0.0 DATA_DIR=<dir> PVP=on node relay/server.js
+// --data (DATA_DIR) is where the world's save is written: every 30 s while anyone plays, when the last player
+// leaves, and on SIGTERM / SIGINT (default <root>/.data, which is never served). --pvp (PVP=on) lets players
+// hurt each other in the shared world; it is off by default, since strangers share it. --no-world: the relay
+// alone, as before.
 //
 // Wire format (both directions, every frame). The route says where a frame goes or where it came from:
 //   text frame    "<route>\n<body>"
@@ -97,8 +104,9 @@ export function lanAddresses(port, host = '0.0.0.0', ifaces = os.networkInterfac
 }
 const fromThisComputer = req => /^(127\.|::1$|::ffff:127\.)/.test(String((req.socket && req.socket.remoteAddress) || ''));
 
+// health: () => object, merged into /relay/health (the shared world's own numbers).
 export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve(HERE, '..'), maxClients = 40, maxRooms = 500,
-  maxPayload = 16 * 1024 * 1024, heartbeatMs = 20000, maxPeerRooms = 200, log = console.log } = {}) {
+  maxPayload = 16 * 1024 * 1024, heartbeatMs = 20000, maxPeerRooms = 200, health = null, log = console.log } = {}) {
   root = path.resolve(root);
   const rooms = new Map();          // code -> { code, host: ws, peers: Map<peerId, ws>, next }
   const peerRooms = new Map();      // name -> { name, peers: Map<peerId, ws>, next }
@@ -115,7 +123,9 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
       for (const r of peerRooms.values()) inPeerRooms += r.peers.size;
       // `lan` goes only to a browser on this computer (the host's page, to tell friends where to go), so a
       // relay on a public machine never lists its private addresses to strangers.
-      const body = JSON.stringify({ ok: true, rooms: rooms.size, peers, peerRooms: peerRooms.size, inPeerRooms, ...(fromThisComputer(req) ? { lan: lanAddresses(relay.port, host) } : {}) });
+      let more = {};
+      try { more = (relay.health || health) ? (relay.health || health)() || {} : {}; } catch (e) { more = {}; }
+      const body = JSON.stringify({ ok: true, rooms: rooms.size, peers, peerRooms: peerRooms.size, inPeerRooms, ...more, ...(fromThisComputer(req) ? { lan: lanAddresses(relay.port, host) } : {}) });
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(req.method === 'HEAD' ? undefined : body);
       return;
@@ -341,6 +351,7 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
   const relay = {
     server, wss, rooms, peerRooms, root,
     local: { connect: connectLocal },
+    health: null,
     get port() { const a = server.address(); return a && typeof a === 'object' ? a.port : port; },
     listen() {
       return new Promise((resolve, reject) => {
@@ -373,13 +384,31 @@ if (isMain) {
   const a = cliArgs(process.argv.slice(2));
   const port = Number(a.port || process.env.PORT || 8080);
   const host = String(a.host || process.env.HOST || '0.0.0.0');
-  const relay = createRelay({ port, host, root: a.root ? path.resolve(String(a.root)) : undefined, log: a.quiet ? null : console.log });
-  relay.listen().then(() => {
+  const root = a.root ? path.resolve(String(a.root)) : path.resolve(HERE, '..');
+  const dir = path.resolve(String(a.data || process.env.DATA_DIR || path.join(root, '.data')));
+  const pvp = !!a.pvp || /^(1|on|true|yes)$/i.test(String(process.env.PVP || ''));
+  const log = a.quiet ? null : console.log;
+  const relay = createRelay({ port, host, root, log });
+  let world = null;
+  try {
+    if (!a['no-world']) {
+      const { startWorld } = await import('../server/node.js');
+      world = await startWorld({ relay, dir, pvp, log });
+      relay.health = () => ({ world: world.info() });
+      if (log) log('[world] saves to ' + dir);
+    }
+    await relay.listen();
     const p = relay.port;
-    console.log(`Memory Game on http://${host === '0.0.0.0' ? 'localhost' : host}:${p}/  (relay at ${RELAY_PATH})`);
+    console.log(`Memory Game on http://${host === '0.0.0.0' ? 'localhost' : host}:${p}/  (relay at ${RELAY_PATH}${world ? ', the shared world in room WORLD' : ''})`);
     for (const url of lanAddresses(p, host)) console.log(`  on this network: ${url}`);
-  }).catch(e => { console.error('[relay] could not start:', e.message); process.exit(1); });
-  const stop = () => relay.close().then(() => process.exit(0));
+  } catch (e) { console.error('[relay] could not start:', e.message); process.exit(1); }
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    try { if (world) world.close(); } catch (e) { console.error('[world] could not close cleanly', e); }
+    relay.close().then(() => process.exit(0));
+  };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 }

@@ -63,7 +63,8 @@ function parkourRules() {
 }
 
 // The whole config for one launch. Pure, so tests can build a host or join config in node.
-export function configFor(launch = parseLaunch(''), { debug = false } = {}) {
+// server: this config runs the shared world's host (server/world.js) rather than a page.
+export function configFor(launch = parseLaunch(''), { debug = false, server = false } = {}) {
   const multi = isMulti(launch.mode), parkour = launch.mode === 'parkour';
   return {
     launch,
@@ -86,7 +87,8 @@ export function configFor(launch = parseLaunch(''), { debug = false } = {}) {
     // own) and the office stretches, so a phase 4 save (v3) is left alone rather than replayed onto a world it
     // no longer fits.
     // Parkour keeps no world at all (only its best time, parkour.bestKey).
-    save: { key: launch.mode === 'host' ? 'memory-game-host-v1' : parkour ? null : 'memory-game-save-v4', autosaveSeconds: 30 },
+    // The shared world's server keeps its own save (server/node.js puts it in a file).
+    save: { key: server ? 'memory-game-world-v1' : launch.mode === 'host' ? 'memory-game-host-v1' : parkour ? null : 'memory-game-save-v4', autosaveSeconds: 30 },
     creative: multi ? creativeRules() : null,
     parkour: parkour ? parkourRules() : null,
     // net.relay: the relay a page on static hosting (GitHub Pages has no /relay) uses when its URL names none,
@@ -94,6 +96,7 @@ export function configFor(launch = parseLaunch(''), { debug = false } = {}) {
     // relay/server.js always keeps its own /relay; null means always this server's /relay.
     net: { relay: null },
     debug,
+    server: !!server,
   };
 }
 

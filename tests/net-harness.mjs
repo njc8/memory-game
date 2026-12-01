@@ -15,6 +15,7 @@ import { configFor, parseLaunch } from '../src/config.js';
 import { BLOCK } from '../src/world/blocks.js';
 import { createRelay } from '../relay/server.js';
 import { createNet } from '../src/net/net.js';
+import { generate } from '../src/world/gen.js';
 
 export const SMALL_WORLD = { sx: 48, sy: 32, sz: 48, chunk: 16, sea: 4 };
 export const GROUND = 10;                               // grass at y 10, so players stand at y 11
@@ -132,18 +133,24 @@ export function installStorage() {
 
 // mode: 'story' | 'host' | 'join'. Returns a game in 'play' with a local player at spawn, like main.js
 // leaves it before it creates game.net (lane M2 creates the net last). player: false leaves out the local
-// player (and the renderer), as the shared world's host has none (server/world.js).
-export function makeGame({ mode = 'host', name = mode === 'host' ? 'Ada' : 'Sam', room = null, relay = null, world: size = SMALL_WORLD, player = true } = {}) {
+// player (and the renderer), as the shared world's host has none (server/world.js). generated: the real
+// flat world at its real size (generate, as main.js and server/world.js build it), for clients of the
+// shared world; otherwise a small hand-made one.
+export function makeGame({ mode = 'host', name = mode === 'host' ? 'Ada' : 'Sam', room = null, relay = null, world: size = SMALL_WORLD, player = true, generated = false } = {}) {
   const q = mode === 'story' ? '' : '?mode=' + mode + (room ? '&room=' + room : '') + (name ? '&name=' + name : '') + (relay ? '&relay=' + encodeURIComponent(relay) : '');
   const config = configFor(parseLaunch(q));
-  config.world = { ...size };
+  if (!generated) config.world = { ...size };
   const bus = new Events();
   let clock = 0;
   const seed = config.creative ? config.creative.seed : 1;
   const game = { config, bus, seed, mode: 'play', players: new Map(), localPlayer: null, clock: () => clock };
   game.advance = dt => { clock += dt; };
   game.world = new World(config.world, seed);
-  flatWorld(game.world);
+  if (generated) {
+    const places = generate(game.world, seed, { mode: 'flat' });
+    for (const n of (places && places.notes) || []) game.world.notes.set(n.x + ',' + n.y + ',' + n.z, { text: n.text, by: n.by || 'a memory', at: 0, example: true });
+    for (const c of (places && places.chests) || []) game.world.setChest(c.x, c.y, c.z, c.items, c.once);
+  } else flatWorld(game.world);
   game.time = createTime(config.day);
   game.light = createLight(game.world);
   game.light.computeAll();
@@ -222,13 +229,13 @@ export async function session(kind = 'relay') {
       await g.net.ready;
       return g;
     },
-    client(name, room) {
-      const g = makeGame({ mode: 'join', name, room });
+    client(name, room, opts = {}) {
+      const g = makeGame({ mode: 'join', name, room, generated: !!opts.generated });
       games.push(g);
       g.net = createNet(g, { role: 'client', room, name, relay: url });
       return g;
     },
-    async join(name, room) { const g = s.client(name, room); await g.net.ready; return g; },
+    async join(name, room, opts) { const g = s.client(name, room, opts); await g.net.ready; return g; },
     async end() {
       stop();
       for (const g of games) if (g.net) g.net.close();
