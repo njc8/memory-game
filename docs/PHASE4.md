@@ -253,13 +253,14 @@ Part 1 lanes also get small part 2 jobs in their own files: C (`main.js`: Esc in
 
 ### K: chests
 
-- `world.chests`: a `Map` from `'x,y,z'` to an array of item keys (at most 27, no duplicates). Breaking a chest block removes its entry.
+- `world.chests`: a `Map` from `'x,y,z'` to `{items: [keys], once}` (at most 27 keys, no duplicates). `world.chestAt(x, y, z)` gives that entry or null (a chest block with no entry is an empty chest); `world.setChest(x, y, z, items, once)` and `world.applyChests(saved)` fill them. Breaking a chest block removes its entry.
 - `game.authority.chestTake(playerId, x, y, z, key)`: the key must be in that chest; the player remembers it and it lands in their satchel (through `game.memories.collect(player, [key], {source: 'chest'})`, which is the only way items are remembered); the chest keeps it unless the chest was filled by the world (see `once`).
 - `game.authority.chestPut(playerId, x, y, z, key)`: the player must hold the key in a slot; the chest gains it (if it has room and lacks it).
 - Chests the world filled (lane W's `chests` list, loaded by `main.js`) are marked so that a taken thing leaves the chest: the kid's torch and the kid's diamond are there once.
 - Events: `chest:changed {x, y, z}` and `chest:taken {x, y, z, key, by}`.
 - Saved with the world (`src/core/save.js`) and synced in multiplayer like signs' notes are (the welcome carries every chest; changes go through the host).
-- `game.inventoryScreen.openChest(x, y, z)`: the chest's shelf above, your satchel and hotbar below, in the satchel card's own paper style; click to take, click a satchel thing to leave a copy; `close()` as today. `isChestOpen`, `chestAt`.
+- The chest screen opens in the satchel's own mode (`'inventory'`), not a mode of its own: `game.openChest(x, y, z)` in `main.js` opens that overlay and calls `openChest`.
+- `game.inventoryScreen.openChest(x, y, z)` (true when it opened, false when there is no chest block there): the chest's shelf above, your satchel and hotbar below, in the satchel card's own paper style; click to take, click a satchel thing to leave a copy; `close()` as today. `isChestOpen`, `chestAt`.
 - `game.inventoryScreen.highlight(key)` (null clears): a crayon ring round that item wherever the open screen shows it (the Remembered tab's craft tile, a chest's shelf). Lane J's `story-crayon.js` draws crayon; you may import from it, not edit it.
 
 ### W: world (story mode's island)
