@@ -16,6 +16,7 @@
 //   meadow   the ending's desk spot: flat meadow grass with the lake in view
 //   plants   trees, pumpkins, flowers, tall grass
 //   yard     the kid's old chest out on the yard's grass, and the lawn round it clear of plants
+//   plan     the plan of the house chapter 3 has you build: a flat, open site in the yard near the chest
 // The flat world (gen-flat.js) has its own phases: layers, pond, plants.
 import { BLOCK } from './blocks.js';
 import { makeNoise, mixSeed, rng } from './noise.js';
@@ -23,7 +24,7 @@ import { shapeTerrain, fillTerrain } from './gen-terrain.js';
 import { carveCaves } from './gen-caves.js';
 import { placeOres } from './gen-ores.js';
 import { buildPlaces, placeYard } from './gen-places.js';
-import { placeOldChest, storyChests, placeMeadowDesk } from './gen-story.js';
+import { placeOldChest, placeHousePlan, storyChests, placeMeadowDesk } from './gen-story.js';
 import { digMine, mineNote } from './gen-mine.js';
 import { growPlants } from './gen-plants.js';
 import { FLAT, fillFlat, digPond, plantFlat, placeFlatSpawn } from './gen-flat.js';
@@ -73,12 +74,16 @@ function createContext(world, seed) {
 
 // generate(world, seed, { mode }) builds the world for a launch mode:
 //   'story' (default): the island; story mode itself begins in the office (src/office), not here.
-//     -> { spawn, notes, oldChest, chests, yard, mine, meadowDesk, info }
+//     -> { spawn, notes, oldChest, housePlan, chests, yard, mine, meadowDesk, info }
 //     spawn   {x, y, z, yaw, pitch} the yard point, looking over the yard at the old chest (also world.spawn)
 //     notes   [{x, y, z, text, by}]: one, the words on the sign in the kid's mine (main.js writes it
 //             into world.notes)
 //     oldChest {x, y, z} the kid's old chest, standing on the yard's grass (there is no house on the
 //             island: chapter 3 builds your own, and lights it with the torch from this chest)
+//     housePlan the house chapter 3 has you build, block by block, on a flat, open site in the yard near
+//             the old chest (gen-story.js placeHousePlan): {cells: [{x, y, z, id}] (bottom up), inside {x0,
+//             y0, z0, x1, y1, z1} (the room, whole cells, inclusive), door {x, y, z} (the doorway's lower
+//             cell), centre {x, y, z} (metres: the middle of the room's floor)}. Every cell is air.
 //     chests  [{x, y, z, items: [item keys], once: true}] what the story's chests hold: the old chest
 //             the kid's torch, the mine's the kid's diamond (main.js loads them into world.chests)
 //     yard    {x, y, z, yaw} a wake point on the yard, looking over it at the old chest
@@ -145,11 +150,12 @@ export function generate(world, seed, { mode = 'story' } = {}) {
   phase('meadow', placeMeadowDesk);
   phase('plants', growPlants);
   phase('yard', placeOldChest);
+  phase('plan', placeHousePlan);
   phase('tops', () => world.recomputeTops());
   const yard = placeYard(ctx);
   const spawn = { ...yard, pitch: 0 };
   finish(spawn, 'island');
-  const { oldChest, mine, meadowDesk } = ctx.info.story;
+  const { oldChest, housePlan, mine, meadowDesk } = ctx.info.story;
   const notes = mine ? [mineNote(mine)] : [];
-  return { spawn, notes, oldChest, chests: storyChests(oldChest, mine), yard, mine, meadowDesk, info: ctx.info };
+  return { spawn, notes, oldChest, housePlan, chests: storyChests(oldChest, mine), yard, mine, meadowDesk, info: ctx.info };
 }

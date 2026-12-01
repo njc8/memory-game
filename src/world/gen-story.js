@@ -10,13 +10,16 @@
 // The ending's desk spot in the meadow (placeMeadowDesk) is chosen here too.
 import { BLOCK } from './blocks.js';
 import { hash2 } from './noise.js';
-import { YARD_FROM_CABIN } from './gen-places.js';
+import { YARD_FROM_CABIN, YARD_PAD } from './gen-places.js';
 
 const set = (ctx, x, y, z, id) => ctx.world.setRaw(x, y, z, id);
 
 // By block id: the small plants (flowers, tall grass).
 const PLANT = new Uint8Array(256);
 for (const key in BLOCK) if (BLOCK[key].render === 'cross') PLANT[BLOCK[key].id] = 1;
+// By block id: solid.
+const BLOCKS_SOLID = new Uint8Array(256);
+for (const key in BLOCK) if (BLOCK[key].solid) BLOCKS_SOLID[BLOCK[key].id] = 1;
 
 // ---------------------------------------------------------------- the kid's old chest
 
@@ -63,6 +66,123 @@ export function storyChests(oldChest, mine) {
   if (oldChest) chests.push({ x: oldChest.x, y: oldChest.y, z: oldChest.z, items: ['torch'], once: true });
   if (mine) chests.push({ ...mine.chest, items: ['diamond'], once: true });
   return chests;
+}
+
+// ---------------------------------------------------------------- the plan of your house (chapter 3)
+// There is no house on the island: chapter 3 has you build a new one, block by block, on a plan drawn in
+// pencil in the yard (docs/STORY.md "Your own house"). The plan is a little house: a 4 x 4 footprint (a
+// 2 x 2 room inside), plank walls two blocks high with a log post at each corner, a doorway one wide and
+// two high in the wall that faces the yard point, and a flat roof of planks over all of it: 38 blocks.
+// Its site is a flat, open spot of the yard near the kid's old chest: the footprint on grass, and a ring
+// one block wide round it you can stand on all the way round (grass, dirt or the path; nothing on it but
+// plants). The chest stays in view from the yard point, the footprint stays off the path, and of the
+// spots that fit, the one nearest the yard's middle with the chest about four blocks from its middle wins.
+// It runs after the old chest (phase `plan`), reads no random stream, and touches nothing but plants on
+// the site, so nothing else on the island moves.
+export const PLAN = { size: 4, wall: 2, chestFrom: 4 };
+const PLAN_SIDES = [[0, 1], [0, -1], [1, 0], [-1, 0]];      // outward normals: south, north, east, west
+
+// The cells of the plan for a footprint at x0, z0 on ground g, with its doorway in the wall facing
+// `side` (an outward normal) at the middle column `door` (0 or 1 of the wall's two middle cells).
+// -> {cells, inside, door, centre}, the cells bottom up, each layer once round the walls from the
+// north-west corner.
+export function housePlanAt(x0, z0, g, side, door, B) {
+  const n = PLAN.size - 1, cells = [];
+  const ring = [];
+  for (let x = x0; x < x0 + n; x++) ring.push([x, z0]);
+  for (let z = z0; z < z0 + n; z++) ring.push([x0 + n, z]);
+  for (let x = x0 + n; x > x0; x--) ring.push([x, z0 + n]);
+  for (let z = z0 + n; z > z0; z--) ring.push([x0, z]);
+  // the doorway: the wall facing `side`, its `door`th middle cell
+  const [sx, sz] = side;
+  const mid = k => 1 + k;
+  const dx = sx > 0 ? x0 + n : sx < 0 ? x0 : x0 + mid(door);
+  const dz = sz > 0 ? z0 + n : sz < 0 ? z0 : z0 + mid(door);
+  for (let y = g + 1; y <= g + PLAN.wall; y++) {
+    for (const [x, z] of ring) {
+      if (x === dx && z === dz) continue;
+      const corner = (x === x0 || x === x0 + n) && (z === z0 || z === z0 + n);
+      cells.push({ x, y, z, id: corner ? B.oak_log : B.oak_planks });
+    }
+  }
+  const roof = g + PLAN.wall + 1;
+  for (let z = z0; z <= z0 + n; z++) for (let x = x0; x <= x0 + n; x++) cells.push({ x, y: roof, z, id: B.oak_planks });
+  return {
+    cells,
+    inside: { x0: x0 + 1, y0: g + 1, z0: z0 + 1, x1: x0 + n - 1, y1: g + PLAN.wall, z1: z0 + n - 1 },
+    door: { x: dx, y: g + 1, z: dz },
+    centre: { x: x0 + PLAN.size / 2, y: g + 1, z: z0 + PLAN.size / 2 },
+  };
+}
+
+// Sets world.genInfo.story.housePlan (and returns it): {cells: [{x, y, z, id}], inside: {x0, y0, z0, x1,
+// y1, z1} (the room, whole cells, inclusive), door: {x, y, z} (the doorway's lower cell), centre: {x, y,
+// z} (metres: the middle of the room's floor)}. Every cell of the plan is air; the room and the doorway
+// are air; the ground under the footprint and round it is solid. world.genInfo.housePlan: {x0, z0, side,
+// tried, fits, score} for tests and the smoke run.
+export function placeHousePlan(ctx) {
+  const { B, world } = ctx, c = ctx.info.cabin, g = c.y, X = c.x, Z = c.z;
+  const chest = ctx.info.story && ctx.info.story.oldChest;
+  const S = PLAN.size, ax = c.x + YARD_FROM_CABIN.dx + 0.5, az = c.z + YARD_FROM_CABIN.dz + 0.5;
+  let ay = ctx.sy - 1;
+  while (ay > 0 && !BLOCKS_SOLID[world.get(ax | 0, ay, az | 0)]) ay--;
+  const eye = { x: ax, y: ay + 1 + DESK_EYE, z: az };
+  const GROUND = new Set([B.grass, B.dirt, B.path]);
+  const open = (x, y, z) => { const id = world.get(x, y, z); return id === 0 || PLANT[id] === 1; };
+  // does the straight line from the yard point's eye to the chest's middle pass through the house's box?
+  const hides = (x0, z0) => {
+    if (!chest) return false;
+    const tx = chest.x + 0.5, ty = chest.y + 0.5, tz = chest.z + 0.5;
+    for (let k = 1; k < 64; k++) {
+      const t = k / 64, x = eye.x + (tx - eye.x) * t, y = eye.y + (ty - eye.y) * t, z = eye.z + (tz - eye.z) * t;
+      if (x >= x0 && x < x0 + S && z >= z0 && z < z0 + S && y >= g + 1 && y < g + PLAN.wall + 2) return true;
+    }
+    return false;
+  };
+  const fits = (x0, z0) => {
+    for (let z = z0 - 1; z <= z0 + S; z++) for (let x = x0 - 1; x <= x0 + S; x++) {
+      const inner = x >= x0 && x < x0 + S && z >= z0 && z < z0 + S;
+      const under = world.get(x, g, z);
+      if (inner ? under !== B.grass && under !== B.dirt : !GROUND.has(under)) return false;
+      if (!BLOCKS_SOLID[world.get(x, g - 1, z)]) return false;
+      for (let y = g + 1; y <= g + PLAN.wall + 3; y++) if (!open(x, y, z)) return false;
+    }
+    return !hides(x0, z0);
+  };
+  let best = null, tried = 0, fitting = 0;
+  for (let z0 = Z - YARD_PAD; z0 + S - 1 <= Z + YARD_PAD; z0++) for (let x0 = X - YARD_PAD; x0 + S - 1 <= X + YARD_PAD; x0++) {
+    tried++;
+    if (!fits(x0, z0)) continue;
+    fitting++;
+    const mx = x0 + S / 2, mz = z0 + S / 2;
+    const dc = chest ? Math.hypot(chest.x + 0.5 - mx, chest.z + 0.5 - mz) : PLAN.chestFrom;
+    const score = Math.abs(dc - PLAN.chestFrom) + 0.3 * Math.hypot(X + 0.5 - mx, Z + 0.5 - mz);
+    if (!best || score < best.score - 1e-9) best = { x0, z0, score };
+  }
+  // (every island has room in its levelled yard; were one not to, the plan goes in north of the chest anyway)
+  const at = best || { x0: X - 1, z0: Z - 2, score: Infinity };
+  // the doorway: in the wall that faces the yard point, at the middle cell nearer the chest
+  const mx = at.x0 + S / 2, mz = at.z0 + S / 2;
+  let side = PLAN_SIDES[0], dot = -Infinity;
+  for (const s of PLAN_SIDES) { const d = s[0] * (ax - mx) + s[1] * (az - mz); if (d > dot + 1e-9) { dot = d; side = s; } }
+  let door = 0;
+  if (chest) {
+    const cell = k => (side[0] ? { x: side[0] > 0 ? at.x0 + S - 1 : at.x0, z: at.z0 + 1 + k } : { x: at.x0 + 1 + k, z: side[1] > 0 ? at.z0 + S - 1 : at.z0 });
+    const far = k => { const q = cell(k); return Math.hypot(q.x - chest.x, q.z - chest.z); };
+    door = far(1) < far(0) ? 1 : 0;
+  }
+  const plan = housePlanAt(at.x0, at.z0, g, side, door, B);
+  // level the site: solid ground under the footprint and the ring round it, nothing on it but air (the
+  // chest is never on it: a site with the chest on its ring does not fit)
+  for (let z = at.z0 - 1; z <= at.z0 + S; z++) for (let x = at.x0 - 1; x <= at.x0 + S; x++) {
+    if (chest && x === chest.x && z === chest.z) continue;
+    for (let y = g + 1; y <= g + PLAN.wall + 3; y++) if (world.get(x, y, z) !== 0) set(ctx, x, y, z, 0);
+    if (!GROUND.has(world.get(x, g, z))) set(ctx, x, g, z, B.grass);
+    for (let y = g - 1; y >= g - 3 && !BLOCKS_SOLID[world.get(x, y, z)]; y--) set(ctx, x, y, z, B.dirt);
+  }
+  (ctx.info.story || (ctx.info.story = {})).housePlan = plan;
+  ctx.info.housePlan = { x0: at.x0, z0: at.z0, side: side.slice(), tried, fits: fitting, score: Math.round(at.score * 100) / 100 };
+  return plan;
 }
 
 // ---------------------------------------------------------------- the ending
