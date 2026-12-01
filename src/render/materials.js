@@ -65,6 +65,9 @@ varying vec3 vWorld; varying vec3 vWN; varying vec3 vLit;
 ${GLSL_TONE}
 ${GLSL_NOISE}
 float memLum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+#ifndef MEM_NEED
+#define MEM_NEED(c) (c)
+#endif
 ${GLSL_PATTERNS}
 float gDist; vec3 gPat; float gDark; float gBlk;
 `;
@@ -119,6 +122,12 @@ gDark = (1.0 - smoothstep(0.03, 0.5, max(pow(vLit.x, 1.4), pow(vLit.y, 1.6)))) *
 // The paint around you follows the colour level (uColour.x strength, uColour.y radius); the memory map
 // (where you have been, stamps) paints whatever the level. Ink lines, hatching and ink patterns are the
 // sketch's: they fade out as the paint rises, so a remembered place shows only watercolour.
+// The watercolour (col, painted) and the pencil (the ink lines L and the hatching) are each worked out only
+// where they show: the paint where pow(paint, 0.8) > 0, the lines where the sketch is not wholly painted
+// over (paint < 1) or the dark draws them in chalk. Where a part is skipped its weight below is exactly 0
+// (mix(sketchC, painted, 0), mix(sketchC, painted, 1), mix(paperL, memC, 0)), so every pixel is what the
+// full sum gives; derivatives are taken before any branch. Water's ripples are its paint and glass's lines
+// make its alpha, so both always draw their lines. Tests define MEM_NEED(c) as true to work out everything.
 const MEM_MAIN = /* glsl */`
 {
   vec3 lin = gl_FragColor.rgb;
@@ -133,15 +142,9 @@ const MEM_MAIN = /* glsl */`
   float lightF = max(memLum(totalDiffuse) / max(memLum(diffuseColor.rgb), 0.02), gBlk * 1.5);
   float shade = clamp(1.0 - smoothstep(0.25, 0.9, lightF), 0.0, 1.0) * (1.0 - glow);
   float shadeAo = clamp(max(shade, (1.0 - vAo) * 1.2), 0.0, 1.0);
-  vec3 pig = memSRGB(clamp(diffuseColor.rgb, 0.0, 1.0));
-  vec3 col = memSRGB(memACES(lin));
-  col = mix(col, pig * uShadowTint, shadeAo * 0.6);
   // what the memory map paints may light itself (uMemLit; the office): out of the light's reach it keeps
   // its own pigment, a little muted, a surface's colour and never a glow. On the island memLit is 0.
   float memLit = uMemLit * mem;
-  col = mix(col, pig * 0.85, memLit * gDark);
-  col *= 0.87 + 0.26 * mFbm(vWorld * 0.32 + 5.0);
-  col *= 0.94 + 0.12 * mNoise(vWorld * 5.3);
   // darkness: away from sky and lamps the paint turns to a deep indigo wash drawn in chalk. The paper itself
   // turns indigo only while you stand in the dark too; seen from the daylight, a far cave stays a pencil
   // sketch on paper (hatched), never a dark fill.
@@ -150,31 +153,51 @@ const MEM_MAIN = /* glsl */`
   vec3 paperL = mix(uPaper, uDarkPaper, darkP);
   vec3 inkL = mix(uInk, uChalk, darkP);
   vec3 inkP = mix(uInk, uChalk, dark);
-  col = mix(col, mix(uDarkPaper, pig, 0.2) * (0.9 + 0.2 * n), dark);
-  col = mix(col, mix(uPaper, uDarkPaper, dark), 0.1);
-  // where a wash ends the pigment pools a little (soft and wide, never a drawn line)
-  float rim = smoothstep(0.1, 0.4, paint) * (1.0 - smoothstep(0.4, 0.8, paint));
-  col *= 1.0 - 0.12 * rim;
+  float pk = pow(paint, 0.8);
+  bool needPaint = MEM_NEED(sketch > 0.0 && pk > 0.0);
+#if defined(IS_WATER) || defined(IS_GLASS)
+  bool needLines = true;
+#else
+  bool needLines = MEM_NEED(sketch > 0.0 && (paint < 1.0 || dark > 0.0));
+#endif
+  vec3 col = vec3(0.0);
+  if (needPaint) {
+    vec3 pig = memSRGB(clamp(diffuseColor.rgb, 0.0, 1.0));
+    col = memSRGB(memACES(lin));
+    col = mix(col, pig * uShadowTint, shadeAo * 0.6);
+    col = mix(col, pig * 0.85, memLit * gDark);
+    col *= 0.87 + 0.26 * mFbm(vWorld * 0.32 + 5.0);
+    col *= 0.94 + 0.12 * mNoise(vWorld * 5.3);
+    col = mix(col, mix(uDarkPaper, pig, 0.2) * (0.9 + 0.2 * n), dark);
+    col = mix(col, mix(uPaper, uDarkPaper, dark), 0.1);
+    // where a wash ends the pigment pools a little (soft and wide, never a drawn line)
+    float rim = smoothstep(0.1, 0.4, paint) * (1.0 - smoothstep(0.4, 0.8, paint));
+    col *= 1.0 - 0.12 * rim;
+#ifdef IS_WATER
+    col *= 0.93 + 0.12 * smoothstep(0.45, 0.62, mNoise(vec3(vWorld.x * 0.25, 0.0, vWorld.z * 1.6 + uTime * 0.15)));
+#endif
+  }
   float L = 0.0; float hatch = 0.0;
 #ifdef IS_WATER
   float rows = vWorld.z * 0.9 + sin(vWorld.x * 0.45) * 0.35;
   float rr = abs(fract(rows) - 0.5);
   float seg = step(0.5, mNoise(vec3(vWorld.x * 0.5, floor(rows), 3.0)));
   L = smoothstep(0.43, 0.48, rr) * seg * 0.85;
-  col *= 0.93 + 0.12 * smoothstep(0.45, 0.62, mNoise(vec3(vWorld.x * 0.25, 0.0, vWorld.z * 1.6 + uTime * 0.15)));
 #else
   vec2 fw2v = fwidth(vUvf);
-  float lw = 0.03 + (mNoise(vWorld * 2.3) - 0.5) * 0.035;
-  L = max(L, vEdges.x * (1.0 - smoothstep(lw, lw + fw2v.x * 1.5 + 0.004, vUvf.x)));
-  L = max(L, vEdges.y * (1.0 - smoothstep(lw, lw + fw2v.x * 1.5 + 0.004, 1.0 - vUvf.x)));
-  L = max(L, vEdges.z * (1.0 - smoothstep(lw, lw + fw2v.y * 1.5 + 0.004, vUvf.y)));
-  L = max(L, vEdges.w * (1.0 - smoothstep(lw, lw + fw2v.y * 1.5 + 0.004, 1.0 - vUvf.y)));
-  L *= 0.6 + 0.4 * smoothstep(0.3, 0.6, mNoise(vWorld * 1.9 + 4.0));
   float fw2 = (fw2v.x + fw2v.y) * 4.0;
-  float hs = (vUvf.x + vUvf.y) * 4.0 + (mNoise(vWorld * 3.0) - 0.5) * 0.5;
-  float hl = abs(fract(hs) - 0.5);
-  hatch = smoothstep(0.43 - fw2, 0.465, hl) * step(0.4, mNoise(vWorld * 1.3 + floor(hs) * 3.1)) * smoothstep(0.45, 0.85, max(shade, dark));
-  hatch *= 1.0 - smoothstep(20.0, 45.0, d);
+  if (needLines) {
+    float lw = 0.03 + (mNoise(vWorld * 2.3) - 0.5) * 0.035;
+    L = max(L, vEdges.x * (1.0 - smoothstep(lw, lw + fw2v.x * 1.5 + 0.004, vUvf.x)));
+    L = max(L, vEdges.y * (1.0 - smoothstep(lw, lw + fw2v.x * 1.5 + 0.004, 1.0 - vUvf.x)));
+    L = max(L, vEdges.z * (1.0 - smoothstep(lw, lw + fw2v.y * 1.5 + 0.004, vUvf.y)));
+    L = max(L, vEdges.w * (1.0 - smoothstep(lw, lw + fw2v.y * 1.5 + 0.004, 1.0 - vUvf.y)));
+    L *= 0.6 + 0.4 * smoothstep(0.3, 0.6, mNoise(vWorld * 1.9 + 4.0));
+    float hs = (vUvf.x + vUvf.y) * 4.0 + (mNoise(vWorld * 3.0) - 0.5) * 0.5;
+    float hl = abs(fract(hs) - 0.5);
+    hatch = smoothstep(0.43 - fw2, 0.465, hl) * step(0.4, mNoise(vWorld * 1.3 + floor(hs) * 3.1)) * smoothstep(0.45, 0.85, max(shade, dark));
+    hatch *= 1.0 - smoothstep(20.0, 45.0, d);
+  }
 #endif
   L *= 1.0 - smoothstep(55.0, 88.0, d);
   float soft = 1.0 - 0.45 * max(uNight, dark);
@@ -191,7 +214,7 @@ const MEM_MAIN = /* glsl */`
   vec3 sketchC = mix(paperL, inkL, 0.025 + max(shade, dark * 0.6) * 0.045);
   sketchC = mix(sketchC, inkL, hatch * 0.22 * inkK);
   sketchC = mix(sketchC, inkL, max(L * 0.75, max(patP, gPat.z) * 0.42) * inkK);
-  vec3 memC = mix(sketchC, painted, pow(paint, 0.8));
+  vec3 memC = mix(sketchC, painted, pk);
   gl_FragColor.rgb = mix(paperL, memC, sketch);
 #ifdef IS_WATER
   gl_FragColor.a = mix(0.96, 0.84, paint);
