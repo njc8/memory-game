@@ -8,6 +8,8 @@
 //   - the colour level (uColour = strength, radius of the paint around you; colour.js),
 //   - a top to the memory map's paint (uMemTop; out of reach by default, so the island's map paints at any
 //     height; the office's map stops at about desk height on its walls),
+//   - a soft self-light for what the memory map paints (uMemLit; 0 by default, so on the island the dark
+//     takes a painted place like any other; in the office painted things still read with the lights out),
 //   - ink lines that belong to the sketch only: once a place is painted it is pure watercolour, its patterns
 //     a deeper shade of the same pigment (pitch-dark spots keep their chalk lines, the language of darkness).
 // Variants: solid, water (IS_WATER, transparent) and glass (IS_GLASS, transparent).
@@ -28,6 +30,10 @@ export function createMemoryUniforms(config) {
     // how high the memory map paints: full below x, gone by y (world height). So far up that the island's
     // map paints at any height, exactly as before; the office sets it so its map stops below the ceiling.
     uMemTop: { value: new THREE.Vector2(1e9, 2e9) },
+    // how much of its colour a surface the memory map paints keeps out of every light's reach, 0..1.
+    // 0 on the island (the dark takes a painted place like any other, exactly as before); the office sets
+    // it, so what its haunt has painted still reads when the room's lights are gone.
+    uMemLit: { value: 0 },
   };
 }
 
@@ -53,6 +59,7 @@ uniform float uExposure; uniform float uTime; uniform float uNight; uniform vec3
 uniform vec3 uBlockLight; uniform float uEmitI; uniform float uShadowK; uniform float uLamp; uniform float uCamDark;
 uniform vec2 uColour;
 uniform vec2 uMemTop;
+uniform float uMemLit;
 varying vec3 vCol; varying vec3 vAcc; varying float vAo; varying vec2 vUvf; varying vec4 vEdges; varying float vKind;
 varying vec3 vWorld; varying vec3 vWN; varying vec3 vLit;
 ${GLSL_TONE}
@@ -129,12 +136,16 @@ const MEM_MAIN = /* glsl */`
   vec3 pig = memSRGB(clamp(diffuseColor.rgb, 0.0, 1.0));
   vec3 col = memSRGB(memACES(lin));
   col = mix(col, pig * uShadowTint, shadeAo * 0.6);
+  // what the memory map paints may light itself (uMemLit; the office): out of the light's reach it keeps
+  // its own pigment, a little muted, a surface's colour and never a glow. On the island memLit is 0.
+  float memLit = uMemLit * mem;
+  col = mix(col, pig * 0.85, memLit * gDark);
   col *= 0.87 + 0.26 * mFbm(vWorld * 0.32 + 5.0);
   col *= 0.94 + 0.12 * mNoise(vWorld * 5.3);
   // darkness: away from sky and lamps the paint turns to a deep indigo wash drawn in chalk. The paper itself
   // turns indigo only while you stand in the dark too; seen from the daylight, a far cave stays a pencil
   // sketch on paper (hatched), never a dark fill.
-  float dark = gDark;
+  float dark = gDark * (1.0 - memLit);
   float darkP = dark * uCamDark;
   vec3 paperL = mix(uPaper, uDarkPaper, darkP);
   vec3 inkL = mix(uInk, uChalk, darkP);

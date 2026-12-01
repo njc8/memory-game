@@ -8,8 +8,10 @@ import fs from 'node:fs';
 
 const src = fs.readFileSync(new URL('../src/render/materials.js', import.meta.url), 'utf8');
 const f = Math.fround;
-// GLSL smoothstep, in single precision
+// GLSL smoothstep and mix, in single precision
 const smoothstep = (e0, e1, x) => { const t = f(Math.min(1, Math.max(0, f(f(x - e0) / f(e1 - e0))))); return f(f(t * t) * f(3 - f(2 * t))); };
+const mixA = (a, b, t) => f(f(a * f(1 - t)) + f(b * t));     // a * (1 - t) + b * t
+const mixB = (a, b, t) => f(a + f(t * f(b - a)));            // a + t * (b - a): the other way a compiler may write it
 
 // the island: any height it has (and well beyond), any value of the noise, any amount of memory
 const heights = [-64, 0, 0.5, 26, 31.37, 79.9, 255, 4096], noises = [0, 0.13, 0.5, 0.875, 1], mems = [0, 1 / 255, 0.3, 0.62, 0.999, 1];
@@ -36,4 +38,35 @@ test('uMemTop: in the office the map paints the desks and the lower walls and ne
   assert.ok(k(1.3) > 0.2 && k(1.3) < 0.8, 'thinning on the wall a little over desk height: ' + k(1.3));
   assert.equal(k(1.8, 0.5), 0, 'none at head height');
   for (const n of noises) { assert.equal(k(2.2, n), 0, 'none on the upper wall'); assert.equal(k(3, n), 0, 'none on the ceiling'); }
+});
+
+test('uMemLit: 0 by default, so on the island the dark takes a painted place exactly as before, bit for bit', () => {
+  assert.match(src, /uMemLit: \{ value: 0 \}/, 'the default in createMemoryUniforms');
+  assert.match(src, /uniform float uMemLit;/);
+  for (const line of ['float memLit = uMemLit * mem;', 'col = mix(col, pig * 0.85, memLit * gDark);', 'float dark = gDark * (1.0 - memLit);']) assert.ok(src.includes(line), line);
+  const darks = [0, 1e-6, 0.25, 0.617, 1], cols = [0, 0.004, 0.37, 0.92, 1], pigs = [0, 0.5, 1];
+  for (const m of mems) {
+    const memLit = f(f(0) * f(m));
+    assert.ok(Object.is(memLit, 0));
+    for (const d of darks) {
+      assert.ok(Object.is(f(f(d) * f(1 - memLit)), f(d)), 'dark is gDark at ' + d);
+      const t = f(memLit * f(d));
+      for (const c of cols) for (const p of pigs) {
+        assert.ok(Object.is(mixA(f(c), f(f(p) * f(0.85)), t), f(c)), 'the colour is untouched');
+        assert.ok(Object.is(mixB(f(c), f(f(p) * f(0.85)), t), f(c)), 'the colour is untouched, written the other way');
+      }
+    }
+  }
+});
+
+test('uMemLit: in the office a fully painted surface in full darkness shows its own pigment, muted, and no dark', () => {
+  const lit = 1, mem = 1, gDark = 1, memLit = f(lit * mem);
+  assert.equal(f(gDark * f(1 - memLit)), 0, 'no dark wash, no chalk');
+  assert.ok(Math.abs(mixA(f(0.1), f(f(0.7) * f(0.85)), f(memLit * gDark)) - 0.595) < 1e-6, '85% of the pigment');
+  // an unpainted surface beside it is as dark as ever, and the wash's edge is in between
+  assert.equal(f(gDark * f(1 - f(lit * 0))), 1);
+  const edge = f(gDark * f(1 - f(lit * 0.4)));
+  assert.ok(edge > 0.55 && edge < 0.65);
+  // where the room's light does reach (gDark 0) nothing is added
+  assert.ok(Object.is(mixA(f(0.42), f(0.6), f(memLit * 0)), f(0.42)));
 });

@@ -39,6 +39,8 @@ export const OFFICE_LOOK = {
   // falls into shade (hatching), the lamp's pool stays clean paper
   blockLight: new THREE.Color(0.96, 0.94, 0.9).multiplyScalar(6), hemiSky: new THREE.Color('#f4f1ea'), hemiGround: new THREE.Color('#9a968e'), hemiI: 1.5,
   emitI: 0.25, shadowTint: new THREE.Vector3(0.8, 0.8, 0.82),
+  // what the haunt has painted onto the room keeps its colour when the lights are gone (materials.js uMemLit)
+  memLit: 1,
 };
 
 export function createRenderer(game, canvas) {
@@ -95,6 +97,7 @@ export function createRenderer(game, canvas) {
     uPaper: { value: L0.paper.clone() }, uInk: { value: L0.ink.clone() }, uDarkPaper: { value: L0.darkPaper.clone() }, uChalk: { value: L0.chalk.clone() },
     uExposure: { value: 1 }, uTime: memU.uTime, uColour: { value: new THREE.Vector2(0, 1) }, uCamDark: { value: 1 }, uNight: { value: 0 },
     uShadowK: { value: 0 }, uLamp: { value: 1 }, uEmitI: { value: L0.emitI }, uBlockLight: { value: L0.blockLight.clone() }, uShadowTint: { value: L0.shadowTint.clone() },
+    uMemLit: { value: L0.memLit },
   });
   const blank = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
   blank.needsUpdate = true;
