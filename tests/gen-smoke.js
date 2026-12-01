@@ -1,16 +1,13 @@
-// Generation smoke script: the story island's old house as you find it (the ruin from the yard point, the
-// fallen corner, the room from the doorway, the sky through the roof, the roof from above), the same house
-// with every sketched cell filled in (the ivy, the ragged eave and the fallen bricks stay), then the same
-// world regenerated as the flat multiplayer lawn (the smoke page always boots story), plus the in-browser
-// generation times.
-//   node tests/smoke.mjs --lane W4 --port 8416 --out /private/tmp/claude-501/gallery-W4/rough --eval tests/gen-smoke.js
+// Generation smoke script: the story island's yard (open grass with no house on it, the kid's old chest
+// standing in it: from the yard point, close by the chest, and from above), then the same world regenerated
+// as the flat multiplayer lawn (the smoke page always boots story), plus the in-browser generation times.
+//   node tests/smoke.mjs --lane house5 --port 8145 --out /private/tmp/claude-501/gallery-house5/gen --eval tests/gen-smoke.js
 // Body of an async function receiving game, sleep and shot (see tests/smoke.mjs). Story mode boots into the
 // office; this goes straight to free play on the island (story.debug.goto(6)) and holds the camera at each spot.
-const w = game.world, info = w.genInfo, p = game.localPlayer, s = w.spawn, st = info.story, c = info.cabin, house = st.house;
+const w = game.world, info = w.genInfo, p = game.localPlayer, st = info.story, c = info.cabin, chest = st.oldChest;
+const yard = game.places && game.places.yard;
 const out = {
-  seed: game.seed, mode: info.mode, genMs: info.ms, phases: info.phases, spawn: s,
-  house: house && { door: house.door, chest: house.chest, sketch: house.sketch.length, inside: house.inside },
-  cabin: c && { table: c.table, rubble: c.rubble, grass: c.grass, ivy: c.ivy && c.ivy.length, eave: c.eave && c.eave.length, strays: c.strays && c.strays.length, grown: c.grown },
+  seed: game.seed, mode: info.mode, genMs: info.ms, phases: info.phases, yard, oldChest: chest, lawn: info.yard,
   chests: game.places && game.places.chests,
 };
 const story = game.story;
@@ -39,32 +36,16 @@ const at = (from, to) => {
 };
 const snap = async (name, ms = 2500) => { await sleep(ms); await shot(name); };
 game.time.t = 0.3;   // by day
-const mid = { x: c.x + 0.5, z: c.z + 0.5 }, floor = house ? house.floorY : c.y + 1;
-const houseShots = async tag => {
-  // the yard point, where the story first puts you, looking at the house
-  at({ x: s.x, y: s.y, z: s.z }, { x: mid.x, y: floor + 2.6, z: mid.z });
-  await snap('10-yard' + tag, 3500);
-  // the fallen corner, from a few steps south of it
-  at({ x: c.x + 4.5, y: floor, z: c.z + 7.5 }, { x: c.x + 2.3, y: floor + 2.1, z: c.z + 2.5 });
-  await snap('11-house-corner' + tag);
-  // in the doorway, looking in: the kid's chest straight ahead under the window
-  const d = house ? house.door : c.door, ch = house ? house.chest : c.chest;
-  at({ x: d.x + 0.5, y: d.y, z: d.z + 0.5 }, { x: ch.x + 0.5, y: ch.y + 0.7, z: ch.z + 0.5 });
-  await snap('12-house-doorway' + tag);
-  // on the floor in the room's far corner, looking up through the roof
-  at({ x: c.x - 0.35, y: floor, z: c.z - 0.35 }, { x: c.x + 2.1, y: floor + 3.5, z: c.z + 2.1 });
-  await snap('13-house-hole' + tag);
-  // the roof from above the yard
-  pose = { x: mid.x + 7, y: floor + 11, z: mid.z + 10, yaw: yawTo(mid.x + 7, mid.z + 10, mid.x, mid.z), pitch: -0.72 };
-  await snap('14-house-above' + tag, 3000);
-};
-await houseShots('');
-out.atSpawn = { x: s.x, y: s.y, z: s.z, yaw: s.yaw };
-// the house with every sketched cell filled in with the block it had (what chapter 3 leaves)
-if (house) {
-  for (const k of house.sketch) w.set(k.x, k.y, k.z, k.id);
-  await houseShots('-mended');
-}
+const mid = { x: c.x + 0.5, z: c.z + 0.5 }, feet = c.y + 1;
+// the yard point, where the story first puts you, looking over the yard at the chest
+at({ x: yard.x, y: yard.y, z: yard.z }, { x: chest.x + 0.5, y: chest.y + 0.4, z: chest.z + 0.5 });
+await snap('10-yard', 3500);
+// two steps from the chest, looking down at it: the kid's old chest on the grass, its flowers behind it
+at({ x: chest.x + 1.8, y: feet, z: chest.z + 2.3 }, { x: chest.x + 0.5, y: chest.y + 0.5, z: chest.z + 0.5 });
+await snap('11-old-chest');
+// the yard from above
+pose = { x: mid.x + 9, y: feet + 12, z: mid.z + 16, yaw: yawTo(mid.x + 9, mid.z + 16, mid.x, mid.z + 3), pitch: -0.7 };
+await snap('12-yard-above', 3000);
 // ---- the flat world: regenerate in place, relight, remesh every column
 {
   const { generate } = await import('/src/world/gen.js');

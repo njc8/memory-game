@@ -9,7 +9,7 @@ import { generate } from '../src/world/gen.js';
 import {
   ITEM_IDS, itemForKey, itemsForHarvest, houseCluster, prettyRow, onTower, onMountain, naturalSurface, dugDown,
   farFrom, createSunsetWatch, createNightWatch, createDiveWatch, isPlaced,
-  sketchLeft, insideBox, lightInside, placedLights,
+  sketchLeft, insideBox, lightInside, placedLights, sheltered,
 } from '../src/story/triggers.js';
 
 // 48 x 80 x 48, stone up to y 20 (so the surface is 20 and you stand at 21).
@@ -341,35 +341,22 @@ test('lightInside: any light inside a footprint, floor to sky', () => {
   assert.equal(lightInside(w, footprint), false, 'still not one you placed');
 });
 
-// The same checks on the house the island really has (lane W's places.house): its sketch is all air to
-// begin with, the room is where the chest stands, and only a light you put inside lights it.
-test('the generated old house: eleven to fourteen cells to fill, dark until you place a torch in the room', () => {
+// The yard the island really has (gen.js places.oldChest): no house and no light on it, so nothing is lit
+// until you build a house of your own there and put a torch inside it.
+test('the generated yard: no light anyone placed, and none of it is a shelter until you build one', () => {
   const world = new World(CONFIG.world, 12345);
-  const { house } = generate(world, 12345, { mode: 'story' });
-  const total = house.sketch.length;
-  assert.ok(total >= 11 && total <= 14, 'sketched cells: ' + total);
-  assert.equal(sketchLeft(world, house.sketch), total, 'every sketched cell starts empty');
-  assert.equal(lightInside(world, house.inside), false, 'no torch you placed');
-  assert.equal(lightInside(world, house.inside, false), false, 'and none the world left burning');
-  assert.equal(insideBox(house.chest, house.inside), true, 'the chest stands in the room');
-  assert.equal(insideBox({ x: house.door.x + 0.5, y: house.floorY, z: house.door.z + 0.5 }, house.inside), false, 'the doorway is in the wall, not the room');
-  assert.equal(insideBox({ x: house.inside.x0 + 0.5, y: house.floorY, z: house.inside.z0 + 0.5 }, house.inside), true, 'standing on the floor');
-  // fill them in, one by one
-  house.sketch.forEach((c, i) => {
-    world.set(c.x, c.y, c.z, c.id, { by: 'local' });
-    assert.equal(sketchLeft(world, house.sketch), total - i - 1);
-  });
-  // a torch on the floor of the room, in a free cell
-  let spot = null;
-  for (let z = house.inside.z0; z <= house.inside.z1 && !spot; z++) for (let x = house.inside.x0; x <= house.inside.x1 && !spot; x++) {
-    if (world.get(x, house.floorY, z) === AIR) spot = { x, y: house.floorY, z };
+  const { oldChest, yard } = generate(world, 12345, { mode: 'story' });
+  assert.equal(placedLights(world).length, 0, 'no torch you placed');
+  // a torch on the open grass between the yard point and the chest: placed, but not sheltered
+  const x = Math.floor(yard.x) - 1, z = oldChest.z + 3, g = yard.y;
+  world.set(x, g, z, BLOCK.torch.id, { by: 'local' });
+  assert.deepEqual(placedLights(world), [{ x, y: g, z }]);
+  assert.equal(sheltered(world, x, g, z).ok, false, 'out on the lawn');
+  // four walls two high round it (a doorway in the south one) and a roof: now it is lit
+  for (let y = g; y <= g + 1; y++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== 2 || (dx === 0 && dz === 2)) continue;
+    world.set(x + dx, y, z + dz, BLOCK.oak_planks.id, { by: 'local' });
   }
-  assert.ok(spot, 'a free cell on the floor');
-  world.set(spot.x, spot.y, spot.z, BLOCK.torch.id, { by: 'local' });
-  assert.equal(lightInside(world, house.inside), true);
-  // the same torch outside the doorway does not count
-  world.set(spot.x, spot.y, spot.z, AIR, { by: 'local' });
-  const out = { x: house.x1 + 2, y: house.floorY, z: house.door.z };
-  world.set(out.x, out.y, out.z, BLOCK.torch.id, { by: 'local' });
-  assert.equal(lightInside(world, house.inside), false, 'a torch in the yard');
+  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) world.set(x + dx, g + 2, z + dz, BLOCK.oak_planks.id, { by: 'local' });
+  assert.equal(sheltered(world, x, g, z).ok, true, JSON.stringify(sheltered(world, x, g, z)));
 });
