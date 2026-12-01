@@ -318,9 +318,12 @@ async function boot() {
   }
   bus.on('input:lock', ({ locked }) => {
     if (locked) {
+      // a lock that arrives after the satchel was opened again (asked for as the last one closed): not wanted
+      if (OVERLAYS.has(game.mode)) { game.input.releaseLock(); return; }
       waitingForLock = false;
       game.menus.hideAll();
-      setMode('play');
+      if (game.mode !== 'play') setMode('play');
+      else game.input.enabled = wantsPointer();
     } else if (game.mode === 'play' && wantsPointer()) {     // seated, the office lets the pointer go on purpose
       setMode('paused');
       game.menus.showPause();
@@ -378,11 +381,27 @@ async function boot() {
     return true;
   };
   game.closeOverlay = () => {
-    if (game.mode === 'inventory') game.inventoryScreen.close();
+    const satchel = game.mode === 'inventory';
+    if (satchel) game.inventoryScreen.close();
     if ((game.mode === 'note' || game.mode === 'name') && game.notes.close) game.notes.close();
+    if (satchel) { backToPlay(); return; }
     setMode('resuming');
     enterPlay();
   };
+  // Out of the satchel (or a chest, which opens in the satchel's mode): straight back to play, never by way of
+  // the "click to continue" card, which reads as a pause (docs/STORY.md "Clicks, the satchel and chests").
+  // The lock is asked for now where a browser grants it (E or a click closed the satchel). An Esc key gives
+  // no such leave: then the game runs on with the pointer free, and the input takes the lock at the next
+  // click on the canvas (swallowed) or key press. Losing a lock you had, by Esc, still pauses.
+  function backToPlay() {
+    waitingForLock = false; clearTimeout(lockTimer);
+    game.menus.hideAll();
+    setMode('play');
+    if (!wantsPointer() || game.input.locked) return;
+    const ua = typeof navigator !== 'undefined' && navigator.userActivation;
+    if (!game.input.needsGesture || !ua || ua.isActive) game.input.requestLock();
+    if (typeof game.input.lockSoon === 'function') game.input.lockSoon();
+  }
   game.openInventory = tab => { if (game.openOverlay('inventory')) game.inventoryScreen.open(tab || 'satchel'); };
   game.forgetWorld = () => { save.clear(); location.reload(); };
   if (CONFIG.debug) game.debugPlay = () => { game.menus.hideAll(); setMode('play'); };   // headless tests: play without pointer lock

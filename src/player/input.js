@@ -9,6 +9,11 @@
 // main.js enables the input wherever the mouse is the view's: the island, and story mode's office while
 // you are on your feet (seated there, the real cursor works the computer and the input is off). Both a real
 // lock and drag mode come and go with that: requestLock() on standing up, releaseLock() on sitting down.
+//
+// lockSoon() is for wanting the lock with no gesture at hand (the satchel closed with Esc: a browser grants
+// no lock on that key). Play goes on with the pointer free, and the lock is taken at the next gesture: a
+// mousedown on the canvas, which is swallowed (it is not a click for the game: nothing breaks, nothing is
+// placed), or a keydown that is not Escape, which still counts as that key.
 
 const BUTTONS = ['left', 'middle', 'right'];
 const KEEP_FROM_PAGE = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
@@ -42,6 +47,7 @@ export function createInput(game, canvas) {
   const wheelStep = createWheelStepper();
   let enabled = false;
   let pending = false, failures = 0, lastUnlock = -1e9;
+  let soon = false;                    // lockSoon(): take the lock at the next user gesture
   let press = null, holdTimer = 0;     // drag mode: the current left press {x, y, moved, held}
 
   const input = {
@@ -55,7 +61,9 @@ export function createInput(game, canvas) {
     clicked: button => clicks.has(button),
     requestLock,
     releaseLock,
+    lockSoon,
     endFrame,
+    get wantsLock() { return soon; },
     // True when requestLock() would ask the browser for a real pointer lock, which it only grants inside a
     // user gesture. Drag mode and a pointer that is already locked need none.
     get needsGesture() { return !input.drag && doc.pointerLockElement !== canvas && typeof canvas.requestPointerLock === 'function'; },
@@ -64,6 +72,7 @@ export function createInput(game, canvas) {
       v = !!v;
       if (v === enabled) return;
       enabled = v;
+      if (!v) soon = false;
       releaseAll();
     },
   };
@@ -88,6 +97,7 @@ export function createInput(game, canvas) {
 
   function setLocked(v) {
     input.locked = v;
+    if (v) soon = false;
     if (!v) releaseAll();
     syncCursor();
     game.bus.emit('input:lock', input.drag ? { locked: v, drag: true } : { locked: v });
@@ -122,8 +132,20 @@ export function createInput(game, canvas) {
     if (++failures >= 2) enterDrag();
   }
 
+  // The lock at the next user gesture (see the header). Armed until the pointer is locked, releaseLock() is
+  // called or the input is turned off.
+  function lockSoon() { if (!input.locked) soon = true; }
+  // Inside that gesture: ask, when a browser would grant it (a refused request counts towards giving up on
+  // pointer lock for the session). Synthetic events carry no activation; drag mode needs none.
+  function lockNow() {
+    const ua = win.navigator && win.navigator.userActivation;
+    if (input.needsGesture && ua && !ua.isActive) return false;
+    requestLock();
+    return true;
+  }
+
   function releaseLock() {
-    pending = false;
+    pending = false; soon = false;
     if (input.drag) { if (input.locked) setLocked(false); return; }
     if (doc.pointerLockElement === canvas) doc.exitPointerLock();
     else if (input.locked) setLocked(false);
@@ -143,6 +165,7 @@ export function createInput(game, canvas) {
     if (!enabled || typing(e.target)) return;
     if (e.code === 'Escape' && input.drag && input.locked) { setLocked(false); return; }
     if (e.metaKey || e.ctrlKey) return;       // shortcuts: on a Mac the key-up never arrives while Cmd is down
+    if (soon && !input.locked && !e.repeat && e.code !== 'Escape') lockNow();     // and the key still counts
     if (KEEP_FROM_PAGE.has(e.code)) e.preventDefault();
     if (!e.repeat) edges.add(e.code);
     input.keys[e.code] = true;
@@ -160,6 +183,8 @@ export function createInput(game, canvas) {
     const name = BUTTONS[e.button];
     if (!name) return;
     if (e.button === 1) e.preventDefault();    // no autoscroll
+    // the click that takes the pointer back is only that: swallowed, so it neither breaks nor places
+    if (soon && !input.locked) { if (lockNow()) e.preventDefault(); return; }
     if (input.drag && name === 'left') {
       endPress();
       press = { x: e.clientX, y: e.clientY, moved: false, held: false };

@@ -115,3 +115,92 @@ test('a real lock comes with standing up and goes with sitting down; Esc on your
   doc.exitPointerLock();                          // what Esc does in a browser
   assert.ok(!input.locked);
 });
+
+// ---------------------------------------------------------------- the lock at the next gesture
+// A browser that grants the lock only inside a user gesture, like a real one.
+function gestured() {
+  const p = page('grant');
+  const ua = { isActive: false };
+  p.win.navigator = { userActivation: ua };
+  const real = p.canvas.requestPointerLock;
+  p.canvas.requestPointerLock = () => {
+    if (ua.isActive) return real();
+    p.canvas.refused = (p.canvas.refused || 0) + 1;
+    const r = Promise.reject(new Error('no gesture')); r.catch(() => {});
+    return r;
+  };
+  // a real key or click: the gesture is live while its handlers run
+  p.gesture = (target, type, e) => { ua.isActive = !(type === 'keydown' && e.code === 'Escape'); const r = target.fire(type, e); ua.isActive = false; return r; };
+  return p;
+}
+
+test('lockSoon: the next click on the canvas takes the lock and is swallowed, so it neither breaks nor places', async () => {
+  const { doc, canvas, input, gesture } = gestured();
+  input.enabled = true;                           // play goes on with the pointer free
+  input.lockSoon();
+  assert.ok(input.wantsLock && !input.locked);
+  // moving the free pointer does nothing, and a made-up event (no gesture) never asks the browser
+  doc.fire('mousemove', { movementX: 30, movementY: 0, clientX: 10, clientY: 10 });
+  canvas.fire('mousedown', { button: 0 });
+  await micro();
+  assert.ok(!input.locked && !canvas.asked && !canvas.refused, 'no request without a gesture: a refusal would count against pointer lock');
+  assert.ok(!input.buttons.left && !input.clicked('left'), 'and that press was swallowed all the same');
+  doc.fire('mouseup', { button: 0 });
+  // the real click
+  let prevented = false;
+  gesture(canvas, 'mousedown', { button: 0, preventDefault() { prevented = true; } });
+  await micro();
+  assert.ok(input.locked && canvas.asked === 1, 'the lock is taken inside the click');
+  assert.ok(!input.buttons.left && !input.clicked('left') && prevented, 'the click itself is not the game\'s');
+  assert.equal(input.wantsLock, false);
+  doc.fire('mouseup', { button: 0 });
+  // from here clicks are clicks again
+  gesture(canvas, 'mousedown', { button: 0 });
+  assert.ok(input.buttons.left && input.clicked('left'));
+});
+
+test('lockSoon: a key press takes the lock and still counts as that key; Esc does not take it', async () => {
+  const { doc, canvas, input, gesture } = gestured();
+  input.enabled = true;
+  input.lockSoon();
+  gesture(doc, 'keydown', { code: 'Escape', target: null });
+  await micro();
+  assert.ok(!input.locked && !canvas.asked && input.wantsLock, 'Esc is no gesture: still waiting');
+  gesture(doc, 'keydown', { code: 'KeyW', target: null });
+  await micro();
+  assert.ok(input.locked && canvas.asked === 1);
+  assert.ok(input.keys.KeyW, 'W walks as well');
+});
+
+test('lockSoon is called off by opening the satchel again (releaseLock) or turning the input off', async () => {
+  const a = gestured();
+  a.input.enabled = true;
+  a.input.lockSoon();
+  a.input.releaseLock();
+  a.gesture(a.canvas, 'mousedown', { button: 0 });
+  await micro();
+  assert.ok(!a.input.locked && a.input.buttons.left, 'an ordinary click, no lock');
+  const b = gestured();
+  b.input.enabled = true;
+  b.input.lockSoon();
+  b.input.enabled = false;
+  b.input.enabled = true;
+  b.gesture(b.doc, 'keydown', { code: 'KeyW', target: null });
+  await micro();
+  assert.ok(!b.input.locked && !b.input.wantsLock);
+  // already locked: nothing to wait for
+  const c = gestured();
+  c.input.enabled = true;
+  c.input.lockSoon();
+  c.gesture(c.doc, 'keydown', { code: 'KeyE', target: null });
+  await micro();
+  assert.ok(c.input.locked);
+  c.input.lockSoon();
+  assert.equal(c.input.wantsLock, false);
+  // and with no lockSoon a key never asks for the lock
+  const d = gestured();
+  d.input.enabled = true;
+  d.gesture(d.doc, 'keydown', { code: 'KeyE', target: null });
+  await micro();
+  assert.ok(!d.input.locked && !d.canvas.asked);
+});
