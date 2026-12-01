@@ -5,16 +5,18 @@ import { createAuthority } from '../src/core/authority.js';
 import { items } from '../src/items/items.js';
 import { createInventory } from '../src/items/inventory.js';
 import { BLOCK, BLOCKS, AIR } from '../src/world/blocks.js';
-import { CONFIG } from '../src/config.js';
+import { CONFIG, configFor, parseLaunch } from '../src/config.js';
 import { createMemories } from '../src/items/memories.js';
 import { flatWorld, makeGame, run, DT } from './player-helpers.mjs';
 
 // The player stands at (16.5, 10, 16.5) looking straight along -z at a wall of `wall` blocks at z = 14,
 // so the target is (16, 11, 14) with the empty cell (16, 11, 15) in front of it.
-function setup({ wall = 'dirt', held = null, unlocked = [] } = {}) {
+// `config`: another launch's config (multiplayer's quick breaking); the default is story mode's.
+function setup({ wall = 'dirt', held = null, unlocked = [], config = null } = {}) {
   const world = flatWorld();
   for (let x = 0; x < 32; x++) for (let y = 10; y <= 13; y++) world.setRaw(x, y, 14, BLOCK[wall].id);
   const game = makeGame(world);
+  if (config) game.config = config;
   const p = game.localPlayer;
   p.inventory = createInventory();
   game.items = items;
@@ -39,6 +41,16 @@ function setup({ wall = 'dirt', held = null, unlocked = [] } = {}) {
 }
 const holdLeft = s => { s.inp.click('left'); };
 const breaks = s => s.fx.calls.filter(c => c[0] === 'popBlock' && c[5] === false);
+const quiet = s => s.swings.length === 0 && !s.game.sounds.some(x => x.name === 'hit' || x.name === 'break') && !s.fx.calls.some(c => c[0] === 'setBreaking' && c[1]);
+// One chest in the wall, in the crosshair, and (unless `open` is false) a game.openChest that keeps its calls.
+function chestSetup({ open = true, ...opts } = {}) {
+  const s = setup(opts);
+  s.world.setRaw(16, 11, 14, BLOCK.chest.id);
+  s.opened = [];
+  if (open) s.game.openChest = (x, y, z) => { s.opened.push([x, y, z]); };
+  return s;
+}
+const HOST = () => configFor(parseLaunch('?mode=host'));
 
 test('viewDirection matches the YXZ camera: yaw 0 looks along -z, pitch up looks up', () => {
   const d = viewDirection(0, 0);
@@ -319,6 +331,156 @@ test('a block in hand and nothing in the crosshair: a left click is still a swip
   assert.equal(s.it.target, null);
   assert.equal(s.swings.length, 1);
   assert.ok(s.game.sounds.some(x => x.name === 'swing'));
+});
+
+test('a chest: a click of either button opens it, instead of placing or breaking', () => {
+  // An empty hand could also break it, so the left click is told from a hold when the button is let go.
+  const a = chestSetup();
+  a.inp.click('left');
+  run(a.game, 0.1, { interaction: a.it });
+  assert.deepEqual(a.opened, [], 'not while the button is still down');
+  a.inp.release('left');
+  run(a.game, DT, { interaction: a.it });
+  assert.deepEqual(a.opened, [[16, 11, 14]]);
+  run(a.game, 0.5, { interaction: a.it });
+  assert.equal(a.opened.length, 1, 'once');
+  assert.ok(quiet(a), 'no swing, no tap, no cracks');
+  assert.equal(a.world.get(16, 11, 14), BLOCK.chest.id);
+
+  // drag mode reports a tap as a click with the button already up
+  const tap = chestSetup();
+  tap.inp.clicks.add('left');
+  run(tap.game, 3 * DT, { interaction: tap.it });
+  assert.deepEqual(tap.opened, [[16, 11, 14]]);
+
+  const b = chestSetup();
+  b.inp.click('right');
+  run(b.game, DT, { interaction: b.it });
+  assert.deepEqual(b.opened, [[16, 11, 14]], 'the right button opens it at once');
+  run(b.game, 0.6, { interaction: b.it });
+  assert.equal(b.opened.length, 1, 'holding does not open it again');
+
+  // A block in the hand never breaks, so there the left button opens at once too; nothing is placed.
+  for (const button of ['left', 'right']) {
+    const c = chestSetup({ held: 'oak_planks' });
+    c.inp.click(button);
+    run(c.game, DT, { interaction: c.it });
+    assert.deepEqual(c.opened, [[16, 11, 14]], button);
+    run(c.game, 0.6, { interaction: c.it });
+    assert.equal(c.opened.length, 1, button + ': holding does not open it again');
+    assert.equal(c.world.get(16, 11, 15), AIR, button + ': nothing placed against it');
+    assert.ok(!c.game.sounds.some(x => x.name === 'place'));
+  }
+
+  // The real game.openChest leaves play (an overlay), which clears the interaction in the middle of the call.
+  for (const button of ['left', 'right']) {
+    const d = chestSetup();
+    d.game.openChest = () => { d.opened.push(1); d.game.bus.emit('mode', { mode: 'inventory', prev: 'play' }); };
+    d.inp.click(button); run(d.game, DT, { interaction: d.it });
+    d.inp.release(button);
+    assert.doesNotThrow(() => run(d.game, DT, { interaction: d.it }));
+    assert.equal(d.opened.length, 1, button);
+    assert.equal(d.it.breaking, null);
+  }
+});
+
+test('a chest: without game.openChest it is an ordinary block', () => {
+  for (const button of ['left', 'right']) {
+    const s = chestSetup({ open: false, held: 'oak_planks' });
+    s.inp.click(button);
+    run(s.game, DT, { interaction: s.it });
+    assert.equal(s.world.get(16, 11, 15), BLOCK.oak_planks.id, button + ' places against it');
+  }
+  const b = chestSetup({ open: false });
+  holdLeft(b);
+  run(b.game, 0.1, { interaction: b.it });
+  assert.ok(b.it.breaking && b.it.breaking.progress > 0.04, 'an empty hand starts on it at once');
+  run(b.game, 1.45, { interaction: b.it });
+  assert.equal(b.world.get(16, 11, 14), AIR, '1.5 s by hand, counted from the press');
+});
+
+test('a chest: Shift + click places against it, and Shift + hold breaks it like any block', () => {
+  for (const button of ['left', 'right']) {
+    const s = chestSetup({ held: 'oak_planks' });
+    s.inp.keys.ShiftLeft = true;
+    s.inp.click(button);
+    run(s.game, DT, { interaction: s.it });
+    assert.equal(s.world.get(16, 11, 15), BLOCK.oak_planks.id, 'Shift + ' + button);
+    assert.deepEqual(s.opened, []);
+  }
+  const t = chestSetup({ held: 'wood_axe' });
+  t.inp.keys.ShiftRight = true;
+  holdLeft(t);
+  run(t.game, 0.1, { interaction: t.it });
+  assert.ok(t.it.breaking, 'no wait with Shift');
+  t.inp.release('left');
+  run(t.game, DT, { interaction: t.it });
+  assert.deepEqual(t.opened, [], 'and letting go does not open it');
+});
+
+test('a chest: a short press with a tool does not start breaking, a long hold does', () => {
+  const s = chestSetup({ held: 'wood_axe' });
+  holdLeft(s);
+  run(s.game, 0.25, { interaction: s.it, each: () => assert.equal(s.it.breaking, null) });
+  assert.ok(quiet(s), 'the axe does not even tap it');
+  s.inp.release('left');
+  run(s.game, DT, { interaction: s.it });
+  assert.deepEqual(s.opened, [[16, 11, 14]], 'a click opens');
+  assert.equal(s.world.get(16, 11, 14), BLOCK.chest.id);
+
+  const h = chestSetup({ held: 'wood_axe' });
+  holdLeft(h);
+  run(h.game, 0.3, { interaction: h.it });
+  assert.equal(h.it.breaking, null, 'nothing for the first 0.3 s');
+  run(h.game, 0.1, { interaction: h.it });
+  assert.ok(h.it.breaking && h.it.breaking.progress > 0 && h.it.breaking.progress < 0.2, 'then it starts, from nothing');
+  assert.ok(h.swings.length === 1 && h.game.sounds.some(x => x.name === 'hit'));
+  run(h.game, 0.6, { interaction: h.it });
+  assert.equal(h.world.get(16, 11, 14), BLOCK.chest.id, 'a wooden axe takes its usual 0.75 s from there');
+  run(h.game, 0.15, { interaction: h.it });
+  assert.equal(h.world.get(16, 11, 14), AIR, 'a hold breaks');
+  h.inp.release('left');
+  run(h.game, DT, { interaction: h.it });
+  assert.deepEqual(h.opened, [], 'and never opens');
+
+  // Multiplayer breaks any block in 0.12 s: without the wait, every click on a chest would break it.
+  const c = chestSetup({ config: HOST() });
+  holdLeft(c);
+  run(c.game, 0.25, { interaction: c.it });
+  assert.equal(c.world.get(16, 11, 14), BLOCK.chest.id);
+  c.inp.release('left');
+  run(c.game, DT, { interaction: c.it });
+  assert.deepEqual(c.opened, [[16, 11, 14]]);
+  const d = chestSetup({ config: HOST() });
+  holdLeft(d);
+  run(d.game, 0.5, { interaction: d.it });
+  assert.equal(d.world.get(16, 11, 14), AIR, '0.3 s, then 0.12 s');
+  d.inp.release('left');
+  run(d.game, DT, { interaction: d.it });
+  assert.deepEqual(d.opened, []);
+});
+
+test('a chest: the click has to end on the chest it began on', () => {
+  const off = chestSetup();
+  holdLeft(off);
+  run(off.game, 0.1, { interaction: off.it });
+  off.game.renderer.camera.rotation.set(0, 0.5, 0);      // slide off to the dirt beside it: (15, 11, 14)
+  run(off.game, 0.05, { interaction: off.it });
+  assert.equal(off.it.target.id, BLOCK.dirt.id);
+  off.inp.release('left');
+  run(off.game, DT, { interaction: off.it });
+  assert.deepEqual(off.opened, []);
+
+  const on = chestSetup();
+  on.game.renderer.camera.rotation.set(0, 0.5, 0);
+  holdLeft(on);
+  run(on.game, 0.1, { interaction: on.it });
+  on.game.renderer.camera.rotation.set(0, 0, 0);         // slide onto the chest and let go
+  run(on.game, 0.05, { interaction: on.it });
+  assert.equal(on.it.target.id, BLOCK.chest.id);
+  on.inp.release('left');
+  run(on.game, DT, { interaction: on.it });
+  assert.deepEqual(on.opened, [], 'a press that began on the dirt is not a click on the chest');
 });
 
 test('place: tall grass gives way; non-block items place nothing', () => {

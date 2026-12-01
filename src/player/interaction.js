@@ -1,6 +1,6 @@
 // What the local player does to the world: the hotbar, targeting, hold-to-break, placing, attacking,
-// pick block and writing on signs. Shared state changes only through game.authority. No three.js
-// import, so node tests drive it with the real authority and world.
+// pick block, writing on signs and opening chests. Shared state changes only through game.authority.
+// No three.js import, so node tests drive it with the real authority and world.
 //
 // The clicks are made for trackpads (docs/STORY.md "Clicks, the satchel and chests"): only writing on a sign
 // and naming a sheep need a right click. Story mode and multiplayer follow the same rules.
@@ -17,6 +17,11 @@
 //                     asks for a name).
 //   A sign            Right writes on it. Left with a block in hand places against it, as Shift + Right does.
 //                     Placing a sign opens its editor straight away.
+//   A chest           A click of either button opens it: game.openChest(x, y, z), instead of placing or
+//                     breaking. With a tool or an empty hand the left button can also break it, so there a
+//                     click opens on letting go and only a press longer than 0.3 s starts to break: a click
+//                     opens, a hold breaks. With Shift held, or while main.js has no game.openChest, a chest
+//                     is an ordinary block (Shift + click places against it).
 //   Middle            pick the targeted block into your hand, if remembered
 //   1-9, wheel, Q     choose a hotbar slot; empty the selected slot (it stays remembered)
 //
@@ -30,6 +35,7 @@ const HIT_EVERY = 0.22;        // seconds between mining ticks (sound + swing)
 const PLACE_EVERY = 0.22;      // seconds between placements while a button is held
 const NEXT_BLOCK_DELAY = 0.15; // pause after breaking a block before the next one starts
 const INSTANT = 0.05;          // blocks this quick (flowers, grass, torches) break on a single click
+const CHEST_HOLD = 0.3;        // a left press on a chest up to this long is a click (it opens); a longer one breaks
 
 const NOFX = { burst() {}, setBreaking() {}, popBlock() {}, setHighlight() {} };
 
@@ -100,8 +106,9 @@ export function createInteraction(game) {
   let breaking = null;                                  // { x, y, z, id, progress, tick }
   const crackFx = { x: 0, y: 0, z: 0, progress: 0 };    // reused object handed to effects.setBreaking
   let nextBlockDelay = 0, placeTimer = 0, highlightKey = '';
-  // The left press in progress: a placing press or a breaking press, by what the hand held when it went down.
-  let leftDown = false, leftPlaces = false;
+  // The left press in progress: a placing press or a breaking press, by what the hand held when it went down;
+  // how long it has lasted; whether it ended this frame; and the chest it began on (letting go soon opens it).
+  let leftDown = false, leftPlaces = false, leftFor = 0, leftUp = false, chestPress = null;
 
   const interaction = { target: null, desk: false, update, clear, get breaking() { return breaking; } };
 
@@ -124,7 +131,7 @@ export function createInteraction(game) {
     interaction.desk = false;
     setHighlight(null);
     placeTimer = 0; nextBlockDelay = 0;
-    leftDown = false;
+    leftDown = leftUp = false; leftFor = 0; chestPress = null;
   }
   if (game.bus) {
     game.bus.on('mode', ({ mode }) => { if (mode !== 'play') clear(); });
@@ -210,13 +217,30 @@ export function createInteraction(game) {
     if (inp.pressed('KeyQ') && heldKey(p)) A.setSlot(p.id, p.inventory.selected, null);
   }
 
+  // ---------------------------------------------------------------- chests
+  // A chest opens on a click once main.js knows how (lane C's game.openChest). Shift makes it a block again.
+  const opens = (block, inp) => block.key === 'chest' && typeof game.openChest === 'function' && !shiftHeld(inp);
+  function openChest(t) {
+    try { game.openChest(t.x, t.y, t.z); } catch (e) { console.error('[interaction] openChest() threw', e); }
+  }
+
   // ---------------------------------------------------------------- breaking
   // `placing`: the hand holds a block, so the left button puts it down (see use) and never breaks.
   function mine(p, inp, dt, placing) {
     const held = leftDown && !leftPlaces && !placing;
     const t = interaction.target;
-    if (!held) { nextBlockDelay = 0; stopBreaking(); return; }
+    // On a chest that opens, this button means two things: a click opens it (decided when the button is let
+    // go, on the chest the press began on) and only a longer hold breaks it.
+    const chest = t && t.kind === 'block' && opens(BLOCKS[t.id], inp) ? t : null;
+    if (held && inp.clicked('left')) chestPress = chest;
+    if (!held) {
+      const c = chestPress;
+      chestPress = null;
+      if (leftUp && c && chest && c.x === chest.x && c.y === chest.y && c.z === chest.z && leftFor <= CHEST_HOLD) openChest(chest);
+      nextBlockDelay = 0; stopBreaking(); return;
+    }
     if (!t || t.kind !== 'block') { stopBreaking(); return; }
+    if (chest && leftFor <= CHEST_HOLD) { stopBreaking(); return; }   // not yet: this may still be a click
     if (breaking && (breaking.x !== t.x || breaking.y !== t.y || breaking.z !== t.z || breaking.id !== t.id)) stopBreaking();
     if (nextBlockDelay > 0) { nextBlockDelay -= dt; return; }
 
@@ -261,7 +285,7 @@ export function createInteraction(game) {
     }
   }
 
-  // ---------------------------------------------------------------- placing and writing on signs
+  // ---------------------------------------------------------------- placing, opening chests, writing on signs
   const write = (x, y, z) => {
     if (game.openOverlay && game.openOverlay('note') && game.notes && game.notes.openEditor) game.notes.openEditor(x, y, z);
   };
@@ -285,6 +309,10 @@ export function createInteraction(game) {
     }
     if (!t || t.kind !== 'block') return;
     const hit = BLOCKS[t.id];
+    if (opens(hit, inp)) {                                // a press that cannot break opens the chest at once
+      if (rightClick || leftClick) openChest(t);
+      return;
+    }
     if (hit.key === 'sign' && right && !shiftHeld(inp)) { // writing stays on the right button
       if (rightClick) write(t.x, t.y, t.z);
       return;
@@ -316,10 +344,12 @@ export function createInteraction(game) {
     A.setSlot(p.id, sel, key);
   }
 
-  // Once a frame: is the left button down, and which job did this press go down with.
-  function track(inp, placing) {
+  // Once a frame: is the left button down, which job did this press go down with, and how long has it lasted.
+  function track(inp, dt, placing) {
     const down = inp.buttons.left || inp.clicked('left');
-    if (down && (inp.clicked('left') || !leftDown)) leftPlaces = placing;
+    leftUp = leftDown && !down;
+    if (down && (inp.clicked('left') || !leftDown)) { leftPlaces = placing; leftFor = 0; }
+    else if (down) leftFor += dt;
     leftDown = down;
   }
 
@@ -330,7 +360,7 @@ export function createInteraction(game) {
     hotbar(p, inp);
     retarget(p);
     const key = heldKey(p), blockId = blockOf(key);
-    track(inp, blockId != null);
+    track(inp, dt, blockId != null);
     if (aimsAtDesk()) { useDesk(inp); return; }
     interaction.desk = false;
     mine(p, inp, dt, blockId != null);
