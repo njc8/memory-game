@@ -17,6 +17,7 @@ import { createAuthority } from '../src/core/authority.js';
 import { configFor, parseLaunch } from '../src/config.js';
 import { createStory, CHAPTERS, STORY } from '../src/story/story.js';
 import { FIGHT } from '../src/story/fight.js';
+import { currentStep } from '../src/story/steps.js';
 
 const G = 20, ID = k => BLOCK[k].id;
 const flush = () => new Promise(r => setImmediate(r));
@@ -1390,11 +1391,20 @@ test('chapter 2, step by step: press E, click the planks, click the wooden picka
   await until(s, () => st.thought === 'I used to be good at this.', 5);
 });
 
-// What chapters 1 and 2 leave you with when chapter 3 begins: a log, planks, the pickaxe in your hand.
+// What chapters 1 and 2 leave you with when chapter 3 begins, done as the game does it: a log gathered,
+// planks made (which brings back all of woodworking at once: the sticks, the chest, the wooden tools, the
+// sword), and the pickaxe picked out of what you remember into your hand.
 function afterTwo(s) {
-  for (const k of ['oak_log', 'oak_planks']) s.me.unlocked.add(k);
-  s.me.inventory.set(1, 'oak_planks');
-  s.hold('wood_pickaxe');
+  s.game.memories.collect(s.me, ['oak_log'], { source: 'block' });
+  assert.equal(s.game.authority.craft('local', 'oak_planks'), true);
+  assert.ok(s.me.unlocked.has('wood_pickaxe') && s.me.unlocked.has('wood_sword'), 'woodworking is remembered whole');
+  take(s, 'wood_pickaxe');
+}
+// Pick a remembered thing into your hand, as a click on it in the satchel does.
+function take(s, key, slot = 0) {
+  assert.equal(s.game.authority.setSlot('local', slot, key), true);
+  s.game.authority.selectSlot('local', slot);
+  assert.equal(s.me.inventory.held(), key);
 }
 const blockAt = (s, c) => s.world.get(c.x, c.y, c.z);
 const fill = (s, c) => s.game.sketch.fill(c.x, c.y, c.z, 'local');
@@ -1536,7 +1546,8 @@ test('chapter 3 ends only with both: every sketched block filled, and a light yo
   b.world.setRaw(30, G + 1, 29, ID('torch'));                                                   // not yours
   await run(b, 1);
   assert.equal(step(b), 'play');
-  assert.equal(line(b), 'place', 'the torch is yours: put it inside');
+  assert.equal(line(b), 'chest', 'a torch of your own outside is not the kid\'s: the line still leads to the chest');
+  assert.equal(b.story.debug.facts.torchTaken, false);
   // a lantern inside counts as a torch does
   b.standAt(...IN_THE_ROOM);
   b.me.unlocked.add('lantern');
@@ -1613,14 +1624,16 @@ test('chapter 4, the fight: the sword brings the horde, your own hits fill the t
   const s = setup();
   await intoFight(s);
   const st = s.story.state;
-  assert.equal(line(s), 'sword');
-  assert.deepEqual([st.stepLine.text, st.stepLine.keys], ['Press E, then click the wooden sword.', ['E']]);
-  assert.equal(st.satchelRing, 'wood_sword');
+  // The sword has been remembered since the planks of chapter 2; what matters is having it in your hand.
+  // (Which sentence shows until then is lane J's rule, src/story/steps.js; the director hands it on.)
+  assert.equal(s.me.unlocked.has('wood_sword'), true);
+  assert.equal(s.story.debug.facts.swordHeld, false);
+  assert.equal(st.stepLine.id, currentStep(4, s.story.debug.facts).id);
   assert.deepEqual([st.ring, st.tallies], [null, null]);
   await run(s, 3);
-  assert.equal(calls(s, 'horde').length, 0, 'nothing comes before you have the sword');
-  // made: it is in your hand, and they come
-  s.hold('wood_sword');
+  assert.equal(calls(s, 'horde').length, 0, 'nothing comes before the sword is in your hand');
+  // picked out of the satchel: it is in your hand, and they come
+  take(s, 'wood_sword');
   await run(s, 0.1);
   assert.deepEqual(calls(s, 'horde'), [['horde', { types: ['zombie', 'skeleton', 'spider', 'blot'], alive: FIGHT.alive, around: { x: 30.5, z: 30.5 }, ring: [9, 20], twoHits: true }]],
     'round the middle of the house, every kind, two hits each');
@@ -1699,7 +1712,7 @@ test('the night does not end by itself: the moon holds until all four tallies ar
   assert.equal(calls(s, 'horde').filter(h => h[1] === null).length, 1, 'called off once');
 });
 
-test('the horde comes after 25 s whether you made the sword or not, and the line still asks for it', async () => {
+test('the horde comes after 25 s whether the sword is in your hand or not', async () => {
   const s = setup();
   await intoFight(s);
   await run(s, STORY.fightLate - 1);
@@ -1707,8 +1720,20 @@ test('the horde comes after 25 s whether you made the sword or not, and the line
   await run(s, 1.5);
   assert.equal(hordes(s).join(), 'zombie+skeleton+spider+blot');
   assert.equal(tallies(s), '0 0 0 0');
-  assert.equal(line(s), 'sword pulse', 'no sword yet: it still says how to make one');
-  assert.equal(s.story.state.satchelRing, 'wood_sword');
+  assert.equal(s.story.debug.facts.swordHeld, false, 'still the pickaxe in your hand');
+  assert.equal(s.me.inventory.held(), 'wood_pickaxe');
+  // for someone who has never remembered a sword at all, the line asks for it (and still does at 25 s)
+  const n = setup();
+  await boot(n);
+  n.story.debug.goto(4);
+  await intoChapter(n);
+  await run(n, 0.1);
+  assert.equal(line(n), 'sword');
+  assert.deepEqual([n.story.state.stepLine.text, n.story.state.stepLine.keys], ['Press E, then click the wooden sword.', ['E']]);
+  assert.equal(n.story.state.satchelRing, 'wood_sword');
+  await run(n, STORY.fightLate + 1);
+  assert.equal(line(n), 'sword pulse');
+  assert.equal(hordes(n).join(), 'zombie+skeleton+spider+blot');
   // falling at the very end: the chapter ends when you wake, in the morning
   for (const k of FIGHT.kinds) down(s, k, FIGHT.each);
   await until(s, () => s.game.time.t > 0.94, 30, 0.1);

@@ -45,7 +45,7 @@
 // Events: story:chapter {chapter, restored}, story:step {chapter, step}, story:goal {chapter, text, done},
 // story:thought {chapter, text}, story:layer {layer}, story:music {name, full}, story:done {},
 // story:tick {id, ticks} (Things to do). It listens for desktop:task / play / opening, office:use,
-// block:placed / broken, chest:changed / taken, entity:died and item:unlocked.
+// block:placed / broken, chest:changed, entity:died and item:unlocked.
 // Debug hooks (story.debug, for the evals): office(), play(), goal(), skip(), hurry(k), goto(ch),
 // arrival(n), and route / clock / facts / arrived to read.
 import { CHAPTERS, LAST_CHAPTER, FREE, STORY } from './chapters.js';
@@ -668,7 +668,9 @@ export function createStory(game, places = game.places) {
       f.sketchTotal = sketchTotal;
       f.sketchLeft = sketchStill;
       f.chestOpen = chestOpenAt(h && h.chest);
-      f.torchTaken = torchTaken || remembers('torch');
+      // the torch has left the kid's chest (taken, or handed over when the chest was broken). Not "a torch is
+      // remembered": remembering comes in groups in this game, and says nothing about the chest
+      f.torchTaken = !keeps[0];
       f.torchInside = houseLit;
     } else if (ch === 4) {
       f.swordHeld = !!held && held.endsWith('_sword');
@@ -885,7 +887,6 @@ export function createStory(game, places = game.places) {
     { key: 'diamond', at: () => (P.mine ? P.mine.chest : null) },
   ];
   const keeps = [false, false];
-  let torchTaken = false;
   function shelfHolds(i) {
     const c = KEPT[i].at(), key = KEPT[i].key;
     if (!isCell(c) || world.get(c.x, c.y, c.z) !== CHEST_ID) return false;
@@ -906,11 +907,6 @@ export function createStory(game, places = game.places) {
       keeps[i] = gone ? false : shelfHolds(i);
     }
   }
-  function chestTaken(e) {
-    if (!e || !isMe(e.by)) return;
-    if (e.key === 'torch' && house() && sameCell(house().chest, e)) torchTaken = true;
-  }
-
   // ---------------------------------------------------------------- the fight (chapter 4)
   // Lots of monsters come in the night, and the night lasts until ten of each kind are beaten (the numbers
   // and the tally are lane J's fight.js; the horde is lane E2's game.entities.horde). The horde is kept to
@@ -1168,8 +1164,7 @@ export function createStory(game, places = game.places) {
       for (const id of itemsForHarvest(e.id, e.harvest)) if (open(id)) tick(id);
     }),
     bus.on('entity:died', monsterDown),
-    bus.on('chest:changed', chestTouched),
-    bus.on('chest:taken', chestTaken),
+    bus.on('chest:changed', chestTouched),      // (a take from a story chest changes its shelf: lane K says so here)
     bus.on('block:placed', e => {
       houseDirty = true;
       if (!isMe(e.by) || !inGame()) return;
