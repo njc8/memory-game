@@ -126,19 +126,20 @@ export const TRAIN_NEXT = 'Next';
 export const TRAIN_QUIZ = 'Check your understanding';
 export const TRAIN_WRONG = 'Incorrect. Try again.';
 export const TRAIN_DONE = 'Module complete. Module 8 is now available.';
-export const TRAIN_AFTER = 'Your progress has been saved. Module 7 will be assigned again next quarter.';
+export const TRAIN_AFTER = 'Module 7 will be assigned again next quarter.';
+export const TRAIN_CHOOSE = 'Choose one answer.';
 export const TRAIN_WAIT = 1.5;             // Next stays greyed out this long on every slide
 export const TRAIN_SLIDES = 5;
 export const trainSlide = (i, of) => 'Slide ' + (i + 1) + ' of ' + of;
 export const SLIDES = [
-  ['Why email etiquette matters', ['Email is a written record of your communication.', 'Every email you send represents the organisation.']],
-  ['Subject lines', ['A subject line should describe the content of the email.', 'Avoid subject lines such as "Quick question" for long questions.']],
-  ['Reply all', ['Use Reply all only when everyone needs the reply.', 'Do not use Reply all to ask people to stop using Reply all.']],
-  ['Attachments', ['Check that the attachment is attached before sending.', 'Attachments must be under 2 MB.']],
-  ['Tone', ['Read your email again before you send it.', 'Avoid writing in capital letters unless it is a heading.']],
-  ['Out of office', ['Set an out of office message when you are out of the office.', 'Remove it when you are back in the office.']],
-  ['Signatures', ['Your signature should include your name, role and team.', 'Quotes and images in signatures are not permitted.']],
-  ['Follow-ups', ['Allow a reasonable time for a reply before following up.', 'A follow-up to a follow-up should be a meeting.']],
+  ['Why email etiquette matters', ['Email is a written record.', 'Every email represents the organisation.']],
+  ['Subject lines', ['Describe the content of the email.', 'Avoid "Quick question" for long questions.']],
+  ['Reply all', ['Use Reply all only when everyone needs the reply.', 'Do not reply all to ask people to stop.']],
+  ['Attachments', ['Check that the attachment is attached.', 'Attachments must be under 2 MB.']],
+  ['Tone', ['Read your email again before sending it.', 'Avoid capital letters outside headings.']],
+  ['Out of office', ['Set one when you are out of the office.', 'Remove it when you are back in the office.']],
+  ['Signatures', ['Include your name, role and team.', 'Quotes and images are not permitted.']],
+  ['Follow-ups', ['Allow time for a reply before following up.', 'A follow-up to a follow-up is a meeting.']],
 ];
 // [question, [answers], index of the right one]
 export const QUIZ = [

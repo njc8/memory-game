@@ -123,3 +123,50 @@
   text-shadow: 0 1px 2px rgba(10, 12, 16, 0.55); font-variant-numeric: tabular-nums;
 }
 .dk-b-notes-more.is-done { margin-top: 2px; font-weight: 500; animation: dk-b-in 0.3s ease-out both; }
+
+/* ---------------------------------------------------------------- training */
+.dk-b-training { width: 490px; height: 360px; }
+.dk-b-train-head { flex: none; display: grid; gap: 7px; padding: 12px 16px 11px; border-bottom: 1px solid var(--dk-line); background: rgba(255, 255, 255, 0.4); }
+.dk-b-train-head strong { font-size: 14.5px; color: var(--dk-strong); }
+.dk-b-train-sub { display: flex; align-items: center; gap: 12px; min-height: 16px; }
+.dk-b-train-where { flex: 1; font-size: 12.5px; color: var(--dk-quiet); font-variant-numeric: tabular-nums; }
+.dk-b-train-track { display: flex; gap: 3px; }
+.dk-b-train-track i { display: block; width: 22px; height: 5px; border-radius: 99px; background: #d4d7db; transition: background-color 0.25s; }
+.dk-b-train-track i.is-on { background: var(--dk-accent); }
+.dk-b-train-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: #fff; overflow: hidden; }
+.dk-b-train-stage > .is-in { animation: dk-b-slide 0.28s ease-out both; }
+/* the slide fills the stage, so its picture sits in the stage's corner (the entrance's transform makes the
+   slide the picture's containing block) */
+.dk-b-slide { position: relative; flex: 1; padding: 22px 28px; }
+/* every slide has the stock picture of the module in its corner */
+.dk-b-slide-art { position: absolute; right: 26px; bottom: 18px; display: block; width: 74px; height: 74px; color: #c9ccd1; }
+.dk-b-slide-art svg { display: block; width: 100%; height: 100%; }
+.dk-b-slide h3 { margin: 0 0 14px; font-size: 19px; font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; color: var(--dk-strong); }
+.dk-b-slide ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 11px; }
+.dk-b-slide li { position: relative; padding-left: 18px; font-size: 14.5px; line-height: 1.42; color: var(--dk-text); text-wrap: pretty; }
+.dk-b-slide li::before { content: ""; position: absolute; left: 3px; top: 0.6em; width: 6px; height: 6px; border-radius: 50%; background: var(--dk-quiet); }
+.dk-b-quiz { padding: 16px 22px 12px; display: grid; gap: 11px; }
+.dk-b-question { margin: 0; font-size: 14.5px; line-height: 1.38; font-weight: 600; color: var(--dk-strong); text-wrap: pretty; }
+.dk-b-answers { display: grid; gap: 6px; }
+.dk-b-answer {
+  -webkit-appearance: none; appearance: none; margin: 0; width: 100%; text-align: left;
+  display: grid; grid-template-columns: 16px 1fr; gap: 10px; align-items: center; padding: 8px 11px;
+  font: 500 13.5px/1.3 var(--dk-font); color: var(--dk-text);
+  background: #f8f9fa; border: 1px solid rgba(30, 34, 40, 0.22); border-radius: 6px;
+  transition: background-color 0.12s, color 0.2s;
+}
+.dk-b-answer:hover { background: #fff; border-color: rgba(30, 34, 40, 0.36); }
+.dk-b-answer-dot { display: block; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--dk-faint); background: #fff; }
+.dk-b-answer.is-wrong { color: var(--dk-faint); background: transparent; text-decoration: line-through; text-decoration-color: rgba(30, 34, 40, 0.3); }
+.dk-b-answer.is-wrong .dk-b-answer-dot { border-color: rgba(30, 34, 40, 0.14); }
+.dk-b-answer.is-right .dk-b-answer-dot { border: 5px solid var(--dk-accent); }
+.dk-b-ring { display: block; width: 22px; height: 22px; flex: none; transition: opacity 0.25s; }
+.dk-b-ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+.dk-b-ring circle { fill: none; stroke-width: 2.4; }
+.dk-b-ring-track { stroke: #d4d7db; }
+.dk-b-ring-run { stroke: var(--dk-accent); stroke-linecap: round; }
+.dk-b-ring.is-ready { opacity: 0; }
+.dk-b-ring.is-gone, .dk-b-training .dk-btn.is-gone { display: none; }
+/* Next while it is greyed out: it still answers a click (the ring shakes), it just does not go on */
+.dk-b-training .dk-btn.is-main.is-off { color: #e9ebee; background: #a3a8af; border-color: #969ba2; }
+.dk-b-training .dk-btn.is-main { min-width: 74px; }

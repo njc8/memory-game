@@ -221,6 +221,38 @@ function common(name, el) {
   finished(name, t0, 11, waited, LOOK + 11 * AIM + Math.max(0, waited - AIM));
 }
 
+// ---------------------------------------------------------------- training
+{
+  const name = 'training';
+  const t = await open(name), t0 = performance.now() - 500;
+  common(name, t.el);
+  check('training: Module 7 of 31: Email etiquette (refresher), slide 1 of 5', /Module 7 of 31: Email etiquette \(refresher\)/.test(t.el.textContent) && /Slide 1 of 5/.test(t.el.textContent));
+  await click(t.next, 'next too early');
+  check('training: Next is greyed out at first and does not go on', t.slide === 0 && t.next.classList.contains('is-off'));
+  let waited = 0, model = LOOK;
+  for (let i = 0; i < 5; i++) {
+    const w0 = performance.now();
+    if (i === 2) { await sleep(600); await shots('training-1-half'); }
+    await until(() => t.ready, 4000);
+    waited += (performance.now() - w0) / 1000;
+    model += Math.max(AIM, 1.5 + SEE);
+    await click(t.next, 'next ' + i);
+  }
+  check('training: after five slides, one question with three answers', t.slide === 5 && t.answers.length === 3, t.answers.map(a => a.textContent));
+  await sleep(300);
+  await shots('training-2-quiz');
+  const wrong = t.answers.findIndex((a, i) => i !== t.right);
+  await click(t.answers[wrong], 'wrong answer');
+  check('training: a wrong answer says so and stays', /Incorrect\. Try again\./.test(t.el.textContent) && t.answers[wrong].classList.contains('is-wrong') && !heard.some(e => e.name === name && e.done));
+  await click(t.answers[t.right], 'right answer');
+  model += 4 + AIM;           // reading the question and its answers, one click
+  await sleep(350);
+  await shots('training-3-done');
+  check('training: Module complete. Module 8 is now available.', /Module complete\. Module 8 is now available\./.test(t.el.textContent));
+  finished(name, t0, 6, waited, model);
+  common(name + ' (done)', t.el);
+}
+
 // ---------------------------------------------------------------- the next round reads differently
 {
   const before = D.task && D.task.round;

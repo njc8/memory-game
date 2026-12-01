@@ -10,7 +10,7 @@
 // Nothing follows the pointer, so nothing needs trackPress.
 import { h } from '../ui/hud-dom.js';
 import { osWindow, statusLine, shake, breakable } from './desktop-kit.js';
-import { CHECK_SVG } from './desktop-art.js';
+import { CHECK_SVG, ICON_SVG } from './desktop-art.js';
 import * as B from './chores-b-words.js';
 
 export { TODO_B, CHORES_B_NAMES } from './chores-b-words.js';
@@ -289,18 +289,98 @@ function makeNotifications(ctx) {
   };
 }
 
-// PLACEHOLDERS for the chores still to come: a plain window whose one button finishes the task.
-function placeholder(ctx, name) {
-  const { el, body } = osWindow('dk-chore-stub', B.TODO_B[name]);
-  const btn = h('button.dk-btn', { type: 'button' }, 'Done');
-  btn.addEventListener('click', () => { if (!ctx.inputOK()) return; ctx.play('office:click'); ctx.done('Done.'); });
-  body.append(h('p', null, B.TODO_B[name] + '.'), btn);
-  return { el };
+// ---------------------------------------------------------------- training: module 7 of 31, five slides, one question
+const RING_R = 8, RING_C = 2 * Math.PI * RING_R;
+function makeTraining(ctx) {
+  const tr = B.trainRound(ctx.round);
+  const total = tr.slides.length;
+  const { el, body } = osWindow('dk-b-training', B.TRAIN_TITLE);
+  const where = h('span.dk-b-train-where');
+  const track = h('span.dk-b-train-track', { 'aria-hidden': 'true' }, Array.from({ length: total + 1 }, () => h('i')));
+  const stage = h('div.dk-b-train-stage');
+  const ring = h('i.dk-b-ring', { 'aria-hidden': 'true', html: '<svg viewBox="0 0 20 20"><circle class="dk-b-ring-track" cx="10" cy="10" r="' + RING_R + '"/><circle class="dk-b-ring-run" cx="10" cy="10" r="' + RING_R + '" stroke-dasharray="' + RING_C.toFixed(2) + '"/></svg>' });
+  const run = ring.querySelector('.dk-b-ring-run');
+  const next = h('button.dk-btn.is-main', { type: 'button' }, B.TRAIN_NEXT);
+  const status = statusLine();
+  const foot = h('div.dk-b-foot', null, status.el, ring, next);
+  body.append(h('div.dk-b-train-head', null, h('strong', null, B.TRAIN_MODULE), h('div.dk-b-train-sub', null, where, track)), stage, foot);
+  let slide = 0, wait = 0, finished = false, quiz = false;
+  function mark(i) { [...track.children].forEach((s, k) => s.classList.toggle('is-on', k <= i)); }
+  function drawRing() {
+    const k = Math.max(0, wait) / B.TRAIN_WAIT;
+    run.style.strokeDashoffset = (RING_C * (1 - k)).toFixed(2);
+    const ready = wait <= 0;
+    next.classList.toggle('is-off', !ready);
+    next.setAttribute('aria-disabled', ready ? 'false' : 'true');
+    ring.classList.toggle('is-ready', ready);
+  }
+  function enter(node) {
+    stage.replaceChildren(node);
+    node.classList.add('is-in');
+  }
+  function show(i) {
+    slide = i;
+    const s = tr.slides[i];
+    enter(h('div.dk-b-slide', null, h('h3', null, s.head), h('ul', null, s.bullets.map(b => h('li', null, b))), h('i.dk-b-slide-art', { 'aria-hidden': 'true', html: ICON_SVG.mail })));
+    where.textContent = B.trainSlide(i, total);
+    mark(i);
+    wait = B.TRAIN_WAIT;
+    drawRing();
+  }
+  function ask() {
+    quiz = true;
+    where.textContent = B.TRAIN_QUIZ;
+    mark(total);
+    ring.classList.add('is-gone');
+    next.classList.add('is-gone');
+    status.say(B.TRAIN_CHOOSE, { keep: true });
+    const answers = tr.answers.map((a, i) => {
+      const b = h('button.dk-b-answer', { type: 'button' }, h('i.dk-b-answer-dot'), h('span', null, a));
+      b.addEventListener('click', () => {
+        if (finished || b.classList.contains('is-wrong') || !clicked(ctx)) return;
+        if (i !== tr.right) {
+          b.classList.add('is-wrong');
+          status.say(B.TRAIN_WRONG, { kind: 'no', keep: true });
+          shake(b);
+          return;
+        }
+        finished = true;
+        b.classList.add('is-right');
+        status.stop();
+        foot.remove();
+        enter(donePanel('dk-b-train-done', B.TRAIN_DONE, B.TRAIN_AFTER));
+        where.textContent = '';
+        ctx.done(B.TRAIN_DONE);
+      });
+      return b;
+    });
+    enter(h('div.dk-b-quiz', null, h('p.dk-b-question', null, tr.question), h('div.dk-b-answers', null, answers)));
+  }
+  next.addEventListener('click', () => {
+    if (finished || quiz || !clicked(ctx)) return;
+    if (wait > 0) { shake(ring); return; }
+    if (slide < total - 1) show(slide + 1); else ask();
+  });
+  show(0);
+  return {
+    el,
+    update(dt) {
+      if (quiz || wait <= 0) return;
+      wait -= dt;
+      drawRing();
+    },
+    get slide() { return quiz ? total : slide; },
+    get ready() { return !quiz && wait <= 0; },
+    get answers() { return [...stage.querySelectorAll('.dk-b-answer')]; },
+    get right() { return tr.right; },
+    get next() { return next; },
+    destroy() { status.stop(); },
+  };
 }
 
 export const CHORES_B = {
   survey: makeSurvey,
   compress: makeCompress,
   notifications: makeNotifications,
-  training: ctx => placeholder(ctx, 'training'),
+  training: makeTraining,
 };
