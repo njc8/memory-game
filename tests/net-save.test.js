@@ -1,4 +1,5 @@
 // save.js: story progress, the host's players by name, and a client that never touches a save.
+// (What chests hold is saved too: tests/chests-save.test.js.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSave } from '../src/core/save.js';
@@ -33,19 +34,21 @@ test('a host saves every other player by name under its own key', () => {
   assert.equal(save.write(g), true);
   assert.equal(g.config.save.key, 'memory-game-host-v1');
   assert.deepEqual(save.load().players.Sam.pos, [1, 2, 3]);
-  assert.equal(storage.getItem('memory-game-save-v2'), null, 'the story save is untouched');
+  assert.equal(storage.getItem(makeGame({ mode: 'story' }).config.save.key), null, 'the story save is untouched');
 });
 
 test('a client never saves, loads or clears, even though its key is the story key', () => {
   storage.clear();
   const story = makeGame({ mode: 'story' });
   createSave(story.config).write(story);
-  const before = storage.getItem('memory-game-save-v2');
+  const before = storage.getItem(story.config.save.key);
+  assert.ok(before, 'the story wrote its save');
 
   const g = makeGame({ mode: 'join', room: 'ABCD' });
   const save = createSave(g.config);
   assert.equal(save.write(g), false);
   assert.equal(save.load(), null);
   save.clear();
-  assert.equal(storage.getItem('memory-game-save-v2'), before);
+  assert.equal(g.config.save.key, story.config.save.key, 'a client shares the story\'s key');
+  assert.equal(storage.getItem(story.config.save.key), before);
 });
