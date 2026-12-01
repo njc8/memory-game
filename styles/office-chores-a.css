@@ -173,3 +173,39 @@
 .dk-a-policy-accept { min-width: 72px; }
 .dk-a-tick.is-done { pointer-events: none; }
 
+/* ---------------------------------------------------------------- timesheet: the week, the totals, Submit */
+.dk-a-ts { width: 500px; }
+.dk-a-ts-week { flex: none; font-size: 13.5px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-ts .dk-hint { font-size: 12.5px; text-align: right; }
+.dk-a-ts-grid {
+  display: grid; grid-template-columns: 142px repeat(5, 1fr) 62px; grid-auto-rows: 40px;
+  margin: 12px 12px 4px; border-top: 1px solid var(--dk-line); border-left: 1px solid var(--dk-line); background: #fff;
+}
+.dk-a-ts-grid > * { border-right: 1px solid var(--dk-line); border-bottom: 1px solid var(--dk-line); }
+.dk-a-ts-h { display: grid; place-items: center; height: 28px; align-self: start; font-size: 11.5px; font-weight: 600; color: var(--dk-text); background: #e9ebee; white-space: nowrap; }
+.dk-a-ts-grid { grid-template-rows: 28px; }
+.dk-a-ts-h.is-code { justify-items: start; padding-left: 9px; }
+.dk-a-ts-h.is-total, .dk-a-ts-grid > .dk-a-ts-code.is-total { background: #e9ebee; }
+.dk-a-ts-code { display: grid; align-content: center; padding: 0 9px; line-height: 1.2; min-width: 0; }
+.dk-a-ts-code b { font-size: 12px; font-weight: 650; color: var(--dk-strong); font-variant-numeric: tabular-nums; }
+.dk-a-ts-code span { font-size: 11.5px; color: var(--dk-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* an empty cell shows a faint 4.0 under the pointer; a click makes it so */
+.dk-a-ts-cell {
+  -webkit-appearance: none; appearance: none; margin: 0; padding: 0; border-top: 0; border-left: 0; border-radius: 0;
+  font: 500 13px/1 var(--dk-font); color: var(--dk-strong); font-variant-numeric: tabular-nums;
+  background: #fff; transition: background-color 0.18s;
+}
+.dk-a-ts-cell:not(.is-filled):hover { background: var(--dk-sel); }
+.dk-a-ts-cell:not(.is-filled):hover::after { content: "4.0"; color: var(--dk-faint); }
+.dk-a-ts-cell.is-filled { background: #e3e5e8; font-weight: 650; animation: dk-a-pop 0.24s cubic-bezier(0.3, 1.5, 0.5, 1); }
+@keyframes dk-a-pop { from { transform: scale(0.82); background: #fff; } }
+.dk-a-ts-sum { display: grid; place-items: center; font-size: 12.5px; color: var(--dk-text); font-variant-numeric: tabular-nums; background: #f6f7f8; }
+.dk-a-ts-sum.is-day { background: #e9ebee; font-weight: 600; }
+.dk-a-ts-sum.is-bump { animation: dk-a-sum 0.3s ease-out; }
+@keyframes dk-a-sum { 30% { color: var(--dk-strong); transform: scale(1.12); } }
+.dk-a-ts-grand { display: grid; place-items: center; font-size: 15px; font-weight: 700; color: var(--dk-strong); font-variant-numeric: tabular-nums; background: #dcdfe3; }
+.dk-a-ts-grid.is-full .dk-a-ts-grand { background: #cfd2d7; }
+.dk-a-ts-grid.is-sent .dk-a-ts-cell { pointer-events: none; }
+.dk-a-ts-foot { display: flex; align-items: center; gap: 10px; padding: 8px 12px 12px; }
+.dk-a-ts-need { flex: 1; font-size: 12.5px; color: var(--dk-quiet); font-variant-numeric: tabular-nums; }
+.dk-a-ts-submit { min-width: 76px; }

@@ -162,5 +162,26 @@ await chore('policy', async (t, el) => {
   return +(max / 100 * 0.2 + 3).toFixed(1);
 });
 
+// ---------------------------------------------------------------- timesheet
+await chore('timesheet', async (t, el) => {
+  const said = () => el.querySelector('.dk-status').textContent;
+  await probe(t.submit);
+  check('timesheet: Submit refuses before 40.0, and says why', said() === 'Your timesheet must total 40.0 hours.', said());
+  for (let i = 0; i < t.cells.length; i++) {
+    await click(t.cells[i], 'cell ' + (i + 1));
+    if (i === 4) { await sleep(400); await shot('a-timesheet-1-half'); }
+  }
+  await sleep(200);
+  const ticking = t.shown;
+  await sleep(900);
+  check('timesheet: ten cells of 4.0, and the total ticks up to 40.0', t.total === 40 && t.shown === '40.0' && t.cells.every(c => c.textContent === '4.0'), { total: t.total, shown: t.shown, ticking });
+  const sums = [...el.querySelectorAll('.dk-a-ts-sum')].map(n => n.textContent);
+  check('timesheet: each row is 20.0 and each day 8.0', sums.join(' ') === '20.0 20.0 8.0 8.0 8.0 8.0 8.0', sums);
+  check('timesheet: Submit is ready at 40.0', t.submit.classList.contains('is-main'));
+  await click(t.submit, 'Submit');
+  check('timesheet: it says Submitted for approval.', said() === 'Submitted for approval.', said());
+  return 0;
+});
+
 S.update = keep;
 return { results, log };

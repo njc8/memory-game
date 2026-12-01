@@ -246,18 +246,81 @@ function makePolicy(ctx) {
   };
 }
 
-// ---------------------------------------------------------------- placeholders until each chore lands
-function placeholder(ctx, name) {
-  const { el, body } = osWindow('dk-chore-stub', A.TODO_A[name]);
-  const btn = h('button.dk-btn', { type: 'button' }, 'Done');
-  btn.addEventListener('click', () => { if (!ctx.inputOK()) return; ctx.play('office:click'); ctx.done('Done.'); });
-  body.append(h('p', null, A.TODO_A[name] + '.'), btn);
-  return { el };
+// ---------------------------------------------------------------- timesheet: ten cells of 4.0
+// Monday to Friday, two rows. Click an empty cell and it is 4.0 hours; each day, each row and the week add up
+// as you go, the week's total ticking up to 40.0. Submit waits for 40.0 and then sends it for approval.
+function makeTimesheet(ctx) {
+  const { el, body } = osWindow('dk-a-ts', A.TS_TITLE);
+  const data = A.timesheetRound(ctx.round);
+  const grid = h('div.dk-a-ts-grid', { role: 'grid', 'aria-label': A.TS_TITLE });
+  const submit = h('button.dk-btn.dk-a-ts-submit.is-off', { type: 'button', 'aria-disabled': 'true' }, A.TS_SUBMIT);
+  const status = statusLine();
+  body.append(h('div.dk-tools', null, h('strong.dk-a-ts-week', null, data.week), h('span.dk-hint', null, A.TS_HINT)),
+    grid, h('div.dk-a-ts-foot', null, h('span.dk-a-ts-need', null, A.tsRequired()), submit), status.el);
+
+  const head = (text, cls = '') => h('span.dk-a-ts-h' + cls, null, text);
+  grid.append(head(A.TS_CODE, '.is-code'), ...data.days.map(d => head(d)), head(A.TS_TOTAL, '.is-total'));
+  const filled = A.TS_ROWS.map(() => data.days.map(() => false));
+  const rowTotals = [], dayTotals = [], cells = [];
+  A.TS_ROWS.forEach(([code, what], r) => {
+    grid.append(h('span.dk-a-ts-code', null, h('b', null, code), h('span', null, what)));
+    data.days.forEach((d, c) => {
+      const cell = h('button.dk-a-ts-cell', { type: 'button', 'aria-label': code + ', ' + d }, '');
+      cell.addEventListener('click', () => fill(r, c, cell));
+      grid.append(cell);
+      cells.push(cell);
+    });
+    const tot = h('span.dk-a-ts-sum', null, A.hours(0));
+    rowTotals.push(tot);
+    grid.append(tot);
+  });
+  grid.append(h('span.dk-a-ts-code.is-total', null, h('b', null, A.TS_TOTAL)));
+  data.days.forEach(() => { const t = h('span.dk-a-ts-sum.is-day', null, A.hours(0)); dayTotals.push(t); grid.append(t); });
+  const grand = h('strong.dk-a-ts-grand', null, A.hours(0));
+  grid.append(grand);
+
+  let total = 0, shown = 0, finished = false;
+  const bump = n => { n.classList.remove('is-bump'); void n.offsetWidth; n.classList.add('is-bump'); };
+  function fill(r, c, cell) {
+    if (!ctx.inputOK() || finished || filled[r][c]) return;
+    ctx.play('office:click');
+    filled[r][c] = true;
+    cell.textContent = A.hours(A.TS_HOURS);
+    cell.classList.add('is-filled');
+    total += A.TS_HOURS;
+    rowTotals[r].textContent = A.hours(filled[r].filter(Boolean).length * A.TS_HOURS); bump(rowTotals[r]);
+    dayTotals[c].textContent = A.hours(filled.reduce((n, row) => n + (row[c] ? A.TS_HOURS : 0), 0)); bump(dayTotals[c]);
+    if (total >= A.TS_NEED) {
+      grid.classList.add('is-full');
+      submit.classList.remove('is-off'); submit.classList.add('is-main'); submit.setAttribute('aria-disabled', 'false');
+    }
+  }
+  submit.addEventListener('click', () => {
+    if (!ctx.inputOK() || finished) return;
+    ctx.play('office:click');
+    if (total < A.TS_NEED) { status.say(A.TS_SUBMIT_NO, { kind: 'no' }); shake(submit); return; }
+    finished = true;
+    grid.classList.add('is-sent');
+    status.say(A.TS_DONE, { keep: true });
+    ctx.done(A.TS_DONE);
+  });
+  return {
+    el, cells, submit,
+    // the week's total ticks up to what has been filled in, 16 hours a second
+    update(dt) {
+      if (shown === total) return;
+      shown = Math.min(total, shown + dt * 16);
+      grand.textContent = A.hours(Math.floor(shown * 10) / 10);
+    },
+    get total() { return total; },
+    get shown() { return grand.textContent; },
+    destroy() { status.stop(); },
+  };
 }
 
 export const CHORES_A = {
   stamp: makeStamp,
   calendar: makeCalendar,
   policy: makePolicy,
-  timesheet: ctx => placeholder(ctx, 'timesheet'),
+  timesheet: makeTimesheet,
 };
