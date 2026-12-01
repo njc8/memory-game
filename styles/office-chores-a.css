@@ -1,3 +1,71 @@
 /* The new chores, set A (phase 5, lane chores-a): src/office/chores-a.js. Lane chores-a owns this file.
    Use office.css's variables and the dk- classes it already styles (.dk-win, .dk-btn, .dk-status ...); give
-   every new class a dk-a- prefix so set A and set B never collide. Grey only: no colour anywhere. */
+   every new class a dk-a- prefix so set A and set B never collide. Grey only: no colour anywhere.
+   Every window fits the desktop's app area (510 x 476 on the 800 x 500 page, .dk-apps in office.css), as
+   the other task windows do: 500 wide at most. No type below 11px (the page is drawn at about 0.77). */
+
+/* ---------------------------------------------------------------- stamp: the stack, the stamp, the pile */
+.dk-a-stamp { width: 500px; height: 384px; }
+.dk-a-count { flex: none; min-width: 52px; font-size: 15px; font-weight: 650; color: var(--dk-strong); font-variant-numeric: tabular-nums; }
+.dk-a-desk {
+  position: relative; flex: 1; min-height: 0; overflow: hidden;
+  background: linear-gradient(180deg, #e3e5e8, #d9dce0);
+}
+/* the Approved tray: an open tray with its name under the pile */
+.dk-a-tray {
+  position: absolute; left: 270px; top: 12px; width: 206px; bottom: 12px;
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 1px; padding-bottom: 7px;
+  border: 1.5px dashed rgba(30, 34, 40, 0.22); border-radius: 8px; background: rgba(255, 255, 255, 0.22);
+}
+.dk-a-tray-name { font-size: 13px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-tray-count { font-size: 12px; color: var(--dk-quiet); font-variant-numeric: tabular-nums; }
+.dk-a-tray.is-bump { animation: dk-a-tray 0.32s ease-out; }
+@keyframes dk-a-tray { 30% { background: rgba(255, 255, 255, 0.5); } }
+
+/* one invoice: a sheet of paper */
+.dk-a-inv {
+  position: absolute; left: 30px; top: 18px; width: 176px; height: 208px; padding: 11px 12px 10px;
+  display: flex; flex-direction: column; gap: 3px;
+  background: #fbfbfc; border: 1px solid rgba(30, 34, 40, 0.16); border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(10, 12, 16, 0.14);
+  transform: translate(var(--x, 0), var(--y, 0)) rotate(var(--rot, 0deg));
+  transition: transform 0.42s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.2s;
+  font-size: 11.5px; line-height: 1.3; color: var(--dk-text); user-select: none;
+}
+.dk-a-inv:not(.is-stamped):hover { box-shadow: 0 4px 12px rgba(10, 12, 16, 0.2); }
+.dk-a-inv.is-stamped { pointer-events: none; }
+.dk-a-inv.is-filed { box-shadow: 0 1px 3px rgba(10, 12, 16, 0.16); }
+.dk-a-inv-head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 5px; margin-bottom: 3px; border-bottom: 1px solid var(--dk-line); }
+.dk-a-inv-head b { font-size: 12px; letter-spacing: 0.12em; color: var(--dk-strong); }
+.dk-a-inv-head span { font-size: 11px; color: var(--dk-quiet); font-variant-numeric: tabular-nums; }
+.dk-a-inv-from { font-size: 12.5px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-inv-item { color: var(--dk-quiet); }
+.dk-a-inv-rows { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
+.dk-a-inv-rows dt { color: var(--dk-quiet); }
+.dk-a-inv-rows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--dk-text); }
+.dk-a-inv-rows .dk-a-inv-amount { font-weight: 650; color: var(--dk-strong); }
+/* the small print at the foot of every invoice, as grey lines */
+.dk-a-inv-lines {
+  flex: 1; margin-top: 8px;
+  background: repeating-linear-gradient(180deg, rgba(30, 34, 40, 0.09) 0 2px, transparent 2px 9px);
+  -webkit-mask-image: linear-gradient(90deg, #000 70%, transparent 100%); mask-image: linear-gradient(90deg, #000 70%, transparent 100%);
+}
+/* the stamp: grey ink, a frame and the word, pressed in at its own angle */
+.dk-a-mark {
+  position: absolute; left: 50%; top: 52%; z-index: 1; padding: 4px 10px 3px;
+  font: 800 23px/1.05 var(--dk-font); letter-spacing: 0.08em; color: rgba(52, 56, 62, 0.8);
+  border: 2.5px solid currentColor; border-radius: 4px; box-shadow: inset 0 0 0 1.5px rgba(251, 251, 252, 0.9), inset 0 0 0 3px currentColor;
+  transform: translate(-50%, -50%) translate(var(--mx, 0), var(--my, 0)) rotate(var(--a, -8deg));
+  mix-blend-mode: multiply; pointer-events: none;
+  /* uneven ink: a little lighter in patches, as a real stamp leaves it */
+  -webkit-mask-image: radial-gradient(circle at 30% 40%, #000 0 55%, rgba(0, 0, 0, 0.72) 80%), radial-gradient(circle at 80% 70%, #000 0 40%, rgba(0, 0, 0, 0.8) 75%);
+  mask-image: radial-gradient(circle at 30% 40%, #000 0 55%, rgba(0, 0, 0, 0.72) 80%), radial-gradient(circle at 80% 70%, #000 0 40%, rgba(0, 0, 0, 0.8) 75%);
+  animation: dk-a-thud 0.16s cubic-bezier(0.5, 0, 0.75, 0) both;
+}
+@keyframes dk-a-thud {
+  from { opacity: 0; transform: translate(-50%, -50%) translate(var(--mx, 0), var(--my, 0)) rotate(var(--a, -8deg)) scale(1.55); }
+  to { opacity: 1; transform: translate(-50%, -50%) translate(var(--mx, 0), var(--my, 0)) rotate(var(--a, -8deg)) scale(1); }
+}
+/* the sheet takes the blow: pressed down a fraction as the stamp lands */
+.dk-a-inv.is-stamped:not(.is-filed) { animation: dk-a-press 0.22s ease-out 0.12s; }
+@keyframes dk-a-press { 40% { transform: translate(var(--x, 0), var(--y, 0)) rotate(var(--rot, 0deg)) scale(0.975); } }
