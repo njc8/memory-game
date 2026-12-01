@@ -14,7 +14,8 @@
 //   log      where the one quiet warning goes (console)
 //
 // presence.send(state)   your state {name, x, y, z, yaw, pitch, cp, done, best, time}: kept, and sent from
-//                        update() at most every RATE ms while it changes, and every KEEP_ALIVE ms when it does not
+//                        update() at most every RATE ms while it changes, once more when it stops changing,
+//                        and every KEEP_ALIVE ms when it does not
 // presence.update(dt)    every frame: sends, drops peers silent for TIMEOUT ms, reconnects with backoff
 // presence.peers         Map<peer id, {id, name, x, y, z, yaw, pitch, cp, done, best, time, t, track}>
 //                        t: when it was last heard (ms, on `now`); track: a puppet.js track of where it was
@@ -81,7 +82,7 @@ export function createPresence({ url = null, room = 'PARKOUR', name = '', now = 
   const peers = new Map();
   let status = url ? 'connecting' : 'off';
   let sock = null, gen = 0, me = null;
-  let state = null, sentBody = '', sentAt = -Infinity;
+  let state = null, sentBody = '', sentAt = -Infinity, moving = false;
   let retryAt = 0, wait = BACKOFF[0], openedAt = 0, warned = false;
   let myName = cleanName(name);
   const stats = { sent: 0, received: 0, dropped: 0, connects: 0 };
@@ -155,11 +156,14 @@ export function createPresence({ url = null, room = 'PARKOUR', name = '', now = 
       const t = now();
       if (status === 'waiting') { if (t >= retryAt) open(); return; }
       for (const [id, p] of peers) if (t - p.t > TIMEOUT) peers.delete(id);
-      if (status !== 'open' || !state || !sock) return;
-      const body = encodeState(state);
-      if ((body !== sentBody && t - sentAt >= RATE) || t - sentAt >= KEEP_ALIVE) {
+      if (status !== 'open' || !state || !sock || t - sentAt < RATE) return;
+      // Sent: while it changes, once more when it stops (the receiver coasts past its newest sample along the
+      // last step, so a step of zero is what makes a ghost stand still where you stopped, not beyond), and a
+      // keep-alive now and then.
+      const body = encodeState(state), changed = body !== sentBody;
+      if (changed || moving || t - sentAt >= KEEP_ALIVE) {
         const text = encodeState(state, t);
-        if (text.length < MAX_FRAME - 2 && sock.send('*', text)) { sentBody = body; sentAt = t; stats.sent++; }
+        if (text.length < MAX_FRAME - 2 && sock.send('*', text)) { sentBody = body; sentAt = t; moving = changed; stats.sent++; }
       }
     });
   }

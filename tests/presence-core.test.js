@@ -218,3 +218,47 @@ test('the whole state stays well under 2 KB, whatever the name', () => {
   const text = '*\n' + encodeState(climber({ name: '\u{1F600}'.repeat(40), done: true, time: 359999, best: 359999 }), 1e12);
   assert.ok(Buffer.byteLength(text) < 400, Buffer.byteLength(text) + ' bytes');
 });
+
+// A room in a box joining two (or more) presences: what one sends, the others hear at once.
+function fakeRoom() {
+  const members = [];
+  let next = 1;
+  const connect = (opts, on) => {
+    const m = { id: 'p' + next++, on, up: true };
+    members.push(m);
+    queueMicrotask(() => on('joined', { peer: m.id, room: opts.room, peers: [] }));
+    return {
+      send(to, text) { for (const o of members) if (o !== m && o.up) o.on('message', { from: m.id, data: text }); return true; },
+      close() { m.up = false; },
+    };
+  };
+  return { connect };
+}
+
+test('a climber who stops is drawn where they stopped, never coasting past it', async () => {
+  const room = fakeRoom(), c = clock();
+  const ada = createPresence({ url: 'ws://h/relay', name: 'Ada', connect: room.connect, now: c.now, log: quiet() });
+  const sam = createPresence({ url: 'ws://h/relay', name: 'Sam', connect: room.connect, now: c.now, log: quiet() });
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(ada.status, 'open');
+  const out = {};
+  let x = 0, maxX = -Infinity;
+  // Sam stands, runs 2 m at 5 m/s, stops; then a 5 m jump (as a debug teleport or a short respawn) and stands
+  const plan = t => (t < 500 ? 0 : t < 900 ? (t - 500) / 1000 * 5 : t < 3000 ? 2 : 7);
+  for (let t = 0; t < 6000; t += 1000 / 60) {
+    c.t = 1000 + t;
+    x = plan(t);
+    sam.send(climber({ name: 'Sam', x }));
+    sam.update(1 / 60); ada.update(1 / 60);
+    const p = [...ada.peers.values()][0];
+    if (p && sampleTrack(p.track, c.now() / 1000, out)) {
+      if (t > 900 && t < 3000) maxX = Math.max(maxX, out.x);
+      if (t > 4500) assert.ok(Math.abs(out.x - 7) < 0.01, 'standing at the new place: ' + out.x);
+    }
+  }
+  assert.ok(maxX <= 2.05, 'never past where Sam stopped: ' + maxX.toFixed(3));
+  // and standing still costs only keep-alives
+  const before = sam.stats.sent;
+  for (let t = 0; t < 4000; t += 1000 / 60) { c.t += 1000 / 60; sam.send(climber({ name: 'Sam', x: 7 })); sam.update(1 / 60); }
+  assert.ok(sam.stats.sent - before <= 2, 'still: ' + (sam.stats.sent - before));
+});
