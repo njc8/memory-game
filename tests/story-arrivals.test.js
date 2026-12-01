@@ -194,7 +194,7 @@ test('arrival 4, the dark: the bar under zero, two seconds of black, then firefl
     ['desktop.showGameWindow', 'drips'],          // lane D: the Sync bar runs backwards, and keeps going
     ['props.blackout', true],
     ['desktop.blackout', true],
-    ['office.setStage', 4],                       // under the black: the strip lights are gone for good
+    ['office.setStage', 4, { instant: true }],    // under the black: the strip lights are gone for good
     ['props.blackout', false],
     ['desktop.blackout', false],
     ['haunt.fireflies', 0], ['haunt.wallGlow', 0], ['haunt.fireflies', 1], ['haunt.wallGlow', 1],    // rising together

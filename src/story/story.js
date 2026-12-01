@@ -380,7 +380,7 @@ export function createStory(game, places = game.places) {
     state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
     setStep('opening');
     flip('office');
-    stage(0, true);
+    stage(0);
     poke(cinema, 'seat');
     run(async () => {
       poke(walker, 'lock', true);
@@ -401,12 +401,14 @@ export function createStory(game, places = game.places) {
   let breakAt = -1, stood = false, reached = false;     // stretch 1: the break is up, you got up, you got there
   let errandAt = -1, tasksDone = 0;                     // stretch 2: the errand that makes you walk is on screen
   let offered = false, wanted = false, wantDue = 0;     // stretches 3 to 5: the shredding, then the arrival's task
-  // The office as the arrivals so far have left it: the room (lane R), the computer (lane D) and what
-  // crossed over from the island (lane H; `instant` when the story starts there, nothing to watch arrive).
-  function stage(n, instant = false) {
-    poke(office, 'setStage', n);
+  // The office at rest, as arrivals 1 to n left it: the room (lane R), the computer (lane D) and what
+  // crossed over from the island (lane H). Always at once and never while you are looking: the arrival was
+  // the change. It is set when a part starts there, and once the dive has taken you out of the room (so
+  // whatever an arrival raised stays up until you leave: the dark, the sheep looking at you, the glowing wall).
+  function stage(n) {
+    poke(office, 'setStage', n, { instant: true });
     poke(desktop, 'setStage', n);
-    poke(haunt, 'setStage', n, { instant });
+    poke(haunt, 'setStage', n, { instant: true });
   }
   function begin(ch, restored) {
     cancel();
@@ -418,7 +420,7 @@ export function createStory(game, places = game.places) {
     breakAt = -1; stood = false; reached = false; errandAt = -1; tasksDone = 0;
     offered = false; wanted = false; wantDue = 0;
     flip('office');
-    stage(ch - 1, true);
+    stage(ch - 1);
     if (standing()) poke(walker, 'sitDown');
     poke(cinema, 'seat');
     poke(desktop, 'open');
@@ -486,10 +488,9 @@ export function createStory(game, places = game.places) {
     hold('window', () => poke(desktop, 'hideGameWindow'));
     run(async () => {
       await arrive(ch);
-      stage(ch);
       await waitForPlay();
       await enterGame(ch);
-    }, () => { stage(ch); enterNow(ch); });
+    }, () => enterNow(ch));
   }
   // Each arrival is a function of arrivals.js, given the director's own helpers; then the window has its
   // music even if it came without its event (no lane D).
@@ -522,6 +523,7 @@ export function createStory(game, places = game.places) {
     await cue(cinema, 'dollyIntoMonitor', [STORY.dolly], STORY.dolly);
     flip('game');
     putAway('leaves'); putAway('live');
+    stage(ch);
     placeInGame(ch);
     chapterTime(ch);
     await cue(cinema, 'wipe', ['paint', STORY.wipe], STORY.wipe);
@@ -530,6 +532,7 @@ export function createStory(game, places = game.places) {
   function enterNow(ch) {
     if (standing()) poke(walker, 'sitDown');
     flip('game');
+    stage(ch);
     placeInGame(ch);
     chapterTime(ch);
     startPlay(ch);
@@ -724,7 +727,7 @@ export function createStory(game, places = game.places) {
     await cue(desktop, 'refuseClose', [], STORY.refuseWait);
     recordGamePos();
     flip('office');
-    stage(5, true);
+    stage(5);
     // every monitor on the floor shows the island again while the walls go (lane H renders it live)
     poke(haunt, 'live', true);
     hold('live', () => poke(haunt, 'live', false));

@@ -119,7 +119,7 @@ export async function dark(c, variant) {
   c.poke(c.desktop, 'blackout', true);
   c.hold('dark', () => { c.poke(c.props, 'blackout', false); c.poke(c.desktop, 'blackout', false); });
   await c.wait(A.black);
-  c.poke(c.office, 'setStage', 4);
+  c.poke(c.office, 'setStage', 4, { instant: true });
   c.putAway('dark');
   const rise = c.tween(v => { c.poke(c.haunt, 'fireflies', v); c.poke(c.haunt, 'wallGlow', v); }, 0, 1, A.rise);
   const drips = c.tween(v => c.poke(c.props, 'drips', v), 0, 1, A.drips);

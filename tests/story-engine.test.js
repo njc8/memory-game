@@ -76,7 +76,7 @@ function setup({ lanes = true, walker = true, haunt = true, ui = true, tasks = f
         { id: 'printer', kind: 'printer', x0: 16, y0: 1, z0: 15, x1: 17, y1: 2, z1: 16 },
         { id: 'shredder', kind: 'shredder', x0: 1, y0: 1, z0: 4, x1: 2, y1: 2, z1: 5 },
       ],
-      setStage: guard('setStage', n => log('setStage', n)),
+      setStage: guard('setStage', (n, o) => log('setStage', n, o)),
       props: {
         blindsGlow: v => { rec.glow = v; }, cupFlower: on => log('cupFlower', on), drips: v => { rec.drips = v; },
         lamp: on => log('lamp', on), peel: v => rec.peel.push(v), dawn: v => { rec.dawn = v; },
@@ -235,7 +235,7 @@ test('a fresh story opens on black: the two lines, then the lights stutter on an
   const n = s.names(), at = name => n.indexOf(name);
   assert.ok(at('showOpening') > at('lock') && at('lightsOn') > at('showOpening') && at('desktop.open') > at('lightsOn'), n.join(' '));
   assert.ok(n.indexOf('lock', at('lock') + 1) < at('desktop.open'), 'free to stand up by the time the computer is on');
-  assert.deepEqual(calls(s, 'setStage')[0], ['setStage', 0]);
+  assert.deepEqual(calls(s, 'setStage')[0], ['setStage', 0, { instant: true }]);
   assert.ok(n.includes('seat'));
   const told = s.events.filter(([nm]) => nm === 'story:step' || nm === 'story:chapter').map(([nm, e]) => nm + ' ' + (e.step || e.chapter));
   assert.deepEqual(told.slice(0, 3), ['story:step opening', 'story:chapter 1', 'story:step office']);
@@ -401,7 +401,7 @@ test('arrival 1, the first colour, on your feet at the cooler: every call in ord
     ['bleed', 3],
     ['pathTo', { x: SPOTS.cooler.x, z: SPOTS.cooler.z }, 3],
   ]);
-  assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', 1, { instant: false }]);
+  assert.ok(!calls(s, 'haunt.setStage').some(c => c[1] === 1), 'the room is not rested yet: it stays dark until you dive in');
   // walk back: leaves once you are within 4 m of the chair, the path goes when you sit, then Play
   assert.equal(calls(s, 'leaves').length, 0, 'not from across the room');
   walkTo(s, { x: SEAT.x + 3, z: SEAT.z + 2 });
@@ -655,14 +655,13 @@ test('chapter 4: two seconds of black, then the night, which lasts about a minut
   await until(s, () => calls(s, 'blackout').length === 2, 5);
   assert.ok(Math.abs(s.story.debug.clock - t0 - STORY.dark.black) < 0.15, 'black for ' + (s.story.debug.clock - t0).toFixed(2) + ' s');
   await until(s, () => s.story.debug.arrived, 30);
-  const seq = s.rec.calls.slice(from).filter(c => !/^(haunt|desktop)\.setStage$/.test(c[0]));
+  const seq = s.rec.calls.slice(from);
   assert.deepEqual(seq, [
     ['live', true], ['show', 'drips'],
     ['blackout', true], ['desktop.blackout', true],
-    ['setStage', 4],
+    ['setStage', 4, { instant: true }],
     ['blackout', false], ['desktop.blackout', false],
-    ['setStage', 4],
-  ], 'the room is at stage 4 before the black lifts; then the arrival rests everything there');
+  ], 'the room alone is at stage 4 before the black lifts, so its strip lights stay out');
   assert.deepEqual([s.rec.fireflies, s.rec.wallGlow, s.rec.drips], [1, 1, 1]);
   assert.equal(calls(s, 'lamp').length, 0, 'no flicker: everything goes at once');
   await intoChapter(s);
@@ -708,7 +707,7 @@ test('chapter 5 and the ending: the chest, the window that will not close, the m
   const n = s.names(), r = n.indexOf('refuseClose');
   assert.ok(r > 0 && n.indexOf('pullOut', r) > r && n.lastIndexOf('stand') > n.indexOf('pullOut', r), n.slice(r).join(' '));
   assert.ok(!n.slice(r).includes('autoClose'), 'it never closes');
-  assert.deepEqual(s.rec.calls.filter(c => c[0] === 'setStage').pop(), ['setStage', 5]);
+  assert.deepEqual(s.rec.calls.filter(c => c[0] === 'setStage').pop(), ['setStage', 5, { instant: true }]);
   assert.equal(s.rec.peel[0], 0);
   assert.equal(s.rec.peel[s.rec.peel.length - 1], 1);
   assert.ok(s.events.some(([nm, e]) => nm === 'story:music' && e.full === true));
@@ -851,7 +850,7 @@ test('a save mid-chapter resumes at the start of that chapter, where you were in
   assert.equal(t.game.layer, 'office');
   await run(t, 0.1);
   assert.ok(t.events.some(([n, e]) => n === 'story:chapter' && e.chapter === 3 && e.restored));
-  assert.deepEqual(t.rec.calls.find(c => c[0] === 'setStage'), ['setStage', 2], 'the office as two interruptions left it');
+  assert.deepEqual(t.rec.calls.find(c => c[0] === 'setStage'), ['setStage', 2, { instant: true }], 'the office as two arrivals left it');
   await intoChapter(t);
   assert.ok(Math.abs(t.body.pos.x - 80.5) < 1e-9 && Math.abs(t.body.pos.z - 40.5) < 1e-9, 'back where you were');
   assert.equal(t.story.state.items.punch_tree.done, true);
@@ -938,15 +937,25 @@ test('the two errands end at their machines: the printer finishes "print", the s
   assert.deepEqual(calls(s, 'finishTask'), [['finishTask', 'print'], ['finishTask', 'shred']]);
 });
 
-test('a stage reaches the haunt too, at once when a chapter starts there', async () => {
+test('a stage reaches the room, the computer and the haunt, always at once and never while you are in the room to see it', async () => {
   const s = setup();
   await boot(s);
   s.story.debug.goto(3);
   assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', 2, { instant: true }]);
-  assert.deepEqual(calls(s, 'setStage').pop(), ['setStage', 2]);
+  assert.deepEqual(calls(s, 'setStage').pop(), ['setStage', 2, { instant: true }]);
   assert.deepEqual(calls(s, 'desktop.setStage').pop(), ['desktop.setStage', 2]);
-  await intoChapter(s);
-  assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', 3, { instant: false }], 'after its arrival, what it left stays');
+  // the arrival is the change: nothing is rested while you are still in the room to see it snap
+  s.story.debug.office();
+  await until(s, () => s.story.debug.arrived, 40);
+  await run(s, 1);
+  assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', 2, { instant: true }], 'what the arrival raised stays up');
+  s.bus.emit('desktop:play', {});
+  await until(s, () => step(s) === 'play', 30);
+  assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', 3, { instant: true }]);
+  assert.deepEqual(calls(s, 'setStage').pop(), ['setStage', 3, { instant: true }]);
+  assert.deepEqual(calls(s, 'desktop.setStage').pop(), ['desktop.setStage', 3]);
+  const n = s.names();
+  assert.ok(n.lastIndexOf('haunt.setStage') > n.lastIndexOf('setLayer') && n.lastIndexOf('haunt.setStage') < n.lastIndexOf('wipe'), 'rested under the paint, once the island is all you see');
 });
 
 test('a chapter always starts in the chair, even if you were on your feet', async () => {
@@ -1034,31 +1043,31 @@ test('the whole office, in order: five stretches and five arrivals for a player 
   const p = await playThrough(s);
   // 1: the break, the walk to the cooler, the first colour, the walk back
   inOrder(p[1].names, ['showBreak', 'hideBreak', 'lightsOut', 'monitors', 'dot', 'monitors', 'live', 'show', 'bleed', 'pathTo',
-    'setStage', 'haunt.setStage', 'clearPath', 'dolly', 'live', 'wipe'], 'office 1:');
+    'clearPath', 'dolly', 'live', 'setStage', 'desktop.setStage', 'haunt.setStage', 'wipe'], 'office 1:');
   assert.deepEqual(p[1].calls.filter(c => c[0] === 'leaves'), [['leaves', 1], ['leaves', 0]]);
   assert.ok(p[1].names.indexOf('leaves') < p[1].names.indexOf('dolly') && p[1].names.lastIndexOf('leaves') > p[1].names.indexOf('dolly'), 'leaves from coming close until the island is all you see');
   assert.ok(!p[1].names.includes('sitDown') && !p[1].names.includes('nextTask'));
   // 2: a short task, the print errand, the walk to the printer, the pages
-  inOrder(p[2].names, ['nextTask', 'finishTask', 'live', 'pages', 'show', 'haunt.setStage', 'pathTo', 'clearPath', 'dolly', 'live'], 'office 2:');
+  inOrder(p[2].names, ['nextTask', 'finishTask', 'live', 'pages', 'show', 'pathTo', 'clearPath', 'dolly', 'live', 'haunt.setStage'], 'office 2:');
   assert.deepEqual(p[2].calls.filter(c => c[0] === 'nextTask' || c[0] === 'finishTask'), [['nextTask', 'print'], ['finishTask', 'print']]);
   // 3: the shredding, the spreadsheet, the sheep
-  inOrder(p[3].names, ['nextTask', 'nextTask', 'live', 'show', 'grass', 'cupFlower', 'sheep', 'haunt.setStage', 'dolly'], 'office 3:');
+  inOrder(p[3].names, ['nextTask', 'nextTask', 'live', 'show', 'grass', 'cupFlower', 'sheep', 'dolly', 'haunt.setStage'], 'office 3:');
   assert.deepEqual(p[3].calls.filter(c => c[0] === 'nextTask'), [['nextTask', 'shred'], ['nextTask', 'sheet']]);
   // 4: the shredding, Sync, the dark
-  inOrder(p[4].names, ['nextTask', 'nextTask', 'live', 'show', 'blackout', 'desktop.blackout', 'setStage', 'blackout', 'desktop.blackout', 'haunt.setStage', 'dolly'], 'office 4:');
+  inOrder(p[4].names, ['nextTask', 'nextTask', 'live', 'show', 'blackout', 'desktop.blackout', 'setStage', 'blackout', 'desktop.blackout', 'dolly', 'haunt.setStage'], 'office 4:');
   assert.deepEqual(p[4].calls.filter(c => c[0] === 'nextTask'), [['nextTask', 'shred'], ['nextTask', 'sync']]);
   // 5: the shredding barely up, the morning
-  inOrder(p[5].names, ['nextTask', 'live', 'sheep', 'monitors', 'show', 'haunt.setStage', 'dolly'], 'office 5:');
+  inOrder(p[5].names, ['nextTask', 'live', 'sheep', 'monitors', 'show', 'dolly', 'haunt.setStage'], 'office 5:');
   assert.deepEqual(p[5].calls.filter(c => c[0] === 'nextTask'), [['nextTask', 'shred']]);
-  // each arrival opens its own window, and rests the room, the computer and the haunt at its stage
+  // each arrival opens its own window; the dive rests the room, the computer and the haunt at its stage
   for (let ch = 1; ch <= 5; ch++) {
     assert.deepEqual(p[ch].calls.filter(c => c[0] === 'show'), [['show', CHAPTERS[ch].window]]);
     for (const lane of ['setStage', 'desktop.setStage', 'haunt.setStage']) assert.equal(p[ch].calls.filter(c => c[0] === lane).pop()[1], ch, lane + ' after arrival ' + ch);
     assert.equal(p[ch].sounds.filter(n => n === 'office:wind').length, ch === 2 ? 2 : 1, 'the dive is windy; so are the pages');
   }
-  // the haunt's stages, all the way: at once where a part starts, to be watched after each arrival
+  // the haunt's stages, all the way, every one at once
   assert.deepEqual(calls(s, 'haunt.setStage').map(c => c[1] + (c[2].instant ? '!' : '')),
-    ['0!', '0!', '1', '1!', '2', '2!', '3', '3!', '4', '4!', '5', '5!'], 'the opening, then each stretch and its arrival, then the ending');
+    ['0!', '0!', '1!', '1!', '2!', '2!', '3!', '3!', '4!', '4!', '5!', '5!'], 'the opening, then each stretch and each dive, then the ending');
   // pacing (docs/STORY.md): the first stretch about 75 s with the opening, the later ones 15 to 40 s
   // (the fakes answer at once, so these are the story's own waits: 27.0, 14.7, 18.5, 20.5 and 9.0 s when this
   // was written. The lanes' own animations come on top: the pages' 8 s, the lights, the sheep's walk.)
@@ -1148,7 +1157,7 @@ test('a save restored at each chapter starts in the chair, in the room as the ar
     assert.equal(s.story.state.chapter, ch);
     assert.equal(step(s), 'office');
     assert.equal(s.game.walker.posture, 'seated');
-    assert.deepEqual(calls(s, 'setStage'), [['setStage', ch - 1]]);
+    assert.deepEqual(calls(s, 'setStage'), [['setStage', ch - 1, { instant: true }]]);
     assert.deepEqual(calls(s, 'desktop.setStage'), [['desktop.setStage', ch - 1]]);
     assert.deepEqual(calls(s, 'haunt.setStage'), [['haunt.setStage', ch - 1, { instant: true }]]);
     assert.equal(calls(s, 'showOpening').length + calls(s, 'lightsOn').length, 0, 'no opening');
@@ -1157,7 +1166,6 @@ test('a save restored at each chapter starts in the chair, in the room as the ar
     // and its own arrival is the next thing to happen
     await until(s, () => s.story.debug.arrived, 90);
     assert.deepEqual(calls(s, 'show'), [['show', CHAPTERS[ch].window]]);
-    assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', ch, { instant: false }]);
   }
 });
 
