@@ -172,13 +172,18 @@ export function createGhosts(game, { ui, run, connect, own } = {}) {
   const boxes = [];                    // this frame's names on screen so far: [left, top, right, bottom]
   let presence = null, closed = false, othersShown = -1, finishersShown = -1;
 
-  // the relay: found once, quietly (no relay, no socket, no errors)
+  // the relay: found once, quietly (no relay, no socket, no errors). Leaving the page closes the connection,
+  // so the others see you go at once; a page brought back from the browser's back-forward cache joins again.
+  let url = null;
+  const join = () => { if (url && !closed) presence = createPresence({ url, room: ROOM, name, now: () => performance.now(), connect }); };
   (async () => {
-    const url = await findRelay(game, own);
+    url = await findRelay(game, own);
     if (closed) return;
     if (!url) { console.warn('[parkour] no relay on this server: climbing alone, no ghosts'); return; }
-    presence = createPresence({ url, room: ROOM, name, now: () => performance.now(), connect });
-    if (typeof window !== 'undefined') window.addEventListener('pagehide', () => presence && presence.close());
+    join();
+    if (typeof window === 'undefined') return;
+    window.addEventListener('pagehide', () => { if (presence) presence.close(); });
+    window.addEventListener('pageshow', e => { if (e.persisted && presence && presence.status === 'closed') join(); });
   })();
 
   function label(g) {
