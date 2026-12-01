@@ -487,6 +487,9 @@ game.walker = realWalker;
 setLayer('game');
 await sleep(300);
 out.checks.hudGame = $$('.lh-hud .lh-panel').filter(p => getComputedStyle(p).display !== 'none').length + ' panel(s), hotbar ' + getComputedStyle($('.lh-bottom')).display + ', cross ' + getComputedStyle($('.lh-cross')).display;
+// the island's own panel, with the click rules of docs/STORY.md "Clicks, the satchel and chests"
+out.checks.islandPanel = { rows: panelText(), height: Math.round($('.lh-hud .lh-panel:not(.lh-panel--office)').getBoundingClientRect().height) };
+await shot('d-43-island-panel');
 // ---------------------------------------------------------------- the soak holds its frame rate (no screenshots in the way)
 step = 'the soak holds its frame rate';
 setLayer('office');

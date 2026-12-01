@@ -2,18 +2,24 @@
 // Wording follows the Language table in docs/ARCHITECTURE.md: remember, satchel, lost the thread, wake up.
 import { BLOCKS, BLOCK, breakInfo } from '../world/blocks.js';
 
-// The controls panel, top to bottom. `tag` is a small note after the key chips ("hold", "double tap").
+// The controls panel, top to bottom. `tag` is a small note after the key chips ("hold", "double tap"), or the
+// thing a click is on ("a chest").
+// The clicks follow docs/STORY.md "Clicks, the satchel and chests": nothing the story asks for needs a right
+// click (half the class is on trackpads). A left click places the block you hold; with a tool or an empty
+// hand, holding it breaks; a click of either button opens a chest; the right click is left with signs and
+// sheep. Q (empty the slot) and the middle click (pick block) still work; they gave up their rows so the
+// panel is no longer than it was.
 export const CONTROLS = [
   { keys: ['W', 'A', 'S', 'D'], action: 'walk' },
   { keys: ['W', 'W'], tag: 'double tap', action: 'sprint' },
   { keys: ['Mouse'], action: 'look' },
   { keys: ['Space'], action: 'jump / swim' },
   { keys: ['Shift'], action: 'crouch' },
-  { keys: ['Left click'], tag: 'hold', action: 'break / hit' },
-  { keys: ['Right click'], action: 'place' },
-  { keys: ['Middle click'], action: 'pick block' },
+  { keys: ['Left click'], action: 'place the block you hold' },
+  { keys: ['Left click'], tag: 'hold', action: 'break (tool or empty hand)' },
+  { keys: ['Click'], tag: 'a chest', action: 'open it' },
+  { keys: ['Right click'], action: 'write on a sign, name a sheep' },
   { keys: ['1-9', 'scroll'], join: '/', action: 'choose' },
-  { keys: ['Q'], action: 'empty slot' },
   { keys: ['E'], action: 'satchel and crafting' },
   { keys: ['Esc'], action: 'pause' },
 ];

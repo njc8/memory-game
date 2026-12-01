@@ -143,7 +143,7 @@
 /* ---------------------------------------------------------------- controls panel (always on screen in play) */
 .lh-panel {
   position: absolute; left: max(14px, env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%);
-  width: 212px; box-sizing: border-box; padding: 10px 13px 11px;
+  width: 240px; box-sizing: border-box; padding: 10px 13px 11px;   /* "break (tool or empty hand)" in two lines */
   background: rgba(var(--paper-rgb), 0.74); color: var(--ink);
   border: 1.5px solid rgba(var(--ink-rgb), 0.62); border-radius: 16px 12px 17px 11px / 12px 17px 11px 16px;
   box-shadow: 0 6px 22px rgba(20, 14, 8, 0.12);
@@ -281,8 +281,7 @@
 .lh-hud:not([data-layer="office"]) > .lh-panel--office { display: none; }
 #ui > .lh-top[data-layer="office"] { display: none; }
 #ui > .lh-hud[data-cover="true"], #ui > .lh-top[data-cover="true"] { visibility: hidden; }
-/* a little wider than the game's panel: four key chips and "use the computer" on one line */
-.lh-panel--office { width: 240px; transition: opacity 0.45s ease; }
+.lh-panel--office { transition: opacity 0.45s ease; }
 .lh-hud[data-moving="true"] .lh-panel--office { opacity: 0; }
 /* the crosshair is quiet until it is over a thing you can use, then it opens a little */
 .lh-hud[data-layer="office"] > .lh-cross { opacity: 0.62; transition: transform 0.14s ease-out, opacity 0.14s; }
