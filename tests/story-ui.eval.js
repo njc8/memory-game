@@ -137,7 +137,7 @@ const timeIt = async (obj, key, ms) => {
   return { median: +samples[samples.length >> 1].toFixed(3), p95: +samples[Math.floor(samples.length * 0.95)].toFixed(3), max: +samples[samples.length - 1].toFixed(3), n: samples.length };
 };
 
-const GOALS = ['', 'Punch a tree.', 'Make planks, then a wooden pickaxe.', 'Fix up the old house before dark, and light it.', 'Make it through the night.', 'Go down into the cave and find something that shines.'];
+const GOALS = ['', 'Punch a tree.', 'Make planks, then a wooden pickaxe.', 'Build a little house of your own before dark, and light it.', 'Make it through the night.', 'Go down into the cave and find something that shines.'];
 const has = keys => k => keys.includes(k);
 // a step exactly as the director will get it: from steps.js
 const stepOf = (ch, facts, extra) => ({ ...currentStep(ch, { has: has([]), ...facts }), done: false, pulse: false, ...extra });

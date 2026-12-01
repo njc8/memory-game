@@ -1420,7 +1420,7 @@ test('chapter 3, step by step: fill the sketched blocks, open the old chest, tak
   await intoChapter(s);
   await run(s, 0.2);
   const st = s.story.state, cells = HOUSE.sketch;
-  assert.equal(st.goal, 'Fix up the old house before dark, and light it.');
+  assert.equal(st.goal, 'Build a little house of your own before dark, and light it.');
   // you arrive in the yard, turned toward the house's doorway, and the painted path leads there
   const f = { x: -Math.sin(s.me.yaw), z: -Math.cos(s.me.yaw) }, to = { x: HOUSE.door.x + 0.5 - 70.5, z: HOUSE.door.z + 0.5 - 64.5 }, len = Math.hypot(to.x, to.z);
   assert.ok((f.x * to.x + f.z * to.z) / len > 0.999, 'facing the doorway');

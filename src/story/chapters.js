@@ -31,7 +31,7 @@ export const CHAPTERS = [
   },
   {
     n: 3, gives: 'a place of your own', window: 'spreadsheet',
-    goal: 'Fix up the old house before dark, and light it.', thought: 'Mine.',
+    goal: 'Build a little house of your own before dark, and light it.', thought: 'Mine.',
     // "Shred the report." comes up `offerAt` seconds in (an ordinary errand: it ends at the shredder if you
     // go, and nothing waits for it). Then the spreadsheet (`want`) is lined up: a moment after a task is
     // finished from `wantFrom` seconds in, or `wantAt` seconds in whatever is on the screen. "The cells you

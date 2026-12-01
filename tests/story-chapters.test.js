@@ -181,7 +181,7 @@ test('the chapter table matches docs/STORY.md, in plain words', () => {
   assert.equal(LAST_CHAPTER, 5);
   assert.equal(FREE, 6);
   assert.deepEqual(CHAPTERS.slice(1).map(c => c.goal), [
-    'Punch a tree.', 'Make planks, then a wooden pickaxe.', 'Fix up the old house before dark, and light it.',
+    'Punch a tree.', 'Make planks, then a wooden pickaxe.', 'Build a little house of your own before dark, and light it.',
     'Make it through the night.', 'Go down into the cave and find something that shines.',
   ]);
   assert.deepEqual(CHAPTERS.slice(1).map(c => c.thought), ['...huh.', 'I used to be good at this.', 'Mine.', 'I wasn\'t scared of this before.', '']);
