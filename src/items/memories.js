@@ -181,7 +181,8 @@ export function createMemories(game) {
     player.unlocked.add(key);
     let slot = -1;
     if (toSatchel && !player.inventory.has(key)) {
-      slot = player.inventory.add(key);
+      // made or taken from a chest: straight to hand; gathered: packed, never into an empty hand
+      slot = stats.hand ? player.inventory.toHand(key) : player.inventory.add(key);
       if (slot >= 0) stats.added++;
     }
     stats.learned.push(key);
@@ -195,21 +196,25 @@ export function createMemories(game) {
 
   const memories = {
     // Remember harvested things. New memories go into the satchel (first empty hotbar slot, then the
-    // satchel); things already remembered are left alone, so a slot you let go stays empty.
+    // satchel, never an empty hand); things already remembered are left alone, so a slot you let go stays
+    // empty. With info.hand (a thing taken from a chest) a new memory comes to hand instead.
     collect(player, keys, info = {}) {
       if (!player || !keys) return [];
-      const stats = { learned: [], added: 0 };
-      const source = info.source || 'block';
+      const stats = { learned: [], added: 0, hand: !!info.hand };
+      const source = info.source || 'block', sel = player.inventory.selected;
       for (const key of keys) learn(player, key, source, true, stats);
       if (stats.added) bus.emit('inventory:changed', { id: player.id });
+      if (player.inventory.selected !== sel) bus.emit('inventory:selected', { id: player.id, slot: player.inventory.selected });
       return stats.learned;
     },
 
+    // Make `key` with one click. The thing you made comes to hand.
     craft(player, key) {
       if (!player || stateOf(player, key) !== 'craftable') return false;
-      const stats = { learned: [], added: 0 };
+      const stats = { learned: [], added: 0, hand: true }, sel = player.inventory.selected;
       learn(player, key, 'craft', true, stats);
       bus.emit('inventory:changed', { id: player.id });
+      if (player.inventory.selected !== sel) bus.emit('inventory:selected', { id: player.id, slot: player.inventory.selected });
       if (player === game.localPlayer && game.audio) game.audio.play('craft');
       return true;
     },

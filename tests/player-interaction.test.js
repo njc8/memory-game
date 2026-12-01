@@ -348,14 +348,28 @@ test('a creature is hit by a left click with a block in hand, and nothing is pla
   assert.ok(!s.game.sounds.some(x => x.name === 'place'));
 });
 
-test('a left press keeps its job: a block that lands in the hand mid-hold is not put straight back', () => {
+test('a gathered block passes over the empty hand, so one hold keeps breaking', () => {
   const s = setup();
   for (let x = 0; x < 32; x++) for (let y = 10; y <= 13; y++) s.world.setRaw(x, y, 13, BLOCK.dirt.id);   // a wall two thick
-  s.game.memories = createMemories(s.game);              // the real thing: a new memory goes into the first empty slot
+  s.game.memories = createMemories(s.game);              // the real thing: a gathered memory never lands in an empty hand
   holdLeft(s);
   run(s.game, 0.6, { interaction: s.it });
   assert.equal(s.world.get(16, 11, 14), AIR, 'broken by hand');
-  assert.equal(s.p.inventory.held(), 'dirt', 'and it landed in the hand');
+  assert.equal(s.p.inventory.has('dirt'), true, 'and remembered');
+  assert.equal(s.p.inventory.held(), null, 'but the hand is still empty');
+  run(s.game, 2, { interaction: s.it });
+  assert.equal(s.world.get(16, 11, 13), AIR, 'so the same hold went on to the block behind');
+});
+
+test('a left press keeps its job: a block that comes to hand mid-hold is not put straight back', () => {
+  const s = setup();
+  for (let x = 0; x < 32; x++) for (let y = 10; y <= 13; y++) s.world.setRaw(x, y, 13, BLOCK.dirt.id);   // a wall two thick
+  s.game.memories = createMemories(s.game);
+  holdLeft(s);
+  run(s.game, 0.6, { interaction: s.it });
+  assert.equal(s.world.get(16, 11, 14), AIR, 'broken by hand');
+  s.p.inventory.toHand('dirt');                          // the hand changes to a block while the button is still down
+  assert.equal(s.p.inventory.held(), 'dirt');
   run(s.game, 2, { interaction: s.it });
   assert.equal(s.world.get(16, 11, 14), AIR, 'the same hold does not place it back');
   assert.equal(s.world.get(16, 11, 13), BLOCK.dirt.id, 'and breaks nothing more with a block in hand');

@@ -33,14 +33,42 @@ export function createInventory() {
       return true;
     },
 
-    // Put `key` in the first empty hotbar slot, else the first empty satchel slot.
+    // Pack a gathered `key`: the first empty hotbar slot, else the first empty satchel slot, but never an
+    // empty hand. Breaking needs a tool or nothing in hand, so the selected slot is passed over while it is
+    // empty and any other slot is free: you can keep punching trees with the hand that punched the first.
     // Returns the slot it is in (its existing slot if it was already carried), or -1 when full.
     add(key) {
       if (!key) return -1;
       const at = inv.slots.indexOf(key);
       if (at >= 0) return at;
-      const i = inv.firstEmpty();
+      let i = -1;
+      for (let k = 0; k < SLOT_COUNT && i < 0; k++) if (inv.slots[k] == null && k !== inv.selected) i = k;
+      if (i < 0) i = inv.firstEmpty();
       if (i >= 0) inv.slots[i] = key;
+      return i;
+    },
+
+    // Bring `key` to hand (a thing just made, or taken from a chest). Already in the hotbar: that slot is
+    // selected. Otherwise it goes into the selected slot when that is empty, else the first empty hotbar
+    // slot, else the selected slot, whose thing moves to the first empty satchel slot (or changes places
+    // with `key` when `key` came from the satchel). Returns the slot, now the selected one, or -1 when the
+    // satchel is full and `key` is not carried.
+    toHand(key) {
+      if (!key) return -1;
+      const at = inv.slots.indexOf(key);
+      if (at >= 0 && at < HOTBAR_SIZE) { inv.selected = at; return at; }
+      let i = inv.slots[inv.selected] == null ? inv.selected : inv.firstEmpty(0, HOTBAR_SIZE);
+      if (i < 0) {
+        i = inv.selected;
+        if (at < 0) {
+          const spare = inv.firstEmpty(HOTBAR_SIZE, SLOT_COUNT);
+          if (spare < 0) return -1;
+          inv.slots[spare] = inv.slots[i];
+          inv.slots[i] = null;
+        }
+      }
+      inv.set(i, key);
+      inv.selected = i;
       return i;
     },
 

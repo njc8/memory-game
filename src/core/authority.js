@@ -230,9 +230,12 @@ export function createAuthority(game) {
       if (!canUseChest(p, x, y, z)) return false;
       const chest = world.chestAt(x, y, z), at = chest ? chest.items.indexOf(itemKey) : -1;
       if (at < 0 || !game.items.has(itemKey)) return false;
-      game.memories.collect(p, [itemKey], { source: 'chest' });      // remembered, and packed when it is new
-      // Remembered before but let go: it comes back into the satchel. Already carried: it stays where it is.
-      if (!p.inventory.has(itemKey) && p.inventory.add(itemKey) >= 0) bus.emit('inventory:changed', { id: playerId });
+      game.memories.collect(p, [itemKey], { source: 'chest', hand: true });      // remembered, and to hand when it is new
+      // Remembered before (let go, or carried elsewhere): it comes to hand all the same.
+      const inv = p.inventory, slots = inv.slots.join('|'), sel = inv.selected;
+      inv.toHand(itemKey);
+      if (inv.slots.join('|') !== slots) bus.emit('inventory:changed', { id: playerId });
+      if (inv.selected !== sel) bus.emit('inventory:selected', { id: playerId, slot: inv.selected });
       if (chest.once) { chest.items.splice(at, 1); bus.emit('chest:changed', { x, y, z }); }
       bus.emit('chest:taken', { x, y, z, key: itemKey, by: playerId });
       return true;

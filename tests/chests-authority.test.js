@@ -43,22 +43,30 @@ test('taking from a chest: you remember the thing, it lands in your satchel, and
   assert.equal(g.count('chest:taken'), 2);
 });
 
-test('taking something you already carry leaves it where it is; something you let go comes back', () => {
+test('a taken thing comes to hand: from the satchel if you carry it, back again if you let it go', () => {
   const { g, me, take, carry } = setup({ items: ['stone', 'torch'] });
   carry('stone', 20);
   g.events.length = 0;
   assert.equal(take('stone'), true);
-  assert.equal(me.inventory.indexOf('stone'), 20);
-  assert.equal(g.saw('inventory:changed'), false);
+  assert.equal(me.inventory.held(), 'stone', 'it came out of the satchel into the hand');
+  assert.equal(me.inventory.get(20), null);
+  assert.equal(g.count('inventory:changed', e => e.id === 'local'), 1);
   assert.equal(g.saw('item:unlocked'), false, 'it was remembered already');
   assert.ok(g.saw('chest:taken', e => e.key === 'stone'));
 
   me.unlocked.add('torch');                           // remembered once, then let go
   g.events.length = 0;
   assert.equal(take('torch'), true);
-  assert.equal(me.inventory.get(0), 'torch');
+  assert.equal(me.inventory.held(), 'torch', 'the hand was full: the next hotbar slot, and that one is selected');
+  assert.equal(me.inventory.has('stone'), true);
   assert.equal(g.count('inventory:changed', e => e.id === 'local'), 1);
+  assert.ok(g.saw('inventory:selected', e => e.id === 'local' && e.slot === me.inventory.selected));
   assert.equal(g.saw('item:unlocked'), false);
+
+  g.events.length = 0;                                // already in the hotbar: only the selection moves
+  assert.equal(take('stone'), true);
+  assert.equal(me.inventory.held(), 'stone');
+  assert.equal(g.saw('inventory:changed'), false);
 });
 
 test('with everything remembered (multiplayer) a taken thing still lands in the satchel', () => {
