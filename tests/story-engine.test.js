@@ -1,7 +1,8 @@
-// The story director end to end in node (src/story/story.js): a small island with a tree, a rock with
-// coal, the kid's chest and a meadow desk; fake lanes that record what the story asked of them (the room
-// and its props, the haunt, the desktop, the camera, the walker, the office's words); the real bus, time,
-// inventory and chapter checks.
+// The story director end to end in node (src/story/story.js): a small island with a tree, the kid's old
+// house in ruins, the kid's mine with rubble in its doorway, the two story chests and a meadow desk; fake
+// lanes that record what the story asked of them (the room and its props, the haunt, the desktop, the
+// camera, the walker, the office's words, the chest screen, the horde); the real bus, time, items,
+// inventory, memories, authority, steps and chapter checks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/world/world.js';
@@ -10,20 +11,55 @@ import { Events } from '../src/core/events.js';
 import { createTime } from '../src/core/time.js';
 import { makeBody } from '../src/player/physics.js';
 import { createInventory } from '../src/items/inventory.js';
+import { items } from '../src/items/items.js';
+import { createMemories } from '../src/items/memories.js';
+import { createAuthority } from '../src/core/authority.js';
+import { configFor, parseLaunch } from '../src/config.js';
 import { createStory, CHAPTERS, STORY } from '../src/story/story.js';
+import { FIGHT } from '../src/story/fight.js';
 
 const G = 20, ID = k => BLOCK[k].id;
 const flush = () => new Promise(r => setImmediate(r));
+
+// The kid's old house, as lane W's places.house describes it: a 5 x 5 footprint of plank walls three high
+// under a brick roof, a doorway in the east wall, the chest against the west wall, and four cells missing
+// (the top of the corner post, the wall's top beside it, one roof brick).
+const H = { x0: 28, z0: 28, x1: 32, z1: 32 };
+const HOUSE = {
+  ...H, floorY: G + 1,
+  door: { x: 32, y: G + 1, z: 30 }, chest: { x: 29, y: G + 1, z: 30 },
+  sketch: [
+    { x: 32, y: G + 2, z: 32, id: ID('oak_log') }, { x: 32, y: G + 3, z: 32, id: ID('oak_log') },
+    { x: 32, y: G + 3, z: 31, id: ID('oak_planks') }, { x: 31, y: G + 4, z: 31, id: ID('bricks') },
+  ],
+  inside: { x0: 29, y0: G + 1, z0: 29, x1: 31, y1: G + 3, z1: 31 },
+};
+const MINE = {
+  entrance: { x: 40, y: G + 1, z: 84 }, chest: { x: 40, y: G + 1, z: 90 },
+  rubble: [{ x: 40, y: G + 1, z: 84 }, { x: 40, y: G + 2, z: 84 }],
+};
 
 function island() {
   const world = new World({ sx: 128, sy: 48, sz: 128, chunk: 16, sea: 2 });
   for (let z = 0; z < 128; z++) for (let x = 0; x < 128; x++) for (let y = 0; y <= G; y++) world.setRaw(x, y, z, y === G ? ID('grass') : ID('stone'));
   for (let y = G + 1; y <= G + 4; y++) world.setRaw(70, y, 52, ID('oak_log'));                 // the tree, north of the yard
   for (let z = 50; z <= 54; z++) for (let x = 68; x <= 72; x++) if (x !== 70 || z !== 52) world.setRaw(x, G + 4, z, ID('oak_leaves'));
-  world.setRaw(50, G + 1, 66, ID('stone')); world.setRaw(51, G + 1, 66, ID('coal_ore'));        // a rock with coal
-  world.setRaw(40, G + 1, 90, ID('chest'));                                                      // the kid's chest
+  // the old house: walls, roof, the doorway (two high), then what eleven years took
+  for (let z = H.z0; z <= H.z1; z++) for (let x = H.x0; x <= H.x1; x++) {
+    const wall = x === H.x0 || x === H.x1 || z === H.z0 || z === H.z1;
+    if (wall) for (let y = G + 1; y <= G + 3; y++) world.setRaw(x, y, z, ID('oak_planks'));
+    world.setRaw(x, G + 4, z, ID('bricks'));
+  }
+  for (const y of [G + 1, G + 2]) world.setRaw(HOUSE.door.x, y, HOUSE.door.z, 0);
+  for (const c of HOUSE.sketch) world.setRaw(c.x, c.y, c.z, 0);
+  world.setRaw(HOUSE.chest.x, HOUSE.chest.y, HOUSE.chest.z, ID('chest'));
+  world.setChest(HOUSE.chest.x, HOUSE.chest.y, HOUSE.chest.z, ['torch'], true);
+  // the kid's mine: rubble in the doorway, the chest with the diamond
+  for (const c of MINE.rubble) world.setRaw(c.x, c.y, c.z, ID('cobblestone'));
+  world.setRaw(MINE.chest.x, MINE.chest.y, MINE.chest.z, ID('chest'));
+  world.setChest(MINE.chest.x, MINE.chest.y, MINE.chest.z, ['diamond'], true);
   world.recomputeTops();
-  world.spawn = { x: 30.5, y: G + 1, z: 30.5, yaw: 0 };         // the generated spawn (the cabin desk)
+  world.spawn = { x: 30.5, y: G + 1, z: 30.5, yaw: 0 };         // the generated spawn
   return world;
 }
 
@@ -38,34 +74,46 @@ function setup({ lanes = true, walker = true, haunt = true, ui = true, tasks = f
   const world = island();
   const places = {
     yard: { x: 70, y: G + 1, z: 64, yaw: 1.2 },
-    cabin: { x0: 28, z0: 28, x1: 32, z1: 32 },
-    mine: { entrance: { x: 40, y: G + 1, z: 84 }, chest: { x: 40, y: G + 1, z: 90 } },
+    cabin: { ...H },
+    house: { ...HOUSE, sketch: HOUSE.sketch.map(c => ({ ...c })) },
+    mine: { entrance: { ...MINE.entrance }, chest: { ...MINE.chest }, rubble: MINE.rubble.map(c => ({ ...c })) },
     meadowDesk: { x: 64, y: G + 1, z: 40, yaw: Math.PI / 2 },
   };
   const bus = new Events(), events = [];
   for (const name of ['story:chapter', 'story:step', 'story:goal', 'story:thought', 'story:layer', 'story:music', 'story:done', 'story:tick']) bus.on(name, e => events.push([name, e]));
   const body = makeBody({ halfWidth: 0.3, height: 1.8 });
   body.pos.x = 30.5; body.pos.y = G + 1; body.pos.z = 30.5; body.onGround = true;
-  const me = { id: 'local', name: 'You', body, yaw: 0, pitch: 0, dead: false, unlocked: new Set(), inventory: createInventory() };
-  const rec = { calls: [], stamps: [], sounds: [], peel: [] };
+  const me = {
+    id: 'local', name: 'You', body, yaw: 0, pitch: 0, dead: false, unlocked: new Set(), inventory: createInventory(),
+    health: 20, maxHealth: 20, lastHurt: -99, lastAttack: -9,
+  };
+  const rec = { calls: [], stamps: [], sounds: [], peel: [], effects: [] };
   const log = (...a) => rec.calls.push(a);
   const promise = name => (never.includes(name) ? new Promise(() => {}) : Promise.resolve());
   const guard = (name, fn) => (...a) => { if (throws.includes(name)) throw new Error('boom: ' + name); return fn(...a); };
+  let clockS = 0;
   const game = {
-    bus, world, mode: 'play', places,
+    bus, world, mode: 'play', places, config: configFor(parseLaunch('')),
+    clock: () => clockS, advance: dt => { clockS += dt; },
     time: createTime({ length: 450, start: t }),
     players: new Map([['local', me]]), localPlayer: me,
-    renderer: { setLayer: l => log('setLayer', l), memory: { stamp: (...a) => rec.stamps.push(a) } },
+    items, createInventory,
+    renderer: {
+      setLayer: l => log('setLayer', l),
+      memory: { stamp: (...a) => rec.stamps.push(a) },
+      effects: { popBlock: (...a) => rec.effects.push(['pop', ...a]), burst: (...a) => rec.effects.push(['burst', ...a]) },
+    },
     audio: { play: (name, o) => rec.sounds.push([name, o]) },
     light: { getSky: () => 15 },
-    memories: {
-      collect(p, keys, info) {
-        log('collect', keys, info && info.source);
-        for (const k of keys) if (!p.unlocked.has(k)) { p.unlocked.add(k); bus.emit('item:unlocked', { id: p.id, key: k, source: 'block' }); }
-        return keys;
-      },
-    },
+    // lane E2's horde, recorded; nothing walks this island
+    entities: { list: [], occupies: () => false, horde: opts => { log('horde', opts && JSON.parse(JSON.stringify(opts))); rec.horde = opts; return !!opts; } },
+    // lane K's card: the satchel, or a chest (the tests open and close it by hand)
+    inventoryScreen: { isOpen: false, isChestOpen: false, chestAt: null, highlight: key => log('highlight', key) },
   };
+  game.authority = createAuthority(game);
+  game.memories = createMemories(game);
+  // what the story itself gave you (the safety nets), as memories.collect was asked
+  { const collect = game.memories.collect.bind(game.memories); game.memories.collect = (p, keys, info) => { if (info && info.source === 'story') log('collect', keys, info.source); return collect(p, keys, info); }; }
   if (lanes) {
     game.office = {
       seat: { ...SEAT }, blinds: { x: 6, y: 3, z: 10 }, stand: { x: 6, y: 1, z: 7, yaw: 0 },
@@ -137,7 +185,16 @@ function setup({ lanes = true, walker = true, haunt = true, ui = true, tasks = f
     };
   }
   const story = createStory(game);
-  return { game, story, world, me, body, bus, events, rec, places, names: () => rec.calls.map(c => c[0]) };
+  // the card as lane K's opens and closes it
+  const card = game.inventoryScreen;
+  const openSatchel = () => { card.isOpen = true; card.isChestOpen = false; card.chestAt = null; game.mode = 'inventory'; };
+  const openChest = c => { card.isOpen = true; card.isChestOpen = true; card.chestAt = { x: c.x, y: c.y, z: c.z }; game.mode = 'inventory'; };
+  const closeCard = () => { card.isOpen = false; card.isChestOpen = false; card.chestAt = null; game.mode = 'play'; };
+  // stand somewhere on the island, on the ground
+  const standAt = (x, z, y = G + 1) => { body.pos.x = x; body.pos.y = y; body.pos.z = z; body.vel.x = body.vel.y = body.vel.z = 0; };
+  // remember a thing and hold it, as making it does
+  const hold = key => { me.unlocked.add(key); me.inventory.set(0, key); me.inventory.selected = 0; };
+  return { game, story, world, me, body, bus, events, rec, places, card, openSatchel, openChest, closeCard, standAt, hold, names: () => rec.calls.map(c => c[0]) };
 }
 
 // main.js in miniature: game time runs only in the game layer
@@ -632,12 +689,10 @@ test('chapter 3: the afternoon holds at golden hour until the shelter is lit', a
   s.story.debug.goto(3);
   await intoChapter(s);
   assert.ok(s.rec.calls.some(c => c[0] === 'cupFlower' && c[1] === true));
-  assert.equal(s.story.state.goal, 'Build a little shelter before dark, and light it.');
+  assert.equal(s.story.state.goal, 'Fix up the old house before dark, and light it.');
   await run(s, 240, 0.25);
   assert.ok(s.game.time.t < CHAPTERS[3].time.holdAt && s.game.time.t > 0.59, 'golden hour: ' + s.game.time.t);
   assert.equal(s.game.time.isNight(), false);
-  // the path leads to the coal on the rock first
-  assert.ok(s.story.debug.route && s.story.debug.route.targets[0].x === 51);
   // build a hut by the yard, then light it
   const put = (x, y, z, k) => { s.world.set(x, y, z, ID(k), { by: 'local' }); s.bus.emit('block:placed', { x, y, z, id: ID(k), by: 'local' }); };
   s.me.unlocked.add('coal'); s.me.unlocked.add('torch');
@@ -780,22 +835,6 @@ test('chapter 5 opens on the morning after the night: the light comes back throu
   assert.ok(s.names().indexOf('monitors') < s.names().lastIndexOf('show'), 'every screen shows the island before the window opens on yours');
   assert.equal(s.rec.sounds.filter(([n]) => n === 'story:birds').length, birds + 1);
   assert.ok(s.rec.sounds.some(([n]) => n === 'story:window'), 'a window with no opening event still has its notes');
-});
-
-test('chapter 5\'s nudges lead to the kid\'s chest: the colour, the old torches, then the chest itself', async () => {
-  const s = setup();
-  await boot(s);
-  s.story.debug.goto(5);
-  await intoChapter(s);
-  s.body.pos.x = 70.5; s.body.pos.z = 64.5;
-  await run(s, 50);
-  assert.equal(s.story.state.nudge, 'Follow the colour down.');
-  s.body.pos.x = 40.5; s.body.pos.z = 80.5;           // just inside the old mine's doorway
-  await run(s, 14);
-  assert.equal(s.story.state.nudge, 'Follow the old torches.');
-  s.body.pos.x = 40.5; s.body.pos.z = 88.5;           // in front of the chest
-  await run(s, 7);
-  assert.equal(s.story.state.nudge, 'Hold left click on the old chest.');
 });
 
 test('coming back into the island for chapter 5 you face the way into the old mine', async () => {
@@ -1255,4 +1294,134 @@ test('an arrival cut off mid-way leaves nothing behind: no stray rejection, no s
   } finally {
     process.off('unhandledRejection', onStray);
   }
+});
+
+// ---------------------------------------------------------------- part 2: the island's chapters
+// What the story UI is given: the step line (id, count, pulse, done), the ring, the satchel ring.
+const line = s => { const l = s.story.state.stepLine; return l ? l.id + (l.n !== null ? ' ' + l.n + '/' + l.of : '') + (l.done ? ' done' : '') + (l.pulse ? ' pulse' : '') : null; };
+const ring = s => { const r = s.story.state.ring; return r ? [r.kind, r.x, r.y, r.z, r.r] : null; };
+
+test('the help is there only while a chapter is played: no step line, ring or tallies in the office or on the way in', async () => {
+  const s = setup();
+  await boot(s);
+  const st = s.story.state;
+  assert.deepEqual([st.stepLine, st.ring, st.satchelRing, st.tallies, st.nudge], [null, null, null, null, '']);
+  assert.equal(s.story.debug.facts, null);
+  s.story.debug.office();
+  await until(s, () => step(s) === 'window');
+  assert.equal(st.stepLine, null);
+  s.bus.emit('desktop:play', {});
+  await until(s, () => step(s) === 'play', 30);
+  await run(s, 0.1);
+  assert.ok(st.stepLine && st.stepLine.text, 'from the first second of play');
+  assert.equal(typeof s.story.debug.facts.has, 'function');
+  s.story.debug.goal();
+  await until(s, () => step(s) === 'thought', 2);
+  assert.deepEqual([st.stepLine, st.ring, st.satchelRing], [null, null, null], 'gone with the goal (the UI ticks the last step off)');
+  assert.equal(st.goalDone, true);
+  await outOfChapter(s, 2);
+  assert.equal(s.story.debug.facts, null);
+});
+
+test('chapter 1, step by step: walk to the tree, hold left click on its trunk, with the trunk circled all along', async () => {
+  const s = setup();
+  await boot(s);
+  await intoChapter(s);
+  await run(s, 0.2);
+  const st = s.story.state;
+  // in the yard, twelve blocks south of the tree
+  assert.equal(line(s), 'walk');
+  assert.deepEqual([st.stepLine.text, st.stepLine.keys, st.stepLine.index, st.stepLine.total], ['Walk to the tree.', ['W'], 0, 2]);
+  assert.deepEqual(ring(s), ['block', 70, G + 1, 52, 0], 'the trunk the painted path leads to');
+  assert.equal(st.satchelRing, null);
+  assert.equal(st.nudge, '', 'no nudges any more');
+  // at the tree
+  s.standAt(70.5, 52.5 + STORY.treeNear - 0.2);
+  await run(s, 0.1);
+  assert.equal(line(s), 'trunk');
+  assert.equal(st.stepLine.text, 'Hold left click on its trunk.');
+  assert.deepEqual(ring(s), ['block', 70, G + 1, 52, 0]);
+  // a step back is not "away from the tree" until you are well clear of it
+  s.standAt(70.5, 52.5 + STORY.treeNear + 0.8);
+  await run(s, 0.1);
+  assert.equal(line(s), 'trunk', 'slack at the edge');
+  s.standAt(70.5, 52.5 + STORY.treeFar + 0.5);
+  await run(s, 0.1);
+  assert.equal(line(s), 'walk', 'the line follows what is true');
+  // with a block in hand at the trunk: scroll to something that is not a block (the ring stays on the trunk)
+  s.standAt(70.5, 54.5);
+  s.hold('dirt');
+  await run(s, 0.1);
+  assert.equal(line(s), 'scroll');
+  assert.deepEqual([st.stepLine.text, st.stepLine.instead, st.stepLine.index], ['Scroll to something that is not a block.', 'trunk', 1]);
+  assert.deepEqual(ring(s), ['block', 70, G + 1, 52, 0]);
+  s.me.inventory.set(0, null);
+  await run(s, 0.1);
+  assert.equal(line(s), 'trunk');
+  // the log: the chapter ends, the hints go
+  s.me.unlocked.add('oak_log');
+  await until(s, () => step(s) === 'thought', 1);
+  assert.equal(st.stepLine, null);
+  assert.equal(st.ring, null);
+});
+
+test('a step that drags on breathes after its allowance, and starts over when the step changes', async () => {
+  const s = setup();
+  await boot(s);
+  await intoChapter(s);
+  await run(s, STORY.stepAllow.default - 1);
+  assert.equal(line(s), 'walk');
+  await run(s, 1.5);
+  assert.equal(line(s), 'walk pulse', 'after ' + STORY.stepAllow.default + ' s');
+  const held = s.story.state.stepLine;
+  await run(s, 1);
+  assert.equal(s.story.state.stepLine, held, 'the same object while nothing changes: the UI is not told again');
+  s.standAt(70.5, 54.5);
+  await run(s, 0.1);
+  assert.equal(line(s), 'trunk', 'a new step starts fresh');
+  await run(s, STORY.stepAllow.default + 0.5);
+  assert.equal(line(s), 'trunk pulse');
+  // a pause is not dragging on
+  const t = setup();
+  await boot(t);
+  await intoChapter(t);
+  await run(t, 10);
+  t.game.mode = 'paused';
+  await run(t, 60);
+  t.game.mode = 'play';
+  await run(t, 5);
+  assert.equal(line(t), 'walk');
+});
+
+test('chapter 2, step by step: press E, click the planks, click the wooden pickaxe, each circled on the satchel\'s card', async () => {
+  const s = setup();
+  await boot(s);
+  s.me.unlocked.add('birch_log');                         // what chapter 1 left you with
+  s.story.debug.goto(2);
+  await intoChapter(s);
+  await run(s, 0.1);
+  const st = s.story.state;
+  assert.equal(line(s), 'satchel');
+  assert.deepEqual([st.stepLine.text, st.stepLine.keys], ['Press E.', ['E']]);
+  assert.deepEqual([st.ring, st.satchelRing], [null, null], 'nothing in the world to circle, and the satchel is shut');
+  s.openSatchel();
+  await run(s, 0.1);
+  assert.equal(line(s), 'planks');
+  assert.equal(st.satchelRing, 'birch_planks', 'the planks you can make, from the log you have');
+  assert.equal(st.ring, null);
+  // close it without making anything: back to "Press E."
+  s.closeCard();
+  await run(s, 0.1);
+  assert.equal(line(s), 'satchel');
+  assert.equal(st.satchelRing, null);
+  s.openSatchel();
+  s.me.unlocked.add('birch_planks');
+  await run(s, 0.1);
+  assert.equal(line(s), 'pickaxe');
+  assert.equal(st.satchelRing, 'wood_pickaxe');
+  // made: it comes to your hand, and that is the chapter
+  s.hold('wood_pickaxe');
+  await until(s, () => step(s) === 'thought', 1);
+  assert.deepEqual([st.stepLine, st.satchelRing], [null, null]);
+  await until(s, () => st.thought === 'I used to be good at this.', 5);
 });

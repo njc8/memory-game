@@ -7,7 +7,9 @@ import { BLOCK } from '../src/world/blocks.js';
 import {
   sheltered, placedLights, createDawnWatch, rememberedLog, holdsPickaxe, foundShine, RULES,
 } from '../src/story/triggers.js';
-import { CHAPTERS, NUDGES, LAST_CHAPTER, FREE, STORY } from '../src/story/chapters.js';
+import * as TABLE from '../src/story/chapters.js';
+import { STEPS } from '../src/story/steps.js';
+const { CHAPTERS, LAST_CHAPTER, FREE, STORY } = TABLE;
 
 const G = 20;                                   // the grass is at y 20, feet stand at 21
 const ID = k => BLOCK[k].id;
@@ -177,14 +179,14 @@ test('the chapter table matches docs/STORY.md, in plain words', () => {
   assert.equal(LAST_CHAPTER, 5);
   assert.equal(FREE, 6);
   assert.deepEqual(CHAPTERS.slice(1).map(c => c.goal), [
-    'Punch a tree.', 'Make planks, then a wooden pickaxe.', 'Build a little shelter before dark, and light it.',
+    'Punch a tree.', 'Make planks, then a wooden pickaxe.', 'Fix up the old house before dark, and light it.',
     'Make it through the night.', 'Go down into the cave and find something that shines.',
   ]);
   assert.deepEqual(CHAPTERS.slice(1).map(c => c.thought), ['...huh.', 'I used to be good at this.', 'Mine.', 'I wasn\'t scared of this before.', '']);
   assert.deepEqual(CHAPTERS.slice(1).map(c => c.window), ['first', 'pages', 'spreadsheet', 'drips', 'final']);
   const words = [];
   for (const c of CHAPTERS.slice(1)) words.push(c.goal, c.thought);
-  for (const ch in NUDGES) for (const k in NUDGES[ch]) words.push(NUDGES[ch][k].text);
+  assert.equal(TABLE.NUDGES, undefined, 'the nudges are gone: the step line (src/story/steps.js) is always there instead');
   for (const s of words) {
     assert.ok(!s.includes('\u2014'), 'no em dash: ' + s);
     assert.ok(s.length <= 60, 'one short line: ' + s);
@@ -239,4 +241,16 @@ test('stretches 3 to 5 offer "Shred the report." and are short: the spreadsheet,
   // docs/STORY.md "Pacing": office 3 is 30 s, office 4 is 25, office 5 is 15, each with its arrival and dive
   assert.ok(CHAPTERS[3].office.max <= 20 && CHAPTERS[4].office.max <= 16 && CHAPTERS[5].office.max <= 6);
   assert.ok(CHAPTERS[3].office.max > CHAPTERS[4].office.max && CHAPTERS[4].office.max > CHAPTERS[5].office.max, 'each shorter than the last');
+});
+
+test('a step may drag on for 25 s before its line breathes, longer for the steps that are long by nature', () => {
+  const A = STORY.stepAllow;
+  assert.equal(A.default, 25);
+  for (const key of Object.keys(A)) {
+    if (key === 'default') continue;
+    const [ch, id] = key.split(':');
+    assert.ok(STEPS[ch] && STEPS[ch].some(st => st.id === id), key + ' names a step of src/story/steps.js');
+    assert.ok(A[key] > A.default && A[key] <= 90, key);
+  }
+  assert.ok(STORY.treeNear < STORY.treeFar, 'slack at the tree, so the line does not flicker');
 });

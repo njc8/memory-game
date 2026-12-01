@@ -4,9 +4,9 @@
 // Each chapter: the office stretch before it (`office`: what comes up on the computer and when, where the
 // stretch sends you, and `max`, the longest it runs before its arrival starts anyway; the fields are
 // explained at each one), the way the game window comes back (`window`, lane D's showGameWindow variant;
-// the arrival itself is src/story/arrivals.js), the goal on screen, what ends it (story.js), the one thought at the
-// end, the time of day it is played at, and the quiet nudges for someone who has never played a block
-// game (each shows only after the player has been at that part a while).
+// the arrival itself is src/story/arrivals.js), the goal on screen, what ends it (story.js), the one thought at
+// the end, and the time of day it is played at. The steps under the goal are src/story/steps.js's, the
+// fight's numbers src/story/fight.js's (both lane J's).
 
 export const CHAPTERS = [
   null,
@@ -31,7 +31,7 @@ export const CHAPTERS = [
   },
   {
     n: 3, gives: 'a place of your own', window: 'spreadsheet',
-    goal: 'Build a little shelter before dark, and light it.', thought: 'Mine.',
+    goal: 'Fix up the old house before dark, and light it.', thought: 'Mine.',
     // "Shred the report." comes up `offerAt` seconds in (an ordinary errand: it ends at the shredder if you
     // go, and nothing waits for it). Then the spreadsheet (`want`) is lined up: a moment after a task is
     // finished from `wantFrom` seconds in, or `wantAt` seconds in whatever is on the screen. "The cells you
@@ -59,28 +59,6 @@ export const CHAPTERS = [
 ];
 export const LAST_CHAPTER = 5;
 export const FREE = 6;            // state.chapter after the ending: the whole game, free
-
-// Nudges: [chapter][part] -> {after (seconds at that part), text}. story.js decides the part.
-export const NUDGES = {
-  1: { tree: { after: 25, text: 'Hold left click on a tree trunk.' } },
-  2: {
-    planks: { after: 20, text: 'Press E, then click the planks.' },
-    pickaxe: { after: 8, text: 'Press E, then click the wooden pickaxe.' },
-  },
-  3: {
-    coal: { after: 30, text: 'Torches need coal. Look for dark flecks in the rocks.' },
-    torch: { after: 6, text: 'Press E, then click the torch.' },
-    build: { after: 45, text: 'Walls, a roof, then the torch inside.' },
-  },
-  4: {},
-  // the way to the kid's chest: the painted path down to the cave, the old torches through the mine, then the
-  // chest itself (breaking it gives back the one diamond: a wooden pickaxe cannot mine the iron on the way)
-  5: {
-    cave: { after: 45, text: 'Follow the colour down.' },
-    mine: { after: 12, text: 'Follow the old torches.' },
-    chest: { after: 6, text: 'Hold left click on the old chest.' },
-  },
-};
 
 export const STORY = {
   // camera and wipes (lane C), seconds; the dive is fast and windy (lane C tuned it for about 1.2 s)
@@ -171,6 +149,12 @@ export const STORY = {
   },
   // chapter 4: back to the shelter at night if you wandered this far from it
   shelterCall: 12,
+  // the step line (docs/STORY.md "Help that is always there"; the sentences are src/story/steps.js's): it
+  // breathes and its ring grows once the same step has gone this many seconds without getting anywhere.
+  // `default` for every step, then '<chapter>:<step id>' for the ones that take longer by nature.
+  stepAllow: { default: 25, '3:sketch': 40, '4:fight': 45, '5:cave': 60, '5:torches': 40 },
+  // chapter 1: you are "at the tree" within treeNear blocks of its trunk, and stay so until treeFar
+  treeNear: 3.5, treeFar: 5,
 
   // ---- story mode v3: the office floor (docs/STORY.md "The office", docs/PHASE4.md "S")
   // you have walked to a thing (the cooler, the printer) within this many metres of its spot on the floor

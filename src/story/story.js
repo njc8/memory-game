@@ -31,7 +31,7 @@
 // story:tick {id, ticks} (Things to do). It listens for desktop:task / play / opening and office:use.
 // Debug hooks (story.debug, for the evals): office(), play(), goal(), skip(), hurry(k), goto(ch),
 // arrival(n), and route / clock / shelter / arrived to read.
-import { CHAPTERS, LAST_CHAPTER, FREE, NUDGES, STORY } from './chapters.js';
+import { CHAPTERS, LAST_CHAPTER, FREE, STORY } from './chapters.js';
 import {
   ITEM_IDS, LOGS, itemForKey, itemsForHarvest, houseCluster, prettyRow, onTower, onMountain, dugDown, farFrom,
   naturalSurface, createSunsetWatch, createNightWatch, createDiveWatch, createDawnWatch,
@@ -39,6 +39,7 @@ import {
 } from './triggers.js';
 import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell } from './route.js';
 import { ARRIVALS } from './arrivals.js';
+import { currentStep, satchelRingFor } from './steps.js';
 import { OPENING, lineFor } from './office-words.js';
 
 export { ITEM_IDS } from './triggers.js';
@@ -48,7 +49,6 @@ export { CHAPTERS, STORY } from './chapters.js';
 const IDLE_MODES = new Set(['boot', 'title', 'paused', 'dead']);
 const GAME_STEPS = new Set(['play', 'thought', 'free']);
 const CANCEL = Object.freeze({ cancelled: true });
-const PLANKS = ['oak_planks', 'birch_planks', 'pine_planks'];
 const SHINE_BLOCKS = ['iron_ore', 'diamond_ore'];
 
 const freshItems = () => Object.fromEntries(ITEM_IDS.map(id => [id, { done: false, at: null }]));
@@ -71,6 +71,9 @@ export function createStory(game, places = game.places) {
   const state = {
     chapter: 0, layer: 'office', step: 'start', done: false,
     goal: '', goalDone: false, nudge: '', thought: '',
+    // the help that is always there while a chapter is played (lane J draws it; all null outside `play`):
+    // the step line under the goal, the crayon ring in the world, the ring on a satchel item, the fight's tallies
+    stepLine: null, ring: null, satchelRing: null, tallies: null,
     items: freshItems(), ticks: 0,
   };
 
@@ -308,7 +311,7 @@ export function createStory(game, places = game.places) {
     }
   }
   function setGoal(text) {
-    state.goal = text; state.goalDone = false; state.nudge = '';
+    state.goal = text; state.goalDone = false;
     bus.emit('story:goal', { chapter: state.chapter, text, done: false });
   }
 
@@ -386,7 +389,7 @@ export function createStory(game, places = game.places) {
   function startOpening() {
     cancel();
     state.chapter = 0;
-    state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
+    state.goal = ''; state.goalDone = false; state.thought = '';
     setStep('opening');
     flip('office');
     stage(0);
@@ -430,7 +433,8 @@ export function createStory(game, places = game.places) {
     state.chapter = ch;
     state.step = 'office';
     state.done = false;
-    state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
+    state.goal = ''; state.goalDone = false; state.thought = '';
+    clearHints(); state.tallies = null;
     officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false;
     breakAt = -1; stood = false; reached = false; errandAt = -1; tasksDone = 0;
     offered = false; wanted = false; wantDue = 0;
@@ -554,12 +558,13 @@ export function createStory(game, places = game.places) {
   }
 
   // ---------------------------------------------------------------- playing a chapter
-  let playTime = 0, part = '', partSince = 0, forceGoal = false;
+  let playTime = 0, planned = false, forceGoal = false;
   let lights = [], shelterLit = null, shelter = null;
   const dawn = createDawnWatch();
   function startPlay(ch) {
     setStep('play');
-    playTime = 0; part = ''; partSince = 0; forceGoal = false; route = null;
+    playTime = 0; planned = false; forceGoal = false; route = null;
+    stepKey = ''; stepSince = 0; tree = null; nearTree = false;
     if (ch === 3) { lights = placedLights(world); shelterLit = null; checkLights(null); }
     if (ch === 4) dawn.fromJSON(null);
     setGoal(CHAPTERS[ch].goal);
@@ -573,36 +578,88 @@ export function createStory(game, places = game.places) {
     if (ch === 5) return foundShine(p);
     return false;
   }
-  // Which part of the chapter you are at (the nudges and the path follow it).
-  function partOf(ch, p) {
-    const has = k => !!(p.unlocked && p.unlocked.has(k));
-    if (ch === 1) return 'tree';
-    if (ch === 2) return PLANKS.some(has) ? 'pickaxe' : 'planks';
-    if (ch === 3) return !has('coal') && !has('torch') ? 'coal' : !has('torch') ? 'torch' : 'build';
-    if (ch === 4) return 'night';
-    // chapter 5: on the way to the cave, in the kid's old mine (its torches show the way), at the chest
-    const m = P.mine, b = p.body.pos, near = (c, r) => !!c && finite(c.x, c.y, c.z) && Math.hypot(b.x - c.x - 0.5, b.y - c.y, b.z - c.z - 0.5) <= r;
-    if (m && near(m.chest, STORY.chestNear)) return 'chest';
-    if (m && near(m.entrance, STORY.mineNear)) return 'mine';
-    return 'cave';
-  }
   function updatePlay(dt) {
     const ch = state.chapter, p = me();
     if (!p) return;
     playTime += dt;
     holdTime(ch);
     if (!p.dead && goalMet(ch, p)) { finishChapter(ch); return; }
-    const now = partOf(ch, p);
-    if (now !== part) { part = now; partSince = playTime; state.nudge = ''; planRoute(ch, p); }
-    const n = NUDGES[ch] && NUDGES[ch][part];
-    const nudge = n && playTime - partSince >= n.after ? n.text : '';
-    if (nudge !== state.nudge) state.nudge = nudge;
+    if (!planned) { planned = true; planRoute(ch, p); }
+    hint(ch, p);
     if (ch === 4) shelterCall(p);
     updatePath(dt, p);
   }
+
+  // ---------------------------------------------------------------- the step line, the ring, the satchel ring
+  // "The next step is always on screen." Every frame of play the director gathers a plain `facts` object
+  // (src/story/steps.js says what each field means), asks lane J's currentStep() which sentence is current,
+  // and leaves the answer in state.stepLine for the story UI, with `pulse` once the same step has gone its
+  // allowance without progress. The ring goes round the exact thing that step is about, in the world
+  // (state.ring) or on the satchel's card (state.satchelRing).
+  let facts = null, stepKey = '', stepSince = 0;
+  let tree = null, nearTree = false;                    // chapter 1: the trunk the path leads to
+  const remembers = key => { const p = me(); return !!(p && p.unlocked && p.unlocked.has(key)); };
+  function gather(ch, p) {
+    const inv = p.inventory, held = (inv && typeof inv.held === 'function' && inv.held()) || null;
+    const I = game.items, card = game.inventoryScreen;
+    const f = {
+      has: remembers,
+      held,
+      holdsBlock: !!held && !!I && typeof I.blockOf === 'function' && I.blockOf(held) != null,
+      satchelOpen: !!card && !!card.isOpen && !card.isChestOpen,
+    };
+    if (ch === 1) {
+      // by the tree, with some slack so the line does not flicker at the edge
+      const d = tree ? Math.hypot(p.body.pos.x - tree.x - 0.5, p.body.pos.z - tree.z - 0.5) : Infinity;
+      nearTree = d <= (nearTree ? STORY.treeFar : STORY.treeNear);
+      f.nearTree = nearTree;
+    }
+    return f;
+  }
+  // Where the crayon ring goes for a step: a block or a cell by its whole-number corner, a point in metres.
+  const cellRing = (c, kind) => (c && finite(c.x, c.y, c.z) ? { x: c.x, y: c.y, z: c.z, kind, r: 0 } : null);
+  function ringOf(ch, step) {
+    if (ch === 1) return cellRing(tree, 'block');
+    return null;
+  }
+  function setRing(r) {
+    const c = state.ring;
+    if (!r) { if (c) state.ring = null; return; }
+    if (!c || c.x !== r.x || c.y !== r.y || c.z !== r.z || c.kind !== r.kind || c.r !== r.r) state.ring = r;
+  }
+  // How long a step may be current before the line breathes and the ring grows (chapters.js).
+  const allowance = (ch, id) => { const a = STORY.stepAllow[ch + ':' + id]; return Number.isFinite(a) ? a : STORY.stepAllow.default; };
+  function hint(ch, p) {
+    facts = gather(ch, p);
+    const step = currentStep(ch, facts), cur = state.stepLine;
+    if (!step) {
+      // every step is behind you and the chapter is not over yet: the last one stays, ticked
+      if (cur && !cur.done) state.stepLine = { ...cur, done: true, pulse: false };
+      setRing(null);
+      if (state.satchelRing) state.satchelRing = null;
+      return;
+    }
+    // the same step, as far along as it was: its clock runs on; a new step or a new count starts it again
+    const key = step.id + '|' + (step.n === null ? progress(ch) : step.n);
+    if (key !== stepKey) { stepKey = key; stepSince = playTime; }
+    const pulse = playTime - stepSince >= allowance(ch, step.instead || step.id);
+    if (!cur || cur.done || cur.id !== step.id || cur.index !== step.index || cur.n !== step.n || cur.of !== step.of || cur.pulse !== pulse) {
+      state.stepLine = { ...step, done: false, pulse };
+    }
+    setRing(ringOf(ch, step));
+    const want = satchelRingFor(ch, step, facts);
+    if (state.satchelRing !== want) state.satchelRing = want;
+  }
+  // What counts as getting somewhere on a step that has no count of its own.
+  const progress = () => 0;
+  function clearHints() {
+    state.stepLine = null; state.ring = null; state.satchelRing = null;
+    facts = null; stepKey = '';
+  }
   function finishChapter(ch) {
     setStep('thought');
-    state.goalDone = true; state.nudge = '';
+    state.goalDone = true;
+    clearHints();                       // (the story UI ticks the last step off as the goal is met)
     route = null;
     if (ch === 3 && shelterLit) shelter = { ...shelterLit };
     bus.emit('story:goal', { chapter: ch, text: state.goal, done: true });
@@ -685,16 +742,15 @@ export function createStory(game, places = game.places) {
     const at = p.body.pos;
     let targets = null;
     try {
-      if (ch === 1) { const t = nearestTree(world, at, { radius: 44 }) || nearestBlock(world, at, LOGS, { radius: 44, below: 4, above: 9 }); targets = t && [t]; }
-      else if (ch === 3 && part === 'coal') { const t = nearestBlock(world, at, ['coal_ore'], { radius: 44, below: 10, above: 14, exposed: true }); targets = t && [t]; }
-      else if (ch === 5 && mineWalk()) { startRouteAlong('ch5:' + part, mineWalk(), p); return; }
+      if (ch === 1) { tree = nearestTree(world, at, { radius: 44 }) || nearestBlock(world, at, LOGS, { radius: 44, below: 4, above: 9 }); targets = tree && [tree]; }
+      else if (ch === 5 && mineWalk()) { startRouteAlong('ch5', mineWalk(), p); return; }
       else if (ch === 5) {
         const m = P.mine;
         if (m && m.chest && finite(m.chest.x, m.chest.y, m.chest.z)) targets = m.entrance && finite(m.entrance.x, m.entrance.y, m.entrance.z) ? [m.entrance, m.chest] : [m.chest];
         else { const t = nearestBlock(world, at, SHINE_BLOCKS, { radius: 60, below: 40, above: 10, exposed: true }); targets = t && [t]; }
       }
     } catch (e) { warn('could not find the way', e); targets = null; }
-    if (targets) startRoute('ch' + ch + ':' + part, remaining(targets, p), p); else route = null;
+    if (targets) startRoute('ch' + ch, remaining(targets, p), p); else route = null;
   }
   function stepRoute() {
     if (!route || route.ready) return;
@@ -797,7 +853,8 @@ export function createStory(game, places = game.places) {
     state.chapter = FREE;
     state.step = 'free';
     state.done = true;
-    state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
+    state.goal = ''; state.goalDone = false; state.thought = '';
+    clearHints(); state.tallies = null;
     route = null;
     if (game.time && game.time.speed !== 1 && !goldenHold) game.time.speed = 1;
     bus.emit('story:chapter', { chapter: FREE, restored: !!restored });
@@ -952,7 +1009,7 @@ export function createStory(game, places = game.places) {
         return true;
       }
       state.done = false;
-      state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
+      state.goal = ''; state.goalDone = false; state.thought = '';
       flip('office');
       // saved before the story began (during the opening): it begins as a fresh one does
       if (ch < 1) { state.chapter = 0; state.step = 'start'; pendingBegin = null; return true; }
@@ -994,6 +1051,7 @@ export function createStory(game, places = game.places) {
       },
       get route() { return route ? { key: route.key, ready: route.ready, length: route.path.length, i: route.i, targets: route.targets } : null; },
       get clock() { return clock; },
+      get facts() { return facts; },                            // what the step line was last decided from
       get arrived() { return state.step === 'window' && arrived; },   // the arrival has played; waiting for Play
       get shelter() { return shelterLit || shelter; },
     },
