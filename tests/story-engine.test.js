@@ -32,7 +32,9 @@ function island() {
 const SEAT = { x: 6, y: 2, z: 6, yaw: 0, pitch: -0.1 };
 const SPOTS = { cooler: { x: 1.5, y: 1, z: 15.5 }, printer: { x: 16.5, y: 1, z: 15.5 }, shredder: { x: 1.5, y: 1, z: 4.5 } };
 
-function setup({ lanes = true, walker = true, haunt = true, ui = true, never = [], throws = [], t = 0.3 } = {}) {
+// `tasks: true` makes the fake desktop tell of its tasks as lane D's does (a task starts when it is asked
+// for, and an errand ends when the story finishes it).
+function setup({ lanes = true, walker = true, haunt = true, ui = true, tasks = false, never = [], throws = [], t = 0.3 } = {}) {
   const world = island();
   const places = {
     yard: { x: 70, y: G + 1, z: 64, yaw: 1.2 },
@@ -104,8 +106,8 @@ function setup({ lanes = true, walker = true, haunt = true, ui = true, never = [
       open: () => log('desktop.open'), close: () => log('desktop.close'),
       showGameWindow: guard('showGameWindow', v => { log('show', v); return promise('showGameWindow'); }),
       hideGameWindow: () => log('hide'),
-      nextTask: name => log('nextTask', name),
-      finishTask: name => log('finishTask', name),
+      nextTask: name => { log('nextTask', name); if (tasks) bus.emit('desktop:task', { name, done: false }); },
+      finishTask: name => { log('finishTask', name); if (tasks) bus.emit('desktop:task', { name, done: true }); },
       setStage: n => log('desktop.setStage', n),
       autoClose: () => { log('autoClose'); return promise('autoClose'); },
       refuseClose: () => { log('refuseClose'); return promise('refuseClose'); },
@@ -163,6 +165,44 @@ function walkTo(s, at) {
   const w = s.game.walker;
   if (w.posture !== 'standing') { w.posture = 'standing'; s.bus.emit('office:posture', { posture: 'standing' }); }
   w.pos = { x: at.x, y: 1, z: at.z };
+}
+// The names in `want` appear in `names` in that order (other calls may come between them).
+function inOrder(names, want, what = '') {
+  let i = -1;
+  for (const w of want) {
+    const j = names.indexOf(w, i + 1);
+    assert.ok(j >= 0, what + ' missing or out of order: ' + w + ' after ' + (want[want.indexOf(w) - 1] || 'the start') + ' in ' + names.join(' '));
+    i = j;
+  }
+}
+// A player at the desk for the whole story, frame by frame. `walks`: gets up for the movement break and
+// the print errand, and comes back to sit and press Play when a window is open. `sits: false`: gets up in
+// every stretch and never sits down or presses anything. Chapter goals are met by the debug hook.
+// Returns, per chapter, what the office part asked of the lanes and how long it took.
+async function playThrough(s, { walks = true, sits = true } = {}) {
+  const parts = {};
+  for (let ch = 1; ch <= 5; ch++) {
+    await until(s, () => s.story.state.chapter === ch && step(s) === 'office', 80);
+    const from = s.rec.calls.length, heard = s.rec.sounds.length, t0 = s.story.debug.clock;
+    await until(s, () => {
+      const w = s.game.walker;
+      if (w && step(s) === 'office') {
+        if (!sits) walkTo(s, { x: 12, z: 10 });
+        else if (walks && ch === 1 && calls(s, 'showBreak').length) walkTo(s, SPOTS.cooler);
+        else if (walks && ch === 2 && calls(s, 'nextTask').some(c => c[1] === 'print')) walkTo(s, SPOTS.printer);
+      }
+      if (sits && s.story.debug.arrived) {
+        if (w && w.posture === 'standing') { w.posture = 'seated'; s.bus.emit('office:posture', { posture: 'seated' }); }
+        s.bus.emit('desktop:play', {});
+      }
+      return step(s) === 'play';
+    }, 200);
+    const made = s.rec.calls.slice(from);
+    parts[ch] = { calls: made, names: made.map(c => c[0]), sounds: s.rec.sounds.slice(heard).map(c => c[0]), took: s.story.debug.clock - t0 };
+    s.story.debug.goal();
+  }
+  await until(s, () => s.story.state.done, 80);
+  return parts;
 }
 const use = (s, id) => { const t = s.game.office.things.find(q => q.id === id); s.bus.emit('office:use', { id, kind: t.kind, x: t.x0, y: t.y0, z: t.z0 }); };
 const calls = (s, name) => s.rec.calls.filter(c => c[0] === name);
@@ -988,4 +1028,137 @@ test('with no walker at all there is no path and no seating: the window opens an
   await intoChapter(s);
   assert.equal(calls(s, 'pathTo').length + calls(s, 'clearPath').length, 0);
   assert.equal(s.story.state.goal, 'Punch a tree.');
+});
+
+test('the whole office, in order: five stretches and five arrivals for a player who gets up when the work says so', async () => {
+  const s = setup({ tasks: true });
+  await boot(s);
+  const p = await playThrough(s);
+  // 1: the break, the walk to the cooler, the first colour, the walk back
+  inOrder(p[1].names, ['showBreak', 'hideBreak', 'lightsOut', 'monitors', 'dot', 'monitors', 'live', 'show', 'bleed', 'pathTo',
+    'setStage', 'haunt.setStage', 'clearPath', 'dolly', 'live', 'wipe'], 'office 1:');
+  assert.deepEqual(p[1].calls.filter(c => c[0] === 'leaves'), [['leaves', 1], ['leaves', 0]]);
+  assert.ok(p[1].names.indexOf('leaves') < p[1].names.indexOf('dolly') && p[1].names.lastIndexOf('leaves') > p[1].names.indexOf('dolly'), 'leaves from coming close until the island is all you see');
+  assert.ok(!p[1].names.includes('sitDown') && !p[1].names.includes('nextTask'));
+  // 2: a short task, the print errand, the walk to the printer, the pages
+  inOrder(p[2].names, ['nextTask', 'finishTask', 'live', 'pages', 'show', 'haunt.setStage', 'pathTo', 'clearPath', 'dolly', 'live'], 'office 2:');
+  assert.deepEqual(p[2].calls.filter(c => c[0] === 'nextTask' || c[0] === 'finishTask'), [['nextTask', 'print'], ['finishTask', 'print']]);
+  // 3: the shredding, the spreadsheet, the sheep
+  inOrder(p[3].names, ['nextTask', 'nextTask', 'live', 'show', 'grass', 'cupFlower', 'sheep', 'haunt.setStage', 'dolly'], 'office 3:');
+  assert.deepEqual(p[3].calls.filter(c => c[0] === 'nextTask'), [['nextTask', 'shred'], ['nextTask', 'sheet']]);
+  // 4: the shredding, Sync, the dark
+  inOrder(p[4].names, ['nextTask', 'nextTask', 'live', 'show', 'blackout', 'desktop.blackout', 'setStage', 'blackout', 'desktop.blackout', 'haunt.setStage', 'dolly'], 'office 4:');
+  assert.deepEqual(p[4].calls.filter(c => c[0] === 'nextTask'), [['nextTask', 'shred'], ['nextTask', 'sync']]);
+  // 5: the shredding barely up, the morning
+  inOrder(p[5].names, ['nextTask', 'live', 'sheep', 'monitors', 'show', 'haunt.setStage', 'dolly'], 'office 5:');
+  assert.deepEqual(p[5].calls.filter(c => c[0] === 'nextTask'), [['nextTask', 'shred']]);
+  // each arrival opens its own window, and rests the room, the computer and the haunt at its stage
+  for (let ch = 1; ch <= 5; ch++) {
+    assert.deepEqual(p[ch].calls.filter(c => c[0] === 'show'), [['show', CHAPTERS[ch].window]]);
+    for (const lane of ['setStage', 'desktop.setStage', 'haunt.setStage']) assert.equal(p[ch].calls.filter(c => c[0] === lane).pop()[1], ch, lane + ' after arrival ' + ch);
+    assert.equal(p[ch].sounds.filter(n => n === 'office:wind').length, ch === 2 ? 2 : 1, 'the dive is windy; so are the pages');
+  }
+  // the haunt's stages, all the way: at once where a part starts, to be watched after each arrival
+  assert.deepEqual(calls(s, 'haunt.setStage').map(c => c[1] + (c[2].instant ? '!' : '')),
+    ['0!', '0!', '1', '1!', '2', '2!', '3', '3!', '4', '4!', '5', '5!'], 'the opening, then each stretch and its arrival, then the ending');
+  // pacing (docs/STORY.md): the first stretch about 75 s with the opening, the later ones 15 to 40 s
+  // (the fakes answer at once, so these are the story's own waits: 27.0, 14.7, 18.5, 20.5 and 9.0 s when this
+  // was written. The lanes' own animations come on top: the pages' 8 s, the lights, the sheep's walk.)
+  assert.ok(p[1].took > CHAPTERS[1].office.breakAt && p[1].took < 66, 'office 1 took ' + p[1].took.toFixed(1) + ' s');
+  for (let ch = 2; ch <= 5; ch++) assert.ok(p[ch].took >= 8 && p[ch].took <= 30, 'office ' + ch + ' took ' + p[ch].took.toFixed(1) + ' s');
+  assert.ok(p[5].took < p[2].took && p[5].took < p[3].took && p[5].took < p[4].took, 'the morning is the shortest');
+  // the ending's office side: the island live on the monitors as the walls go, and the sheep walks out
+  const n = s.names(), r = n.indexOf('refuseClose');
+  inOrder(n.slice(r), ['refuseClose', 'setStage', 'live', 'pullOut', 'sheep', 'desktop.close', 'live', 'stand'], 'the ending:');
+  assert.deepEqual(calls(s, 'sheep').map(c => c[1]), ['walk', 'sleep', 'leave']);
+  assert.deepEqual(calls(s, 'live').pop(), ['live', false]);
+  assert.equal(s.story.state.chapter, 6);
+});
+
+test('the player never stands up: every arrival comes to the chair on time, and nobody is walked anywhere', async () => {
+  const s = setup({ tasks: true });
+  await boot(s);
+  const p = await playThrough(s, { walks: false });
+  assert.equal(calls(s, 'pathTo').length + calls(s, 'clearPath').length + calls(s, 'sitDown').length + calls(s, 'standUp').length, 0);
+  assert.deepEqual(calls(s, 'show').map(c => c[1]), ['first', 'pages', 'spreadsheet', 'drips', 'final']);
+  assert.deepEqual(calls(s, 'leaves'), [['leaves', 1], ['leaves', 0]], 'the leaves still drift for someone sitting there');
+  assert.ok(p[1].took >= CHAPTERS[1].office.breakAt + CHAPTERS[1].office.seated, 'the first colour waited its 25 s for you to stand');
+  assert.ok(p[2].took >= CHAPTERS[2].office.errandFrom + CHAPTERS[2].office.wait, 'the printer waited its 20 s');
+  for (let ch = 1; ch <= 5; ch++) assert.ok(p[ch].took < 75, 'office ' + ch + ' took ' + p[ch].took.toFixed(1) + ' s');
+});
+
+test('the player stands and never sits: the story seats them before every dive, 15 s after each window opens', async () => {
+  const s = setup({ tasks: true });
+  await boot(s);
+  const p = await playThrough(s, { sits: false });
+  for (let ch = 1; ch <= 5; ch++) {
+    const n = p[ch].names;
+    inOrder(n, ['show', 'pathTo', 'sitDown', 'clearPath', 'dolly'], 'office ' + ch + ':');
+    assert.equal(n.filter(x => x === 'sitDown').length, 1);
+    assert.ok(p[ch].took >= STORY.autoPlay, 'the window waited its 15 s');
+    assert.ok(p[ch].took <= CHAPTERS[ch].office.max + 25 + STORY.autoPlay, 'office ' + ch + ' took ' + p[ch].took.toFixed(1) + ' s');
+  }
+  assert.equal(calls(s, 'standUp').length, 0, 'the story never stands you up');
+  assert.equal(s.story.state.chapter, 6);
+});
+
+test('no walker at all, or no haunt at all: the whole story still plays, with the rest of the office', async () => {
+  const a = setup({ tasks: true, walker: false });
+  await boot(a);
+  await playThrough(a);
+  assert.deepEqual(calls(a, 'show').map(c => c[1]), ['first', 'pages', 'spreadsheet', 'drips', 'final']);
+  assert.equal(calls(a, 'pathTo').length, 0);
+  assert.deepEqual(calls(a, 'sheep').map(c => c[1]), ['walk', 'sleep', 'leave']);
+
+  const b = setup({ tasks: true, haunt: false });
+  await boot(b);
+  const p = await playThrough(b);
+  assert.deepEqual(calls(b, 'show').map(c => c[1]), ['first', 'pages', 'spreadsheet', 'drips', 'final']);
+  assert.deepEqual(calls(b, 'lightsOut'), [['lightsOut', 4]]);
+  assert.equal(calls(b, 'blackout').length, 2);
+  assert.ok(p[2].took < 40, 'with no pages to wait for, the printer part is short: ' + p[2].took.toFixed(1));
+  assert.equal(b.story.state.chapter, 6);
+});
+
+test('a Promise that never settles in any of the new calls never stalls the office', async () => {
+  const NEW = ['showOpening', 'lightsOn', 'lightsOut', 'monitors', 'bleed', 'pathTo', 'pages', 'grass', 'sheep', 'rush', 'sitDown', 'standUp'];
+  // all at once, with the old ones, for a player who has to be seated every time
+  const s = setup({ tasks: true, never: [...NEW, 'showGameWindow', 'dollyIntoMonitor', 'wipe', 'autoClose', 'pullOut', 'refuseClose', 'seat', 'stand'] });
+  await boot(s);
+  const p = await playThrough(s, { sits: false });
+  assert.equal(s.story.state.chapter, 6);
+  for (let ch = 1; ch <= 5; ch++) assert.ok(p[ch].took < 150, 'office ' + ch + ' took ' + p[ch].took.toFixed(1) + ' s');
+  // and one at a time, where each is used: the arrival is over within its own length plus the slack
+  const cases = [[1, 'lightsOut'], [1, 'monitors'], [1, 'bleed'], [1, 'pathTo'], [2, 'pages'], [3, 'grass'], [3, 'sheep'], [5, 'sheep'], [5, 'monitors']];
+  for (const [ch, name] of cases) {
+    const k = setup({ never: [name] });
+    await boot(k);
+    k.story.debug.goto(ch);
+    if (name === 'pathTo') walkTo(k, SPOTS.cooler);
+    k.story.debug.office();
+    const took = await until(k, () => k.story.debug.arrived, 60);
+    assert.ok(took < 30, 'arrival ' + ch + ' with a ' + name + '() that never settles took ' + took.toFixed(1) + ' s');
+  }
+});
+
+test('a save restored at each chapter starts in the chair, in the room as the arrivals before it left it', async () => {
+  for (let ch = 1; ch <= 5; ch++) {
+    const s = setup({ tasks: true });
+    assert.equal(s.story.fromJSON({ v: 2, chapter: ch, done: false, items: {}, track: {} }), true);
+    s.game.walker.posture = 'standing';                       // wherever the page left you
+    await run(s, 0.1);
+    assert.equal(s.story.state.chapter, ch);
+    assert.equal(step(s), 'office');
+    assert.equal(s.game.walker.posture, 'seated');
+    assert.deepEqual(calls(s, 'setStage'), [['setStage', ch - 1]]);
+    assert.deepEqual(calls(s, 'desktop.setStage'), [['desktop.setStage', ch - 1]]);
+    assert.deepEqual(calls(s, 'haunt.setStage'), [['haunt.setStage', ch - 1, { instant: true }]]);
+    assert.equal(calls(s, 'showOpening').length + calls(s, 'lightsOn').length, 0, 'no opening');
+    assert.ok(s.names().includes('desktop.open') && s.names().includes('seat'));
+    assert.ok(s.events.some(([n, e]) => n === 'story:chapter' && e.chapter === ch && e.restored === true));
+    // and its own arrival is the next thing to happen
+    await until(s, () => s.story.debug.arrived, 90);
+    assert.deepEqual(calls(s, 'show'), [['show', CHAPTERS[ch].window]]);
+    assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', ch, { instant: false }]);
+  }
 });

@@ -99,6 +99,8 @@ export const STORY = {
   // the ending: the close button blooms by itself if you never catch it (lane D's refuseClose is waited for
   // this long); after it the golden hour lingers (time at goldenSpeed until goldenUntil)
   refuseWait: 10, peel: 6, golden: 0.57, goldenSpeed: 0.5, goldenUntil: 0.62,
+  // once the walls are gone the sheep walks out onto the grass (lane H), this long before you stand up
+  sheepLeaves: 1.2,
   // the meadow paints itself in as the walls peel: a disc around the desk, its centre moving out toward the lake
   meadow: { from: 3, to: 30, ahead: 9 },
   // where you stand after it: the chair is this far behind the desk's cell, the spot this far to its side

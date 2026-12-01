@@ -728,7 +728,10 @@ export function createStory(game, places = game.places) {
     await cue(desktop, 'refuseClose', [], STORY.refuseWait);
     recordGamePos();
     flip('office');
-    stage(5);
+    stage(5, true);
+    // every monitor on the floor shows the island again while the walls go (lane H renders it live)
+    poke(haunt, 'live', true);
+    hold('live', () => poke(haunt, 'live', false));
     await cue(cinema, 'pullOut', [STORY.pullOut], STORY.pullOut);
     // golden hour on the island behind the walls; the first colour's music, in full
     if (game.time) { game.time.t = STORY.golden; game.time.speed = 1; }
@@ -736,6 +739,9 @@ export function createStory(game, places = game.places) {
     // the walls peel away, and the island they reveal is painted all around the desk
     await tween(v => { poke(props, 'peel', v); paintMeadow(v); }, 0, 1, STORY.peel);
     paintMeadow(1);
+    // the sheep walks out onto the grass; it has a head start before you get up
+    const H = haunt();
+    if (H && typeof H.sheep === 'function') { poke(haunt, 'sheep', 'leave'); await wait(STORY.sheepLeaves); }
     // in the chair at the desk in the meadow (the office stood on it all along), then up on your feet and
     // out from behind the desk, looking at the lake
     const spot = toDesk();
@@ -758,6 +764,7 @@ export function createStory(game, places = game.places) {
     flip('game');
     poke(desktop, 'close');
     release('window');
+    putAway('live');
     const spot = deskSpot();
     world.spawn = { x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, pitch: 0 };
     const chair = chairSpot();
