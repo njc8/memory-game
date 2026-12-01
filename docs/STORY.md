@@ -18,10 +18,20 @@ Edit anything; the build follows this page.
    Under each chapter's goal sits one plain line saying exactly what to do now, with the key to press.
    The thing to act on is circled in crayon, and an arrow at the edge of the view points to it when you are facing away.
 5. **Chapter 3 repairs the kid's old house** instead of building a shelter next to a perfectly good cabin.
-   The cabin is now a ruin from the first minute, and the missing blocks are sketched in pencil for you to fill.
-6. **Chapter 4 gives you something to do in the night:** block the doorway, wait, and open it yourself in the morning.
+   The cabin is now a ruin from the first minute, the missing blocks are sketched in pencil for you to fill, and the torch is waiting in the kid's old chest.
+6. **Chapter 4 is a fight.**
+   Lots of monsters come in the night, and the night lasts until you have beaten ten of each kind.
 7. **The whole story runs about 15 minutes.**
    That is a target to design and tune toward, not a timer the game enforces (see Pacing).
+8. **Clicks made for trackpads.**
+   Holding a block, a left click places it (so does a right click); to break something you hold a tool or nothing.
+   Esc closes the satchel without pausing.
+9. **Chests open.**
+   Click one to look inside; E or Esc closes it.
+   The kid left things in two of them.
+10. **The creatures are redrawn, and there are two more.**
+    Zombies and skeletons read as zombies and skeletons at a glance; spiders and blots join them at night.
+11. **The hand is a squared-off arm,** not a mitten.
 
 ## The shape
 
@@ -226,6 +236,7 @@ After the last chapter comes the ending: the window will not close.
   If it is out of view, a crayon arrow at the edge of the screen points the way to turn.
 - **The painted path:** as in v2, the ground toward the goal brightens into colour.
 - **In the satchel:** when the step is "press E, click the planks", the planks are circled too.
+- **The tallies (chapter 4):** four crayon tallies under the goal, one per kind of monster.
 
 ### The five chapters
 
@@ -233,9 +244,9 @@ After the last chapter comes the ending: the window will not close.
 |---|---|---|---|---|---|
 | 1 | curiosity | Punch a tree. | Walk to the tree. / Hold left click on its trunk. | a log is remembered | "...huh." |
 | 2 | making | Make planks, then a wooden pickaxe. | Press E. / Click the planks. / Click the wooden pickaxe. | the pickaxe is in your hand | "I used to be good at this." |
-| 3 | a place of your own | Fix up the old house before dark, and light it. | Right click each sketched block to fill it in (3 of 9). / Follow the colour to the rock with dark flecks. / Hold left click on the dark flecks. / Press E, then click the torch. / Put the torch inside the house. | every sketched block is filled and a torch you placed is inside | "Mine." |
-| 4 | courage | Make it through the night. | Block the doorway: right click the two sketched blocks. / Stay by the light until morning. / It is morning. Break the doorway open and step outside. | it is dawn and you have stepped out of the house, alive | "I wasn't scared of this before." |
-| 5 | wonder | Go down into the cave and find something that shines. | Follow the colour to the cave. / Follow the old torches down. / Hold left click on the old chest. | the kid's diamond is remembered | (no words) |
+| 3 | a place of your own | Fix up the old house before dark, and light it. | Click each sketched block to fill it in (3 of 9). / Open the old chest: click it. / Take the torch. / Put the torch inside the house. | every sketched block is filled and a torch you placed is inside | "Mine." |
+| 4 | courage | Make it through the night. | Press E, then click the wooden sword. / Hold the sword and left click the monsters (the four tallies). | ten of each kind are beaten, and the sun comes up | "I wasn't scared of this before." |
+| 5 | wonder | Go down into the cave and find something that shines. | Follow the colour to the cave. / Follow the old torches down. / The way is blocked: hold your pickaxe, then hold left click on the rubble. / Open the old chest: click it. / Take what is inside. | the kid's diamond is remembered | (no words) |
 
 Between chapters the character closes the game ("Back to work.").
 In chapter 5 the cave holds the kid's old mine: a cramped hand-dug tunnel, torches in a wobbly line, a chest with a single diamond and a sign in a child's spelling: "DONT TELL ANYONE".
@@ -248,23 +259,73 @@ It is the only place the old you speaks.
 - You see it broken from the first minute of chapter 1, because the yard is where you arrive.
   Nobody mentions it until chapter 3.
 - When chapter 3 starts, the missing blocks sketch themselves in as pencil outlines: 8 to 10 of them, every one reachable from the ground or from the floor inside.
-- Right click an outline and it is filled with the block in your hand (planks, if your hand holds no block).
+- Click an outline (either button) and it is filled with the block in your hand (planks, if your hand holds no block).
   Blocks never run out in this game, so there is nothing to gather first.
   Each fill gets a small splash of paint and the count in the step line goes up.
-- For the torch you need coal.
-  The island puts a boulder with dark flecks within 12 blocks of the house, the path is painted to it, and the flecks are circled.
-  This is the first thing your pickaxe from chapter 2 is for.
+- The torch is in the kid's old chest, inside the house.
+  Open the chest, take the torch, put it down inside the walls.
+  This is where the game teaches chests.
 - "Lit" means a torch or lantern you placed, inside the walls.
 - From then on the house is whole and yours, through the night, the ending and free play.
   "Things to do" still asks for a bad first house of your own.
 
-### The night (chapter 4)
+### The night (chapter 4): the fight
 
-- The night runs about 45 seconds.
-- Dusk: the doorway's two blocks are sketched in. Fill them and you are shut in with your torch.
-- A crayon moon crosses a small arc at the top of the screen and turns into a sun: that is how long is left.
-- Things move outside. If you go out and wander off, the painted path leads back to the house.
-- Morning: the two door blocks are circled. The chapter ends when you break them and step out yourself.
+- Dusk falls and the step line has you make the kid's weapon: press E, click the wooden sword.
+- Then they come, and there are a lot of them: zombies, skeletons, spiders and blots, a dozen or more at once, from every side of the house.
+- Under the goal line sit four crayon tallies, one per kind, each counting to ten.
+  Every monster you beat adds a stroke; a kind whose tally is full stops coming.
+- The night does not end by itself.
+  The moon holds at its height until all four tallies are full; then the sun comes up fast, whatever is left dissolves in the light, and the thought appears.
+- With the wooden sword every monster goes down in two hits, so the fight is about numbers and footwork, not about how tough each one is.
+- The house you repaired is your refuge: its doorway is one block wide, its torch keeps anything from appearing inside, and your health comes back while you stand in the light.
+- If you fall, you wake in the yard with your tallies as they were and the fight goes on.
+- The counts (ten of each) are one line of numbers, meant to be tuned after the class has played it.
+
+### The mine (chapter 5)
+
+- The kid's doorway into the mine has fallen in: two blocks of rubble.
+  This is what the pickaxe from chapter 2 is for, and where the game teaches that breaking needs a tool or an empty hand.
+- The diamond is in the old chest, not behind it: open the chest and take it.
+
+## Creatures of the night
+
+All four are drawn in the island's own blocky, painted, ink-outlined style, and each must read at a glance from twenty blocks away.
+
+| Creature | Looks like | Does |
+|---|---|---|
+| Zombie | grey-green, slumped, torn dark clothes, head tilted, arms held out in front | shuffles straight at you and swings when close |
+| Skeleton | bone white and thin, a ribcage you can see through, a skull with dark sockets, a bow | keeps its distance and shoots arrows |
+| Spider | low and wide, eight legs, a dark body with a cluster of small pale eyes | fast; crouches, then leaps at you from a few blocks away |
+| Blot | a walking ink blot: a dark, wobbling body on four short legs | creeps up quietly, swells and trembles for a moment, then bursts; the burst knocks you back, hurts, and blots the colour out of the ground around it back to pencil. Hit it before it bursts and it just pops. It never breaks blocks. |
+
+The blot is this game's own creature: colour is memory here, so the thing that explodes is the thing that makes you forget.
+Only a monster you beat yourself counts on a tally (a blot that bursts by itself does not).
+After the story, all four come out on ordinary nights too.
+
+## Clicks, the satchel and chests
+
+Half the class will be on trackpads, where a right click is awkward, so nothing the story asks for needs one.
+(Writing on a sign and naming a sheep stay on right click.)
+
+- **Holding a block:** a left click places it, and so does a right click.
+- **Holding a tool, anything that is not a block, or nothing:** hold left click to break.
+- **A creature under the crosshair:** a left click always hits it, whatever you hold.
+- **A chest:** a click with either button opens it. (Shift and click places a block against it.)
+- **The satchel:** E opens it; E or Esc closes it and you are straight back in the game, never on the pause card.
+  If the browser will not hand the mouse back on an Esc key, the game keeps running and takes the mouse again on your next click or key press.
+- **Inside a chest:** the chest's shelf above, your satchel below.
+  Click a thing in the chest to take it: it goes into your satchel and you remember it.
+  Click a thing in your satchel to leave a copy in the chest for someone else.
+  Nothing runs out in this game, so a chest is a shelf of things to share, not a box to hoard in.
+  E or Esc closes it.
+- When a step asks you to break something while you are holding a block, the step line says so: "Scroll to something that is not a block."
+
+## The hand
+
+The first-person hand is a squared-off arm with a blocky fist, the shape the genre has taught everyone to expect, drawn in this game's own paper grain and ink outline.
+It replaces the rounded mitten.
+What it holds (blocks, tools, the torch) is unchanged.
 
 ## The ending
 
@@ -291,13 +352,13 @@ That is a target to design and tune toward, not a timer the game enforces.
 | Office 2, the printer | 0:40 |
 | Chapter 2, planks and pickaxe | 0:50 |
 | Office 3, the sheep | 0:30 |
-| Chapter 3, the old house | 2:15 |
+| Chapter 3, the old house | 1:40 |
 | Office 4, the dark | 0:25 |
-| Chapter 4, the night | 1:25 |
+| Chapter 4, the fight | 2:30 |
 | Office 5, the morning | 0:15 |
-| Chapter 5, the mine | 2:15 |
+| Chapter 5, the mine | 2:30 |
 | The ending | 0:45 |
-| **Total** | **11:35** |
+| **Total** | **12:20** |
 
 Each target includes its own transitions (the arrival, the dive in, the thought, "Back to work.").
 
@@ -308,7 +369,7 @@ Each target includes its own transitions (the arrival, the dive in, the thought,
 - **No long waits.**
   *Play* pulls you in after 15 seconds; the close button at the ending blooms by itself after 10.
 - **Nothing is far.**
-  The tree, the coal boulder and the cave are each a short painted walk from where the chapter puts you.
+  The tree, the old chest and the cave are each a short painted walk from where the chapter puts you.
 - **Help gets louder when a step drags.**
   The step line pulses and the crayon ring grows.
 - **Dying costs only the seconds it took.**

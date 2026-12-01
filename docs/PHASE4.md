@@ -9,9 +9,10 @@ Rules: `docs/lanes/README.md` (git protocol, testing, quality bar) and `docs/ARC
 - Headless Chrome only through `node tests/smoke.mjs` (it takes a heavy slot itself), one run at a time per lane, and no more runs than you need: a person is using this Mac while you work.
 - Multiplayer must keep working exactly as now; story v3 only changes `?mode=story`.
 
-Phase 4 is built in two parts.
-**Part 1 (this page): the office.**
-Part 2 (the island's chapters, the step line, the crayon ring, the old house) is specified after Nolan's gameplay notes; until then nobody changes chapter goals, steps, world generation or `src/ui/story-ui.js`.
+Phase 4 is built in two parts, running at the same time on disjoint files.
+**Part 1: the office** (six lanes: R, H, D, C, S, A).
+**Part 2: the island** (seven lanes: P, N, E1, E2, K, W, J), at the end of this page.
+Lane S wires part 2 into the story director after its part 1 work is done.
 
 ## Part 1 lanes and files
 
@@ -186,3 +187,93 @@ One-shots and loops in the office's own flat, dry sound, placed in space when th
 
 Unit tests green, `node tests/smoke.mjs` clean in story mode (no `[boot]` stub lines, no page errors, 60 fps at 1280 x 800), proof screenshots of your lane's work, and a lane report at `.claude/lane-reports/<lane>-p4.md`.
 An integration pass follows once part 2 is in.
+
+# Part 2: the island
+
+Design: `docs/STORY.md` sections "The chapters", "Creatures of the night", "Clicks, the satchel and chests" and "The hand".
+Same rules as part 1.
+These changes apply to multiplayer too, except where a contract says story only.
+
+## Part 2 lanes and files
+
+| Lane | Owns | Builds |
+|---|---|---|
+| P clicks | `src/player/interaction.js`, `tests/player-interaction.test.js`, `tests/player-helpers.mjs` | left click places a held block, breaking needs a tool or an empty hand, a click opens a chest, sketched cells can be clicked |
+| N hand | `src/player/hand.js`, `src/player/hand-models.js`, `src/player/hand-blocktex.js`, new `tests/hand-*` | the squared-off arm that replaces the mitten |
+| E1 creature looks | `src/entities/models.js`, `src/entities/view.js`, `src/entities/particles.js`, new `tests/entities-models.test.js`, new `tests/entities-looks.eval.js` | the zombie and the skeleton redrawn, the spider and the blot drawn and animated, the blot's burst |
+| E2 creature behaviour | `src/entities/types.js`, `src/entities/ai.js`, `src/entities/spawner.js`, `src/entities/entities.js`, `src/entities/sync.js`, `src/config.js`, `tests/entities-ai.test.js`, `tests/entities-spawner.test.js`, `tests/entities-sync.test.js`, `tests/entities-sync.eval.js` | the spider's and the blot's behaviour, the horde the fight chapter asks for, two-hit monsters during the fight, the new story save key |
+| K chests | `src/world/world.js`, `src/core/authority.js`, `src/core/save.js`, `src/net/*`, `src/ui/inventoryScreen.js`, `styles/inventory.css`, `tests/net-*`, new `tests/chests-*`, `tests/items.test.js` | what a chest holds, taking and leaving, the chest screen, saving and multiplayer sync, the crayon ring on a satchel item |
+| W world | `src/world/gen.js`, `src/world/gen-places.js`, `src/world/gen-story.js`, `src/world/gen-mine.js`, `src/world/gen-plants.js`, `tests/gen*` | the kid's ruined house and its sketched cells, what the two story chests hold, the rubble in the mine's doorway |
+| J steps and hints | `src/ui/story-ui.js`, `src/ui/story-crayon.js`, `styles/story.css`, new `src/story/steps.js`, new `src/story/fight.js`, `src/story/triggers.js`, new `tests/story-steps.test.js`, new `tests/story-fight.test.js`, `tests/story-triggers.test.js`, `tests/story-ui.eval.js` | the step line, the crayon ring and the edge arrow, the four tallies, and the pure rules behind them |
+
+Part 1 lanes also get small part 2 jobs in their own files: C (`main.js`: Esc in the satchel, the chest overlay, loading generated chests), D (`hud-words.js`: the controls panel's words), H (`renderer.js`: `memory.erase`), and S (the story director: wiring the steps, the fight and the sketch, after its part 1 work).
+
+## Decisions already made (do not reopen)
+
+- **The hand and the creatures are this game's own drawings.** A squared-off arm in our paper grain and ink line; a zombie, a skeleton and a spider as anyone would draw them in this style; and the blot, which is our own creature. Nothing is copied from another game's art.
+- **Clicks.** Exactly the rules in `docs/STORY.md` "Clicks, the satchel and chests".
+- **Nothing runs out,** so a chest is a shelf of item keys: taking copies a key into your satchel and remembers it; leaving copies a key from your satchel into the chest.
+- **The fight.** Chapter 4 only. Ten of each of the four kinds (one table of numbers in `src/story/fight.js`), a horde of up to 14 alive at once around the house, every monster down in two hits of the wooden sword while the fight is on.
+- **The blot never breaks blocks.**
+- **The story save key becomes `memory-game-save-v3`** (the island changes: the ruin, the rubble, the chests), so phase 3 saves are left alone.
+
+## Contracts
+
+### P: clicks (`src/player/interaction.js`)
+
+- Holding a placeable block: a left press places it exactly as a right press does today (same repeat while held). Holding anything else or nothing: left hold breaks, as today.
+- A creature under the crosshair (`chooseTarget` says `'entity'`): a left click always hits it, whatever is held.
+- A chest block under the crosshair: a press of either button calls `game.openChest(x, y, z)` (lane C adds it; guard for its absence) instead of breaking or placing; with Shift held, the press places against it as on any block. A left hold on a chest with a tool or an empty hand still breaks it after the usual time, but only if the press lasts longer than 0.3 s (a click opens, a hold breaks).
+- **Sketched cells** (story only). `game.sketch` is null or `{ has(x, y, z), fill(x, y, z, playerId) }` (lane S provides it). While it is set, the view ray stops at the first sketched cell within reach that it passes through before any solid block, that cell is the target (highlight it like a block), and a press of either button calls `game.sketch.fill(x, y, z, playerId)`.
+- `interaction.target` keeps reporting what is under the crosshair, with `kind: 'sketch'` for a sketched cell.
+- The meadow desk rule and everything else in the file stay as they are.
+
+### N: the hand
+
+- `buildMitten()` is replaced by `buildArm()`: a squared-off forearm and a blocky fist (boxes, straight edges, a slight bevel at most), skin in this game's paper grain with the ink outline every other model has, sized and posed so it sits where the mitten sat and never covers more of the view than the mitten did.
+- Every held model, pose, swing, mining and placing animation keeps working; retune poses where the new fist changes the grip.
+- Not a copy of any other game's arm: no borrowed texture or pixel pattern.
+
+### E1: creature looks
+
+- `MODELS.zombie`, `MODELS.skeleton` redrawn and `MODELS.spider`, `MODELS.blot` new, per the table in `docs/STORY.md` "Creatures of the night". Each must read at a glance from twenty blocks away, by day and at night.
+- The spider has eight legs moving in two alternating sets; the blot wobbles as it walks.
+- `view.js` reads two presentation numbers that lane E2 sets on the entity: `e.leap` (0..1: the spider crouching, 1 at the jump) and `e.swell` (0..1: the blot swelling and trembling before it bursts). With neither set, they draw at rest.
+- The blot's burst: on `entity:burst {x, y, z}` (lane E2 emits it) an ink splash in `particles.js`: dark drops flying out and falling, no flash.
+- `CAPACITY` in `view.js`: zombie, skeleton, spider and blot at least 24 each (the fight has many at once).
+- `tests/entities-looks.eval.js`: every creature posed side by side by day and at night, the spider mid-leap, the blot swollen, a burst.
+
+### E2: creature behaviour
+
+- `TYPES.spider` (kind `monster`; fast, about 3.4 m/s chasing; from 3 to 6 blocks away it crouches for half a second, `e.leap` rising, then leaps at the player; a hit on landing; 10 hp) and `TYPES.blot` (kind `monster`; quiet, about 2.2 m/s; within 2.5 blocks it stops and swells for 1.5 s, `e.swell` rising, then bursts: `entity:burst {x, y, z}` on the bus, 6 damage falling off to 0 at 4 blocks through `game.authority.damagePlayer`, a strong knockback, `game.renderer.memory.erase(x, z, 5)` if that method exists, and it is gone with `entity:died {by: null}`; hitting it while it swells knocks it back and resets the swell; 8 hp).
+- Both join the ordinary night's `MONSTER_WEIGHTS` and the snapshot format (`sync.js`), like the zombie and the skeleton.
+- `game.entities.horde(opts)`: `opts` `{types: ['zombie', ...], alive: 14, around: {x, z}, ring: [9, 20], twoHits: true}` or `null` to stop. While set, the spawner keeps `alive` monsters of those types alive around that point, spawning in the ring out of the player's view when it can, ignoring the time of day, the first-night half cap and the safe radius round the spawn, but never inside a lit room (block light above 6, as today). `types` can change while it runs (a full tally drops a kind): call `horde` again. With `twoHits`, a monster's health is set so two hits of the wooden sword (`game.items.damageOf('wood_sword')`) beat it.
+- `entity:died {id, type, by, x, y, z}` stays as it is; `by` is the player's id only when a player's hit beat it.
+- `src/config.js`: the story save key becomes `memory-game-save-v3` (update its comment), and any `mobs` number you need.
+
+### K: chests
+
+- `world.chests`: a `Map` from `'x,y,z'` to an array of item keys (at most 27, no duplicates). Breaking a chest block removes its entry.
+- `game.authority.chestTake(playerId, x, y, z, key)`: the key must be in that chest; the player remembers it and it lands in their satchel (through `game.memories.collect(player, [key], {source: 'chest'})`, which is the only way items are remembered); the chest keeps it unless the chest was filled by the world (see `once`).
+- `game.authority.chestPut(playerId, x, y, z, key)`: the player must hold the key in a slot; the chest gains it (if it has room and lacks it).
+- Chests the world filled (lane W's `chests` list, loaded by `main.js`) are marked so that a taken thing leaves the chest: the kid's torch and the kid's diamond are there once.
+- Events: `chest:changed {x, y, z}` and `chest:taken {x, y, z, key, by}`.
+- Saved with the world (`src/core/save.js`) and synced in multiplayer like signs' notes are (the welcome carries every chest; changes go through the host).
+- `game.inventoryScreen.openChest(x, y, z)`: the chest's shelf above, your satchel and hotbar below, in the satchel card's own paper style; click to take, click a satchel thing to leave a copy; `close()` as today. `isChestOpen`, `chestAt`.
+- `game.inventoryScreen.highlight(key)` (null clears): a crayon ring round that item wherever the open screen shows it (the Remembered tab's craft tile, a chest's shelf). Lane J's `story-crayon.js` draws crayon; you may import from it, not edit it.
+
+### W: world (story mode's island)
+
+- **The ruin.** The cabin is the kid's old house after eleven years: part of the roof fallen in, one corner collapsed, a little rubble and tall grass on the floor, no torch in or near it (the door torch and the corner torch go). It must still read as a house from the yard. What is missing is 8 to 10 cells, each reachable from the ground outside or the floor inside (within 4.5 blocks of where a player can stand, in line of sight), the same for a given seed.
+- `places.house`: `{x0, z0, x1, z1, floorY, door: {x, y, z}, chest: {x, y, z}, sketch: [{x, y, z, id}], inside: {x0, y0, z0, x1, y1, z1}}`: the footprint, the doorway's lower cell, the chest, the missing cells with the block each one had (planks, logs, roof bricks), and the box that counts as inside the walls.
+- `places.chests`: `[{x, y, z, items: [keys], once: true}]`: the house chest holds `['torch']`, the mine's chest `['diamond']`.
+- `mine.rubble`: `[{x, y, z}]`: two blocks of cobblestone filling the mine's doorway (a wooden pickaxe breaks them). `mine.route` keeps passing through those cells; its walkable test treats them as open.
+- The crafting table stays in the house. The yard point, the path, the garden, the boulders, the meadow desk and the mine otherwise stay as they are.
+- Generation stays deterministic per seed and inside its time budget; multiplayer's flat world is untouched.
+
+### J: steps and hints
+
+- `src/story/steps.js` (pure): for each chapter, its ordered steps as data (`id`, `text`, `keys` for keycaps, optional `count`), and `currentStep(chapter, facts)` that picks the first step whose condition is not met from a plain `facts` object (what is remembered, what is held and whether it is a block, sketched cells left and total, whether the chest is open, whether the torch is taken or placed, tallies, where the player is on the way to the mine, whether the rubble is gone). Texts exactly as the chapter table in `docs/STORY.md`, plus "Scroll to something that is not a block." when a breaking step finds a block in hand.
+- `src/story/fight.js` (pure): the fight's numbers (`FIGHT = {each: 10, kinds: ['zombie', 'skeleton', 'spider', 'blot'], alive: 14, ring: [9, 20]}`) and a tally: `createTally()` with `count(type, by, playerId)`, `left()` (kinds still wanted), `done`, `toJSON` / `fromJSON`.
+- `src/ui/story-ui.js` draws from `game.story.state`, which lane S will fill: `state.step` `{text, keys, n, of, done, pulse}` or null (the step line under the goal: a crayon tick and a slide to the next when it changes); `state.ring` `{x, y, z, kind: 'block' | 'cell' | 'point', r}` or null (a wobbly crayon ring drawn round that place in the world, and a crayon arrow at the edge of the view pointing the way to turn when it is off screen or behind you); `state.tallies` `[{type, n, of}]` or null (four crayon tallies under the goal, each with a tiny crayon drawing of its creature); `state.satchelRing` a key or null (passed to `game.inventoryScreen.highlight`). Everything phase 3 drew stays (the goal line, the nudge until lane S removes nudges, the thought, Things to do).
+- Until lane S fills those fields, prove the UI with a smoke eval that sets them by hand.
