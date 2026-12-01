@@ -1,3 +1,54 @@
 /* The new chores, set B (phase 5, lane chores-b): src/office/chores-b.js. Lane chores-b owns this file.
    Use office.css's variables and the dk- classes it already styles (.dk-win, .dk-btn, .dk-status ...); give
-   every new class a dk-b- prefix so set A and set B never collide. Grey only: no colour anywhere. */
+   every new class a dk-b- prefix so set A and set B never collide. Grey only: no colour anywhere.
+   The app area on the 800 x 500 page is about 510 x 476: every window here stays inside 500 x 440.
+   No coloured strip on one edge of anything (cards, rows, toasts). */
+
+/* ---------------------------------------------------------------- shared */
+.dk-b-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--dk-line); background: rgba(255, 255, 255, 0.3); }
+.dk-b-foot .dk-status { flex: 1; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; }
+.dk-b-done { flex: 1; display: grid; place-items: center; align-content: center; gap: 7px; padding: 18px 30px; text-align: center; animation: dk-b-in 0.3s ease-out both; }
+.dk-b-done strong { font-size: 15px; line-height: 1.35; color: var(--dk-strong); text-wrap: balance; }
+.dk-b-done span { font-size: 13px; line-height: 1.4; color: var(--dk-quiet); text-wrap: balance; }
+.dk-b-done-tick { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--dk-accent); color: #fff; animation: dk-b-tick 0.36s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+.dk-b-done-tick svg { width: 18px; height: 18px; }
+@keyframes dk-b-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes dk-b-tick { from { transform: scale(0.4); opacity: 0; } }
+@keyframes dk-b-slide { from { opacity: 0; transform: translateX(14px); } }
+
+/* ---------------------------------------------------------------- survey */
+.dk-b-survey { width: 480px; height: 440px; }
+.dk-b-survey-head { flex: none; display: flex; align-items: flex-start; gap: 14px; padding: 11px 14px 10px; border-bottom: 1px solid var(--dk-line); background: rgba(255, 255, 255, 0.4); }
+.dk-b-survey-words { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.dk-b-survey-words strong { font-size: 15px; color: var(--dk-strong); }
+.dk-b-survey-words span { font-size: 12.5px; line-height: 1.35; color: var(--dk-quiet); text-wrap: pretty; }
+.dk-b-survey-where { flex: none; display: grid; justify-items: end; gap: 6px; padding-top: 2px; }
+.dk-b-page { font-size: 12.5px; font-weight: 600; color: var(--dk-text); font-variant-numeric: tabular-nums; }
+.dk-b-steps { display: flex; gap: 4px; }
+.dk-b-steps i { display: block; width: 26px; height: 5px; border-radius: 99px; background: #d4d7db; transition: background-color 0.25s; }
+.dk-b-steps i.is-on { background: var(--dk-accent); }
+.dk-b-legend { flex: none; display: flex; justify-content: flex-end; gap: 16px; padding: 7px 16px 3px; font-size: 12px; color: var(--dk-quiet); }
+.dk-b-stmts { list-style: none; margin: 0; padding: 0 14px; flex: 1; min-height: 0; overflow: hidden; }
+.dk-b-stmts.is-in { animation: dk-b-slide 0.26s ease-out both; }
+.dk-b-stmt {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center;
+  min-height: 48px; padding: 5px 4px; border-bottom: 1px solid var(--dk-line); border-radius: 4px;
+  transition: background-color 0.2s;
+}
+.dk-b-stmt:last-child { border-bottom: 0; }
+.dk-b-stmt-text { font-size: 13.5px; line-height: 1.3; color: var(--dk-strong); text-wrap: pretty; }
+.dk-b-stmt.is-missing { background: rgba(52, 58, 66, 0.08); }
+.dk-b-stmt.is-missing .dk-b-stmt-text { font-weight: 650; }
+.dk-b-scale { display: flex; gap: 5px; }
+.dk-b-opt {
+  -webkit-appearance: none; appearance: none; margin: 0; padding: 0;
+  display: grid; place-items: center; width: 27px; height: 27px; border-radius: 50%;
+  font: 600 12.5px/1 var(--dk-font); color: var(--dk-text); font-variant-numeric: tabular-nums;
+  background: #f8f9fa; border: 1px solid rgba(30, 34, 40, 0.26);
+  transition: transform 0.12s ease-out, background-color 0.12s, color 0.12s;
+}
+.dk-b-opt:hover { background: #fff; border-color: rgba(30, 34, 40, 0.42); }
+.dk-b-opt:active { transform: scale(0.9); }
+.dk-b-opt[aria-pressed="true"] { color: #fff; background: var(--dk-accent); border-color: #3c4148; animation: dk-b-pick 0.22s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes dk-b-pick { 40% { transform: scale(1.14); } }
+.dk-b-survey .dk-b-foot .dk-btn { min-width: 74px; }
