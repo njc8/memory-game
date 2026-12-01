@@ -265,7 +265,7 @@ Part 1 lanes also get small part 2 jobs in their own files: C (`main.js`: Esc in
 
 ### W: world (story mode's island)
 
-- **The ruin.** The cabin is the kid's old house after eleven years: part of the roof fallen in, one corner collapsed, a little rubble and tall grass on the floor, no torch in or near it (the door torch and the corner torch go). It must still read as a house from the yard. What is missing is 8 to 10 cells, each reachable from the ground outside or the floor inside (within 4.5 blocks of where a player can stand, in line of sight), the same for a given seed.
+- **The ruin.** The cabin is the kid's old house after eleven years: part of the roof fallen in, one corner collapsed, a little rubble and tall grass on the floor, no torch in or near it (the door torch and the corner torch go). It must still read as a house from the yard. What is missing is 11 to 14 cells, each reachable from the ground outside or the floor inside (within 4.5 blocks of where a player can stand, in line of sight), the same for a given seed.
 - `places.house`: `{x0, z0, x1, z1, floorY, door: {x, y, z}, chest: {x, y, z}, sketch: [{x, y, z, id}], inside: {x0, y0, z0, x1, y1, z1}}`: the footprint, the doorway's lower cell, the chest, the missing cells with the block each one had (planks, logs, roof bricks), and the box that counts as inside the walls.
 - `places.chests`: `[{x, y, z, items: [keys], once: true}]`: the house chest holds `['torch']`, the mine's chest `['diamond']`.
 - `mine.rubble`: `[{x, y, z}]`: two blocks of cobblestone filling the mine's doorway (a wooden pickaxe breaks them). `mine.route` keeps passing through those cells; its walkable test treats them as open.

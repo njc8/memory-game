@@ -256,10 +256,11 @@ It is the only place the old you speaks.
 ### The old house (chapter 3)
 
 - The cabin by the yard is the house the kid built: five by five, plank walls, log corners, a clay roof.
-  Eleven years of weather have been at it: one side of the roof has fallen in, a corner has collapsed, grass grows on the floor, and no torch burns anywhere near it.
+  Eleven years of weather have been at it, and it must read as abandoned at a glance from the yard: a corner has collapsed, a wide stretch of the roof has fallen in, the roof's upper layers are down to a few stray bricks and its eave is ragged, ivy climbs one wall and spills over the roof, the yard has grown up to the walls, fallen bricks and planks lie where they landed, grass grows on the floor, and no torch burns anywhere near it.
+  Mending it makes it whole and yours, not new: the ivy, the ragged eave and the fallen bricks stay.
 - You see it broken from the first minute of chapter 1, because the yard is where you arrive.
   Nobody mentions it until chapter 3.
-- When chapter 3 starts, the missing blocks sketch themselves in as pencil outlines: 8 to 10 of them, every one reachable from the ground or from the floor inside.
+- When chapter 3 starts, the missing blocks sketch themselves in as pencil outlines: 11 to 14 of them, every one reachable from the ground or from the floor inside.
 - Click an outline (either button) and it is filled with the block in your hand (planks, if your hand holds no block).
   Blocks never run out in this game, so there is nothing to gather first.
   Each fill gets a small splash of paint and the count in the step line goes up.
