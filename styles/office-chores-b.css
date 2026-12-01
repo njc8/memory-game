@@ -1,0 +1,3 @@
+/* The new chores, set B (phase 5, lane chores-b): src/office/chores-b.js. Lane chores-b owns this file.
+   Use office.css's variables and the dk- classes it already styles (.dk-win, .dk-btn, .dk-status ...); give
+   every new class a dk-b- prefix so set A and set B never collide. Grey only: no colour anywhere. */

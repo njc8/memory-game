@@ -13,7 +13,7 @@ const allStrings = () => {
   walk(Object.values(T).filter(v => typeof v !== 'function'));
   for (let r = 0; r < 6; r++) {
     walk(T.inboxRound(r, r)); walk(T.filesRound(r)); walk(T.restoreRound(r)); walk(T.approveRound(r));
-    for (const n of [...T.TASKS, ...T.ERRANDS]) out.push(T.todoLine(n, r));
+    for (const n of [...T.TASKS, ...T.STAGED, ...T.ERRANDS]) out.push(T.todoLine(n, r));
     out.push(T.savedMore(r), T.todoMore(r), T.syncPercent(-r / 10));
   }
   return out;
@@ -24,11 +24,18 @@ test('no em dashes anywhere on the computer', () => {
 });
 
 test('the tasks come round in the spec order, and restoring follows archiving', () => {
-  assert.deepEqual(T.TASKS, ['inbox', 'sheet', 'files', 'restore', 'approve', 'sync', 'captcha']);
-  for (const n of [...T.TASKS, ...T.ERRANDS]) assert.ok(T.todoLine(n).length > 5, n);
+  assert.deepEqual(T.TASKS, ['inbox', 'stamp', 'calendar', 'files', 'restore', 'policy', 'timesheet', 'approve', 'survey', 'compress', 'captcha', 'notifications', 'training']);
+  for (const n of [...T.TASKS, ...T.STAGED, ...T.ERRANDS]) assert.ok(T.todoLine(n).length > 5, n);
   assert.equal(T.taskAfter('files'), 'restore');
-  assert.equal(T.taskAfter('captcha'), 'inbox', 'the round never ends');
+  assert.equal(T.taskAfter('training'), 'inbox', 'the round never ends');
   assert.equal(T.taskAfter(null, null), 'inbox', 'the first task of the day');
+});
+
+test('the spreadsheet and Sync are asked for by name and never move the round', () => {
+  assert.deepEqual(T.STAGED, ['sheet', 'sync']);
+  for (const n of T.STAGED) { assert.ok(!T.TASKS.includes(n)); assert.ok(T.isTask(n) && !T.isErrand(n)); }
+  assert.equal(T.taskAfter('sheet', 'policy'), 'timesheet', 'after the spreadsheet the round goes on from where it was');
+  assert.equal(T.taskAfter('sync', 'survey'), 'compress');
 });
 
 test('the errands are asked for by name: shredding follows printing, then the round picks up where it stopped', () => {
@@ -39,7 +46,7 @@ test('the errands are asked for by name: shredding follows printing, then the ro
   let n = null;
   for (let i = 0; i < 30; i++) { n = T.taskAfter(n, n); assert.ok(!T.isErrand(n), n); }
   assert.equal(T.taskAfter('print', 'sheet'), 'shred');
-  assert.equal(T.taskAfter('shred', 'sheet'), 'files');
+  assert.equal(T.taskAfter('shred', 'calendar'), 'files');
   assert.equal(T.taskAfter('shred', null), 'inbox');
 });
 

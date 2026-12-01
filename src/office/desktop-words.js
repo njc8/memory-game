@@ -4,14 +4,21 @@
 // punchline; the work is simply useless, and the software is very sure it matters.
 // No em dashes anywhere (tests/desktop-words.test.js checks).
 
+import { TODO_A } from './chores-a-words.js';
+import { TODO_B } from './chores-b-words.js';
+
 // The tasks, in the order they come round. Each one takes 10 to 20 seconds and never ends for good.
-// They undo each other: 'restore' asks for the files that 'files' just archived.
-export const TASKS = ['inbox', 'sheet', 'files', 'restore', 'approve', 'sync', 'captcha'];
+// They undo each other: 'restore' asks for the files that 'files' just archived. Phase 5 adds eight chores
+// (chores-a.js, chores-b.js), spread through the round so each office stretch brings new ones.
+export const TASKS = ['inbox', 'stamp', 'calendar', 'files', 'restore', 'policy', 'timesheet', 'approve', 'survey', 'compress', 'captcha', 'notifications', 'training'];
+// The two tasks an arrival happens in (the spreadsheet paints itself, the Sync bar runs backwards). They are
+// never part of the round: the story asks for them by name, and the round carries on where it was.
+export const STAGED = ['sheet', 'sync'];
 // Errands: work that sends you across the floor. They are never part of the round: 'print' is asked for by
 // name (the story does), 'shred' follows it, and neither finishes by itself: the errand is done in the room
 // and desktop.finishTask(name) ends it. After 'shred' the round picks up where it stopped.
 export const ERRANDS = ['print', 'shred'];
-export const isTask = name => TASKS.includes(name) || ERRANDS.includes(name);
+export const isTask = name => TASKS.includes(name) || STAGED.includes(name) || ERRANDS.includes(name);
 export const isErrand = name => ERRANDS.includes(name);
 // The task that comes after `name`; `inRound` is the last task of the round that was started (an errand
 // leaves the round where it was).
@@ -52,7 +59,7 @@ export function todoLine(name, round = 0) {
     case 'approve': return 'Approve a request';
     case 'sync': return 'Wait for Sync';
     case 'captcha': return 'Prove you are not a robot';
-    default: return '';
+    default: return TODO_A[name] || TODO_B[name] || '';
   }
 }
 

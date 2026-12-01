@@ -15,12 +15,15 @@ import * as T from './desktop-words.js';
 import { CHECK_SVG, ICON_SVG, TILE_SVG, fileSvg, pixelColour } from './desktop-art.js';
 import { breakable, wait, osWindow, chrome, shake, statusLine, localRect } from './desktop-kit.js';
 import { trackPress } from '../ui/press.js';
+import { CHORES_A } from './chores-a.js';
+import { CHORES_B } from './chores-b.js';
 
 // The grey OS's building blocks live in desktop-kit.js; desktop.js still reads these from here.
 export { breakable, osWindow, chrome, localRect };
 
 export function makeTask(name, ctx) {
   const make = {
+    ...CHORES_A, ...CHORES_B,
     inbox: makeInbox, sheet: makeSheet, files: makeFiles, restore: c => makeFiles(c, true), approve: makeApprove, sync: makeSync, captcha: makeCaptcha,
     print: c => makeErrand(c, T.PRINT, 'printer'), shred: c => makeErrand(c, T.SHRED, 'shredder'),
   }[name];
