@@ -185,9 +185,13 @@ async function boot() {
   game.places = genResult || { spawn: world.spawn, notes: [] };
   game.surface = world.top.slice();
   if (genResult && genResult.notes) for (const n of genResult.notes) world.notes.set(n.x + ',' + n.y + ',' + n.z, { text: n.text, by: n.by || 'a memory', at: 0, example: true });
+  // what the world put in its chests (the kid's torch, the kid's diamond); then a save replaces every chest,
+  // so a thing taken once stays taken
+  if (typeof world.setChest === 'function') for (const c of (genResult && genResult.chests) || []) world.setChest(c.x, c.y, c.z, c.items, c.once);
   if (saved) {
     if (saved.edits) world.applyEdits(saved.edits);
     if (saved.notes) { world.notes.clear(); for (const [k, v] of saved.notes) world.notes.set(k, v); }
+    if (saved.chests && world.applyChests) world.applyChests(saved.chests);
   }
 
   game.time = createTime(CONFIG.day);
