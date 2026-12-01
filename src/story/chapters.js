@@ -158,7 +158,12 @@ export const STORY = {
     radius: 1.45, near: 0.95, far: 0.6,
     goal: { radius: 2.4, value: 0.9 },
     budget: 2500,                // route cells searched per frame while a route is being found
-    offRoute: 8, offFor: 2, rerouteEvery: 4,
+    // wandered more than offRoute blocks off the way for offFor seconds: it is found again from where you
+    // are (not more often than every rerouteEvery seconds), so the crayon trail starts at your feet again
+    offRoute: 4, offFor: 1, rerouteEvery: 2,
+    aimNodes: 20000,             // chapter 5's way out of where you come back in is found at once, in at most this many cells
+    pastMouth: 3,                // chapter 5: the ring leaves the cave's mouth for the doorway this many steps before it,
+    mouthNear: 7,                // ... or once you are this close to it (a ring that big would fill the view)
   },
   // chapter 3: the ring that shows where the torch goes, round the middle of your house, is this wide (metres)
   placeRing: 0.6,

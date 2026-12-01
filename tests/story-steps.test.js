@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  STEPS, SCROLL, PLANKS, MINE_STAGES, stepsOf, currentStep, stepLine, countText, ringFor, satchelRingFor,
+  STEPS, SCROLL, PLANKS, MINE_STAGES, stepsOf, currentStep, stepLine, countText, ringFor, satchelRingFor, trailFor, TRAIL_STEPS,
 } from '../src/story/steps.js';
 
 // facts with a set of remembered keys
@@ -251,7 +251,7 @@ test('ringFor: the trunk, the old chest, the middle of your house, the cave, the
   assert.deepEqual(ringFor(3, step(3, { built: true, torchPlaced: true }), at), { x: 70.5, y: 31.8, z: 66.5, kind: 'point', r: 0.6 }, 'and while you close it in');
   assert.equal(ringFor(3, step(3, { built: true, torchTaken: true }), { ...at, build: null }), null);
   assert.equal(ringFor(4, step(4, { swordHeld: true }), at), null);
-  assert.deepEqual(ringFor(5, step(5, { rubbleLeft: 2 }), at), { x: 80.5, y: 29, z: 85.5, kind: 'point', r: 1.6 });
+  assert.deepEqual(ringFor(5, step(5, { rubbleLeft: 2 }), at), { x: 80.5, y: 29.1, z: 85.5, kind: 'point', r: 2.2, min: 34, sight: true }, 'the right cave\'s mouth, big enough to read from the meadow');
   assert.equal(ringFor(5, step(5, { mineStage: 'rubble', rubbleLeft: 2 }), { ...at, from: { x: 90.5, y: 21.2, z: 88 } }).y, 21);
   assert.deepEqual(ringFor(5, step(5, { mineStage: 'rubble', rubbleLeft: 2, holdsBlock: true }), { ...at, from: null }), { x: 90, y: 20, z: 90, kind: 'block', r: 0 }, 'the scroll step keeps the ring on the rubble');
   assert.equal(ringFor(5, step(5, { mineStage: 'torches', rubbleLeft: 0 }), at), null, 'the torches are the guide');
@@ -277,4 +277,19 @@ test('satchelRingFor: the planks of the wood you have, the pickaxe, the planks t
   assert.equal(satchelRingFor(4, step(4, { swordHeld: true }), facts()), null);
   assert.equal(satchelRingFor(5, step(5, { mineStage: 'chest', rubbleLeft: 0, chestOpen: true }), facts()), 'diamond');
   assert.equal(satchelRingFor(5, null, facts()), null);
+});
+
+test('trailFor: the steps that send you somewhere are drawn as a crayon trail, and no others', () => {
+  assert.deepEqual(Object.keys(TRAIL_STEPS).map(Number), [1, 3, 5]);
+  assert.equal(trailFor(1, 'walk'), true);
+  assert.equal(trailFor(1, 'trunk'), false, 'at the tree: the ring is the help');
+  assert.equal(trailFor(3, 'chest'), true);
+  assert.equal(trailFor(3, 'build'), false, 'not while you build');
+  assert.equal(trailFor(5, 'cave'), true);
+  for (const id of ['rubble', 'torches', 'chest', 'take', 'scroll']) assert.equal(trailFor(5, id), false, 'past the doorway the old torches lead: ' + id);
+  assert.equal(trailFor(2, 'planks'), false);
+  assert.equal(trailFor(4, 'fight'), false, 'chapter 4\'s way home is the director\'s own');
+  assert.equal(trailFor(9, 'walk'), false);
+  // every step named is a real step of its chapter
+  for (const [ch, ids] of Object.entries(TRAIL_STEPS)) for (const id of ids) assert.ok(stepsOf(Number(ch)).some(s => s.id === id), ch + ':' + id);
 });

@@ -9,6 +9,9 @@
 //       line on to the goal: the paint still points the right way.
 //   nearestBlock(world, from, ids, opts)  the closest block of a kind (a log, coal showing on a rock face).
 //   nearestOnRoute(path, pos, hint)       where along a route the player is now.
+//   joinWalk(world, cells, pos, opts)      where to join a walk found earlier (lane W's way into the mine) from
+//       where you are: past any stretch of it a body no longer fits through (a house built across it).
+//   clearSight(world, from, to)            nothing solid on the straight line between two points.
 import { BLOCKS, BLOCK, WATER } from '../world/blocks.js';
 
 export const ROUTE = {
@@ -220,4 +223,34 @@ export function nearestOnRoute(path, pos, hint = 0) {
   for (let i = from; i <= to; i++) { const d = dist(path[i]); if (d < bd) { bd = d; bi = i; } }
   if (bd > 4) for (let i = 0; i < path.length; i++) { const d = dist(path[i]); if (d < bd) { bd = d; bi = i; } }
   return { i: bi, d: bd };
+}
+
+// Where to join a walk someone found earlier from `pos`: {k, on, i, d}. i, d: the walk's nearest step and how
+// far it is. k: the step to walk to (and follow the walk on from), a couple ahead of the nearest so the join
+// runs forward, and past the last step ahead that a body no longer fits in (a house of yours built across
+// the walk; opts.open(c) says a cell is meant to be shut, such as the rubble in the mine's doorway, and is
+// not counted). on: you stand on the walk with the way ahead clear, so it can be followed from k = i as it
+// is. k is -1 for an empty walk.
+export function joinWalk(world, cells, pos, { ahead = 2, on = 1.2, open = null } = {}) {
+  const n = nearestOnRoute(cells, pos, 0);
+  if (n.i < 0) return { k: -1, on: false, i: -1, d: Infinity };
+  let blocked = -1;
+  for (let i = n.i; i < cells.length; i++) {
+    const c = cells[i];
+    if (open && open(c)) continue;
+    if (!standable(world, c.x, c.y, c.z)) blocked = i;
+  }
+  if (blocked < 0 && n.d <= on) return { k: n.i, on: true, i: n.i, d: n.d };
+  const k = Math.min(cells.length - 1, Math.max(n.i + ahead, blocked + 1 + ahead));
+  return { k, on: false, i: n.i, d: n.d };
+}
+
+// Nothing solid on the straight line from `from` to `to` (points in metres), looked at every quarter metre.
+export function clearSight(world, from, to) {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, n = Math.ceil(Math.hypot(dx, dy, dz) / 0.25);
+  for (let i = 1; i < n; i++) {
+    const k = i / n;
+    if (solid(world, Math.floor(from.x + dx * k), Math.floor(from.y + dy * k), Math.floor(from.z + dz * k))) return false;
+  }
+  return true;
 }

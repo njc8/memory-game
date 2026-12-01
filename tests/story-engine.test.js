@@ -2233,7 +2233,7 @@ test('a save from the middle of the fight resumes chapter 4 with its strokes', a
   assert.deepEqual(u.story.toJSON().track.tally, { zombie: 0, skeleton: 0, spider: 0, blot: 3 }, 'the strokes stay in the save');
 });
 
-test('chapter 5, step by step: the colour to the cave, the rubble in the doorway, the old torches, the chest, the diamond', async () => {
+test('chapter 5, step by step: the red line to the cave, the rubble in the doorway, the old torches, the chest, the diamond', async () => {
   const s = setup();
   await boot(s);
   afterTwo(s);
@@ -2243,8 +2243,16 @@ test('chapter 5, step by step: the colour to the cave, the rubble in the doorway
   const st = s.story.state, facts = () => s.story.debug.facts;
   assert.equal(st.goal, 'Go down into the cave and find something that shines.');
   assert.equal(line(s), 'cave');
-  assert.equal(st.stepLine.text, 'Follow the colour to the cave.');
-  assert.deepEqual([st.ring, st.satchelRing, st.tallies], [null, null, null], 'the painted path leads; nothing is circled');
+  assert.equal(st.stepLine.text, 'Follow the red line to the cave.');
+  await until(s, () => s.story.debug.route && s.story.debug.route.ready, 5);
+  await run(s, 0.1);
+  // the crayon trail along the way, ending in front of the doorway; the way in circled, big (this island
+  // has no cave mouth on record: the doorway's own step)
+  assert.deepEqual(st.trail.cells, s.story.route.slice(0, st.trail.end + 1), 'the trail is the walk the painted path follows, to the doorway');
+  const stop = st.trail.cells[st.trail.end];
+  assert.ok(st.trail.end < s.story.route.length - 1 && Math.hypot(stop.x - MINE.entrance.x, stop.z - MINE.entrance.z) <= 3, 'it stops at the doorway: ' + JSON.stringify(stop));
+  assert.deepEqual([st.ring && st.ring.kind, st.ring && st.ring.r, st.ring && st.ring.min], ['point', 2.2, 34]);
+  assert.deepEqual([st.satchelRing, st.tallies], [null, null]);
   assert.deepEqual([facts().mineStage, facts().rubbleLeft], ['cave', 2]);
   // walking the meadow over the mine is not being at its doorway
   s.standAt(40.5, 82.5, G + 1 + STORY.mineLevel + 2);
@@ -2256,6 +2264,7 @@ test('chapter 5, step by step: the colour to the cave, the rubble in the doorway
   assert.equal(line(s), 'rubble');
   assert.match(st.stepLine.text, /blocked: hold your pickaxe, then hold left click on the rubble\.$/);
   assert.deepEqual(ring(s), ['block', 40, G + 1, 84, 0], 'the lower block of rubble');
+  assert.equal(st.trail, null, 'at the doorway the trail has done its work');
   // with a block in hand, breaking needs something else: the ring stays on the rubble
   s.hold('cobblestone');
   await run(s, 0.1);
@@ -2377,4 +2386,165 @@ test('a story chest nobody filled still gives its thing when it is broken, and a
   assert.equal(s.game.authority.breakBlock('local', MINE.chest.x, MINE.chest.y, MINE.chest.z), true);
   assert.deepEqual(calls(s, 'collect'), [['collect', ['diamond'], 'story']]);
   await until(s, () => step(s) === 'thought', 1);
+});
+
+// ---------------------------------------------------------------- the crayon trail
+// Lane W's walk on the test island: from the yard (70, 64) west along z 64 to x 40, then south down x 40 to
+// the doorway (z 84, its rubble) and on to the chest's door (z 89); the cave's mouth is at (40, 70).
+function mineWalk(s) {
+  const walk = [];
+  for (let x = 70; x >= 40; x--) walk.push({ x, y: G + 1, z: 64 });
+  for (let z = 65; z <= 89; z++) walk.push({ x: 40, y: G + 1, z });
+  s.places.mine.route = walk;
+  s.places.mine.mouth = { x: 40, y: G, z: 70 };          // (its y: the ground's top block there)
+  return walk;
+}
+const walkAt = (walk, c) => walk.findIndex(w => w.x === c.x && w.z === c.z);
+
+test('chapter 5: the red line runs along the walk to the doorway, the right cave\'s mouth is circled until you are nearly there', async () => {
+  const s = setup();
+  const walk = mineWalk(s);
+  await boot(s);
+  afterTwo(s);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  await run(s, 0.2);
+  const st = s.story.state;
+  assert.ok(st.trail, 'drawn from the first second');
+  assert.deepEqual(st.trail.cells, s.story.route.slice(0, st.trail.end + 1));
+  assert.deepEqual(st.trail.cells[st.trail.end], { x: 40, y: G + 1, z: 83 }, 'it ends in front of the rubble');
+  // the mouth's step of the walk, ringed big at about head height over it
+  assert.deepEqual(st.ring, { x: 40.5, y: G + 1 + 1.1, z: 70.5, kind: 'point', r: 2.2, min: 34, sight: true });
+  // a pit's mouth: the walk goes down into it, the ring stays over the hole at the meadow's height
+  s.places.mine.mouth = { x: 40, y: G + 4, z: 70 };
+  s.standAt(62.5, 64.5);
+  await run(s, 3.5);
+  assert.equal(st.ring.y, G + 5 + 1.1);
+  s.places.mine.mouth = { x: 40, y: G, z: 70 };
+  const id = st.trail.id;
+  // walking along it: the same line, the same ring
+  s.standAt(55.5, 64.5);
+  await run(s, 1);
+  assert.equal(st.trail.id, id, 'following it does not redraw it');
+  assert.equal(st.ring.kind, 'point');
+  // close to the mouth (still on the meadow, six blocks short of it along the walk): the ring moves on to
+  // the doorway (the lower block of rubble)
+  s.standAt(41.5, 64.5);
+  await run(s, 0.5);
+  assert.deepEqual(ring(s), ['block', 40, G + 1, 84, 0]);
+  s.standAt(40.5, 68.5);
+  await run(s, 0.5);
+  assert.deepEqual(ring(s), ['block', 40, G + 1, 84, 0]);
+  assert.equal(st.trail.id, id);
+  // at the doorway the line is gone; the rubble is the step
+  s.standAt(40.5, 81.5);
+  await run(s, 0.1);
+  assert.equal(line(s), 'rubble');
+  assert.equal(st.trail, null);
+  assert.ok(walk.length > 40);
+});
+
+test('stray a few blocks off the red line and it is found again from where you are', async () => {
+  const s = setup();
+  mineWalk(s);
+  await boot(s);
+  afterTwo(s);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  await run(s, 0.2);
+  const st = s.story.state, id = st.trail.id;
+  s.standAt(60.5, 64.5 - STORY.path.offRoute - 1.5);
+  await run(s, 0.6);
+  assert.equal(st.trail.id, id, 'a moment off it is nothing');
+  await until(s, () => st.trail && st.trail.id !== id, STORY.path.offFor + STORY.path.rerouteEvery + 2);
+  const first = st.trail.cells[0];
+  assert.ok(Math.hypot(first.x + 0.5 - 60.5, first.z + 0.5 - (64.5 - STORY.path.offRoute - 1.5)) <= 1.5, 'it starts at your feet: ' + JSON.stringify(first));
+  assert.deepEqual(st.trail.cells[st.trail.end], { x: 40, y: G + 1, z: 83 }, 'and still ends at the doorway');
+});
+
+test('a house built across the old walk: the red line goes round it, out of its doorway, and you come back in facing that doorway', async () => {
+  const s = setup();
+  const walk = mineWalk(s);
+  // your house stands on the walk (z 64): outer x 50..54, z 62..66, its doorway in the south wall
+  const o = { x0: 50, z0: 62 };
+  for (let y = G + 1; y <= G + 2; y++) for (let z = o.z0; z <= o.z0 + 4; z++) for (let x = o.x0; x <= o.x0 + 4; x++) {
+    const edge = x === o.x0 || x === o.x0 + 4 || z === o.z0 || z === o.z0 + 4;
+    if (edge && !(x === o.x0 + 2 && z === o.z0 + 4)) s.world.setRaw(x, y, z, ID('oak_planks'));
+  }
+  for (let z = o.z0; z <= o.z0 + 4; z++) for (let x = o.x0; x <= o.x0 + 4; x++) s.world.setRaw(x, G + 3, z, ID('oak_planks'));
+  await boot(s);
+  afterTwo(s);
+  // you were inside it, by its east wall (the walk runs on through the wall beside you), when you last left
+  // the island
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  s.standAt(53.5, 64.5);
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  assert.ok(Math.hypot(s.body.pos.x - 53.5, s.body.pos.z - 64.5) < 0.01, 'back in where you were');
+  // facing the doorway (south), not the wall the old walk runs through (west)
+  const fx = -Math.sin(s.me.yaw), fz = -Math.cos(s.me.yaw);
+  assert.ok(fz > 0.5, 'facing out of the doorway: ' + fx.toFixed(2) + ', ' + fz.toFixed(2));
+  await until(s, () => s.story.state.trail, 5);
+  const cells = s.story.state.trail.cells;
+  for (const c of cells) assert.ok(s.world.get(c.x, c.y, c.z) === 0 || walkAt(walk, c) >= walkAt(walk, { x: 40, z: 84 }), 'never through a wall: ' + JSON.stringify(c));
+  assert.ok(cells.some(c => c.x === 52 && c.z === 66), 'out through the doorway');
+  assert.ok(cells.every(c => !(c.x >= 50 && c.x <= 54 && c.z === 64 && (c.x === 50 || c.x === 54))), 'not through the east or west wall');
+});
+
+test('the red line in chapter 1 leads to the tree while you walk there, and in the night back to your house', async () => {
+  const s = setup();
+  await boot(s);
+  await run(s, 0.1);
+  await intoChapter(s);
+  await until(s, () => s.story.state.trail, 5);
+  const st = s.story.state;
+  assert.equal(line(s), 'walk');
+  const end = st.trail.cells[st.trail.end];
+  assert.ok(Math.max(Math.abs(end.x - 70), Math.abs(end.z - 52)) <= 2, 'to the tree');
+  s.standAt(70.5, 54.5);
+  await run(s, 0.2);
+  assert.equal(line(s), 'trunk');
+  assert.equal(st.trail, null, 'at the tree: the ring, not the line');
+
+  // chapter 4: far from your house the way back is drawn; home again, it goes; and never in the office
+  const t = setup();
+  await litHome(t);
+  take(t, 'wood_sword');
+  await run(t, 0.1);
+  assert.equal(t.story.state.trail, null, 'by your house: no line');
+  t.standAt(AT_HOME.x + STORY.houseCall + 6, AT_HOME.z);
+  await until(t, () => t.story.state.trail, 5);
+  assert.deepEqual(t.story.state.trail.cells, t.story.route);
+  t.standAt(DOOR.x + 2.5, DOOR.z + 0.5);
+  await run(t, 0.5);
+  assert.equal(t.story.state.trail, null, 'home again');
+  t.standAt(AT_HOME.x + STORY.houseCall + 6, AT_HOME.z);
+  await until(t, () => t.story.state.trail, 5);
+  t.story.debug.goal();
+  await run(t, 0.1);
+  assert.equal(t.story.state.trail, null, 'the chapter is over: gone');
+  await outOfChapter(t, 5);
+  assert.equal(t.story.state.trail, null, 'in the office: nothing');
+});
+
+test('a walk that could not be found all the way: the red line leaves out the stretch no one can walk', async () => {
+  const s = setup();
+  mineWalk(s);
+  // a wall of stone across the walk the whole height of the island, between x 50 and 52 (no way round
+  // within the search: the walk is cut)
+  for (let z = 0; z < 128; z++) for (let y = G + 1; y < 48; y++) s.world.setRaw(51, y, z, ID('stone'));
+  await boot(s);
+  afterTwo(s);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  s.standAt(60.5, 58.5);                     // off the walk, east of the wall
+  await run(s, 0.1);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  await until(s, () => s.story.state.trail, 30);
+  const cells = s.story.state.trail.cells;
+  for (const c of cells) assert.ok(s.world.get(c.x, c.y, c.z) === 0 && s.world.get(c.x, c.y + 1, c.z) === 0, 'nothing drawn in the wall: ' + JSON.stringify(c));
+  assert.ok(cells.some(c => c.x < 51) && cells.some(c => c.x > 51), 'the line goes on beyond the wall, with the stretch through it left out');
 });
