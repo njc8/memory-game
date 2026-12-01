@@ -46,8 +46,10 @@ export const CHAPTERS = [
     goal: 'Make it through the night.', thought: 'I wasn\'t scared of this before.',
     // The shredding again, then Sync: "The progress bar runs backwards to zero and keeps going."
     office: { offer: 'shred', offerAt: 2, want: 'sync', wantFrom: 3, wantAt: 7, task: /sync|progress|wait/i, into: 3, min: 8, max: 16 },
-    // from just before sunset to dawn in about a minute (docs/STORY.md: "shortened to about a minute")
-    time: { t: 0.655, dawn: 0.96, seconds: 60 },
+    // The fight (docs/STORY.md "The night (chapter 4)"): from just before sunset the sky falls to deep
+    // night in `fall` seconds and holds there, the moon near its height (`hold`), until the four tallies
+    // are full; then the sun comes up in about `rise` seconds (`dawn` is where the day's dawn begins).
+    time: { t: 0.655, hold: 0.8, dawn: 0.96, fall: 25, rise: 12 },
   },
   {
     n: 5, gives: 'wonder', window: 'final',
@@ -152,6 +154,9 @@ export const STORY = {
   fillSplash: 1.2, placeRing: 0.6,
   // chapter 4: the painted path leads back to the house's door once you have wandered this far from it
   houseCall: 24,
+  // chapter 4: the horde comes when the wooden sword is first held, or this many seconds in if it never is
+  // (how many come and how many it takes are FIGHT in src/story/fight.js)
+  fightLate: 25,
   // the step line (docs/STORY.md "Help that is always there"; the sentences are src/story/steps.js's): it
   // breathes and its ring grows once the same step has gone this many seconds without getting anywhere.
   // `default` for every step, then '<chapter>:<step id>' for the ones that take longer by nature.

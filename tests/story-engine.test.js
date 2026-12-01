@@ -683,7 +683,7 @@ test('chapter 2 ends with the pickaxe in your hand, not just remembered', async 
   await until(s, () => s.story.state.thought === 'I used to be good at this.', 5);
 });
 
-test('chapter 4: two seconds of black, then the night, which lasts about a minute', async () => {
+test('chapter 4 opens on two seconds of black, and then it is dusk on the island', async () => {
   const s = setup();
   await boot(s);
   s.story.debug.goto(4);
@@ -704,28 +704,8 @@ test('chapter 4: two seconds of black, then the night, which lasts about a minut
   assert.deepEqual([s.rec.fireflies, s.rec.wallGlow, s.rec.drips], [1, 1, 1]);
   assert.equal(calls(s, 'lamp').length, 0, 'no flicker: everything goes at once');
   await intoChapter(s);
-  assert.ok(Math.abs(s.game.time.t - CHAPTERS[4].time.t) < 0.01);
-  const took = await until(s, () => step(s) === 'thought', 120, 0.1);
-  assert.ok(took > 50 && took < 75, 'the night took ' + took.toFixed(1) + ' s');
-  await until(s, () => s.story.state.thought === 'I wasn\'t scared of this before.', 5);
-  assert.equal(s.game.time.speed, 1);
-});
-
-test('chapter 4: losing the thread just before dawn, the chapter ends when you wake', async () => {
-  const s = setup();
-  await boot(s);
-  s.story.debug.goto(4);
-  await intoChapter(s);
-  await until(s, () => s.game.time.t > 0.94, 120, 0.1);
-  s.me.dead = true; s.game.mode = 'dead';
-  await run(s, 5);
-  assert.equal(step(s), 'play', 'nothing moves while you are gone');
-  s.game.mode = 'play';
-  await run(s, 3, 0.1);
-  assert.equal(step(s), 'play', 'still night');
-  await until(s, () => s.game.time.phase() === 'dawn', 20, 0.1);
-  s.me.dead = false;
-  await until(s, () => step(s) === 'thought', 3);
+  assert.ok(Math.abs(s.game.time.t - CHAPTERS[4].time.t) < 0.01, 'just before sunset');
+  assert.equal(s.story.state.goal, 'Make it through the night.');
 });
 
 test('chapter 5 and the ending: the chest, the window that will not close, the meadow at golden hour', async () => {
@@ -1606,4 +1586,179 @@ test('the old chest broken with the torch still in it: the torch is yours anyway
   assert.equal(b.game.authority.chestTake('local', HOUSE.chest.x, HOUSE.chest.y, HOUSE.chest.z, 'torch'), true);
   assert.equal(b.game.authority.breakBlock('local', HOUSE.chest.x, HOUSE.chest.y, HOUSE.chest.z), true);
   assert.equal(b.rec.calls.filter(c => c[0] === 'collect').length, 0);
+});
+
+// One monster goes down (lane E2's entity:died): `by` is the player's id only when their own hit beat it.
+const down = (s, type, n = 1, by = 'local') => { for (let i = 0; i < n; i++) s.bus.emit('entity:died', { id: 'm' + Math.random(), type, by, x: 30, y: G + 1, z: 40 }); };
+const tallies = s => (s.story.state.tallies ? s.story.state.tallies.map(t => t.n).join(' ') : null);
+const hordes = s => calls(s, 'horde').map(c => (c[1] ? c[1].types.join('+') : 'off'));
+async function intoFight(s) {
+  await boot(s);
+  afterTwo(s);
+  s.story.debug.goto(4);
+  await intoChapter(s);
+  await run(s, 0.1);
+}
+
+test('chapter 4, the fight: the sword brings the horde, your own hits fill the tallies, a full kind stops coming', async () => {
+  const s = setup();
+  await intoFight(s);
+  const st = s.story.state;
+  assert.equal(line(s), 'sword');
+  assert.deepEqual([st.stepLine.text, st.stepLine.keys], ['Press E, then click the wooden sword.', ['E']]);
+  assert.equal(st.satchelRing, 'wood_sword');
+  assert.deepEqual([st.ring, st.tallies], [null, null]);
+  await run(s, 3);
+  assert.equal(calls(s, 'horde').length, 0, 'nothing comes before you have the sword');
+  // made: it is in your hand, and they come
+  s.hold('wood_sword');
+  await run(s, 0.1);
+  assert.deepEqual(calls(s, 'horde'), [['horde', { types: ['zombie', 'skeleton', 'spider', 'blot'], alive: FIGHT.alive, around: { x: 30.5, z: 30.5 }, ring: [9, 20], twoHits: true }]],
+    'round the middle of the house, every kind, two hits each');
+  assert.equal(tallies(s), '0 0 0 0');
+  assert.deepEqual(st.tallies.map(t => [t.type, t.of]), FIGHT.kinds.map(k => [k, FIGHT.each]));
+  assert.equal(line(s), 'fight');
+  assert.equal(st.stepLine.text, 'Hold the sword and left click the monsters.');
+  assert.deepEqual([st.ring, st.satchelRing], [null, null], 'no ring during the fight');
+  assert.equal(s.story.debug.facts.swordHeld, true);
+  // only a monster you beat yourself counts
+  down(s, 'zombie');
+  assert.equal(tallies(s), '1 0 0 0');
+  down(s, 'blot', 1, null);                               // it burst by itself
+  down(s, 'spider', 1, 'someone else');
+  down(s, 'sheep');                                       // not one of the four
+  assert.equal(tallies(s), '1 0 0 0');
+  down(s, 'skeleton', 3); down(s, 'spider', 2); down(s, 'blot');
+  assert.equal(tallies(s), '1 3 2 1');
+  assert.equal(calls(s, 'horde').length, 1, 'the horde is not asked again for every stroke');
+  // a kind whose tally is full stops coming
+  down(s, 'zombie', FIGHT.each - 1);
+  assert.equal(tallies(s), '10 3 2 1');
+  assert.deepEqual(hordes(s), ['zombie+skeleton+spider+blot', 'skeleton+spider+blot']);
+  down(s, 'zombie', 2);
+  assert.equal(tallies(s), '10 3 2 1', 'a full tally takes no more strokes');
+  down(s, 'blot', FIGHT.each - 1);
+  assert.deepEqual(hordes(s).pop(), 'skeleton+spider');
+  assert.equal(step(s), 'play');
+});
+
+test('the night does not end by itself: the moon holds until all four tallies are full, then the sun comes up fast', async () => {
+  const s = setup();
+  await intoFight(s);
+  const T = s.game.time, c = CHAPTERS[4].time, st = s.story.state;
+  s.hold('wood_sword');
+  // dusk falls to deep night in about 25 s, and stays there
+  const fell = await until(s, () => T.speed === 0, 60, 0.1);
+  assert.ok(Math.abs(fell - c.fall) < 2, 'night fell in ' + fell.toFixed(1) + ' s');
+  assert.ok(Math.abs(T.t - c.hold) < 0.01 && T.phase() === 'night');
+  await run(s, 120, 0.25);
+  assert.ok(Math.abs(T.t - c.hold) < 0.01, 'two minutes on, the moon has not moved');
+  assert.equal(step(s), 'play');
+  assert.equal(line(s), 'fight pulse', 'nothing beaten for a long while: the line breathes');
+  down(s, 'zombie');
+  await run(s, 0.1);
+  assert.equal(line(s), 'fight', 'a stroke is getting somewhere');
+  // you fall: nothing moves while you are gone, and you wake with the tallies as they were
+  down(s, 'skeleton', 4);
+  s.me.dead = true; s.game.mode = 'dead';
+  await run(s, 20);
+  s.me.dead = false; s.game.mode = 'play';
+  await run(s, 0.5);
+  assert.equal(tallies(s), '1 4 0 0');
+  assert.equal(step(s), 'play');
+  assert.equal(T.speed, 0);
+  // the last strokes: the horde is called off and the sun comes up
+  for (const k of FIGHT.kinds) down(s, k, FIGHT.each);
+  assert.equal(tallies(s), '10 10 10 10');
+  assert.equal(hordes(s).pop(), 'off');
+  assert.equal(calls(s, 'horde').filter(h => h[1] === null).length, 1);
+  await run(s, 0.1);
+  assert.ok(T.speed > 4, 'the sky runs at ' + T.speed.toFixed(1));
+  assert.equal(line(s), 'fight done', 'the last step stays, ticked, while the sun comes up');
+  assert.equal(tallies(s), '10 10 10 10', 'and the four full tallies with it');
+  const rose = await until(s, () => step(s) === 'thought', 30, 0.1);
+  assert.ok(Math.abs(rose - c.rise) < 2, 'dawn came in ' + rose.toFixed(1) + ' s');
+  assert.equal(T.phase(), 'dawn');
+  assert.equal(st.stepLine, null);
+  await until(s, () => st.thought === 'I wasn\'t scared of this before.', 5);
+  assert.equal(tallies(s), '10 10 10 10', 'still there under the struck goal');
+  // the sun keeps coming up through the thought, so whatever is left dissolves in the light
+  await until(s, () => T.t < 0.5 && T.speed === 1, 10, 0.1);
+  await outOfChapter(s, 5);
+  assert.equal(st.tallies, null);
+  assert.equal(T.speed, 1);
+  assert.equal(calls(s, 'horde').filter(h => h[1] === null).length, 1, 'called off once');
+});
+
+test('the horde comes after 25 s whether you made the sword or not, and the line still asks for it', async () => {
+  const s = setup();
+  await intoFight(s);
+  await run(s, STORY.fightLate - 1);
+  assert.equal(calls(s, 'horde').length, 0);
+  await run(s, 1.5);
+  assert.equal(hordes(s).join(), 'zombie+skeleton+spider+blot');
+  assert.equal(tallies(s), '0 0 0 0');
+  assert.equal(line(s), 'sword pulse', 'no sword yet: it still says how to make one');
+  assert.equal(s.story.state.satchelRing, 'wood_sword');
+  // falling at the very end: the chapter ends when you wake, in the morning
+  for (const k of FIGHT.kinds) down(s, k, FIGHT.each);
+  await until(s, () => s.game.time.t > 0.94, 30, 0.1);
+  s.me.dead = true; s.game.mode = 'dead';
+  await run(s, 5);
+  assert.equal(step(s), 'play', 'nothing moves while you are gone');
+  s.game.mode = 'play';
+  await until(s, () => s.game.time.phase() === 'dawn' || s.game.time.t < 0.5, 20, 0.1);
+  await run(s, 0.5);
+  assert.equal(step(s), 'play', 'the sun is up, but you are still down');
+  s.me.dead = false;
+  await until(s, () => step(s) === 'thought', 3);
+});
+
+test('wandering far from the house in the fight paints the way back to its door', async () => {
+  const s = setup();
+  await intoFight(s);
+  s.standAt(38.5, 30.5);                                 // (this island's yard is a long way off; the real one is by the house)
+  await run(s, 1);
+  assert.equal(s.story.debug.route, null, 'by the house: no path');
+  s.standAt(30.5 + STORY.houseCall + 6, 30.5);
+  await until(s, () => s.story.debug.route && s.story.debug.route.ready, 5);
+  assert.equal(s.story.debug.route.key, 'house');
+  assert.deepEqual(s.story.debug.route.targets.map(c => [c.x, c.z]), [[HOUSE.door.x, HOUSE.door.z]]);
+  s.standAt(36.5, 30.5);
+  await run(s, 0.5);
+  assert.equal(s.story.debug.route, null, 'back at the door: it goes');
+});
+
+test('a save from the middle of the fight resumes chapter 4 with its strokes', async () => {
+  const s = setup();
+  await intoFight(s);
+  s.hold('wood_sword');
+  await run(s, 0.1);
+  down(s, 'zombie', FIGHT.each); down(s, 'spider', 4);
+  const saved = JSON.parse(JSON.stringify(s.story.toJSON()));
+  assert.equal(saved.chapter, 4);
+  assert.deepEqual(saved.track.tally, { zombie: 10, skeleton: 0, spider: 4, blot: 0 });
+
+  const t = setup();
+  assert.equal(t.story.fromJSON(saved), true);
+  await run(t, 0.1);
+  assert.equal(step(t), 'office', 'at the start of the chapter: its office stretch');
+  afterTwo(t);
+  await intoChapter(t);
+  t.hold('wood_sword');
+  await run(t, 0.2);
+  assert.equal(tallies(t), '10 0 4 0');
+  assert.equal(hordes(t).join(), 'skeleton+spider+blot', 'the zombies are done with');
+  // a fresh story reaching chapter 4 starts from nothing, whatever an earlier fight left
+  const u = setup();
+  await intoFight(u);
+  u.hold('wood_sword');
+  await run(u, 0.1);
+  down(u, 'blot', 3);
+  u.story.debug.goal();
+  await outOfChapter(u, 5);
+  assert.equal(calls(u, 'horde').pop()[1], null, 'the debug hook calls the horde off');
+  assert.equal(u.story.state.tallies, null);
+  assert.equal(u.game.time.speed, 1);
+  assert.deepEqual(u.story.toJSON().track.tally, { zombie: 0, skeleton: 0, spider: 0, blot: 3 }, 'the strokes stay in the save');
 });

@@ -41,6 +41,7 @@ import { BLOCK, BLOCKS } from '../world/blocks.js';
 import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell } from './route.js';
 import { ARRIVALS } from './arrivals.js';
 import { currentStep, satchelRingFor, PLANKS } from './steps.js';
+import { FIGHT, createTally } from './fight.js';
 import { OPENING, lineFor } from './office-words.js';
 
 export { ITEM_IDS } from './triggers.js';
@@ -70,6 +71,7 @@ export function createStory(game, places = game.places) {
   const haunt = () => (game.office && game.office.haunt) || null;
   const walker = () => game.walker || null;
   const ui = () => game.officeUi || null;       // the office's words on screen (src/ui/office-ui.js)
+  const entities = () => game.entities || null;
   const audio = () => game.audio;
 
   const state = {
@@ -366,21 +368,34 @@ export function createStory(game, places = game.places) {
     if (!T || !c) return;
     T.speed = 1;
     if (ch === 1) T.t = c.t;
-    else if (ch === 4) { T.t = c.t; T.speed = nightSpeed(); }
+    else if (ch === 4) { T.t = c.t; T.speed = nightSpeed(); sunrise = 0; }
     else if (ch === 5) { if (c.nextDay && T.t > 0.5) T.day += 1; T.t = c.t; }
     else T.t = Math.min(c.max, Math.max(c.t, T.t));      // later that day, never past the chapter's hours
   }
+  // chapter 4: dusk falls to deep night in `fall` seconds
   const nightSpeed = () => {
     const c = CHAPTERS[4].time, len = (game.time && game.time.length) || 450;
-    return ((c.dawn - c.t) * len) / c.seconds;
+    return ((c.hold - c.t) * len) / c.fall;
   };
+  let sunrise = 0;      // chapter 4: the speed the sky runs at once every tally is full
   function holdTime(ch) {
     const T = game.time;
     if (!T) return;
     if (ch === 3) {
       const c = CHAPTERS[3].time;
       if (T.t >= c.holdFrom && T.t < 0.9) T.speed = Math.max(0, Math.min(1, (c.holdAt - T.t) / (c.holdAt - c.holdFrom)));
-    } else if (ch === 4 && dawn.reachedDawn && T.speed !== 1) T.speed = 1;
+    } else if (ch === 4) {
+      // The night does not end by itself: the moon holds at its height until all four tallies are full.
+      // Then the sun comes up fast, and keeps coming until it is morning, so whatever is left dissolves in
+      // the light while the thought is on screen.
+      const c = CHAPTERS[4].time, len = T.length || 450;
+      if (T.t < 0.5) { if (T.speed !== 1) T.speed = 1; }
+      else if (tally.done) {
+        if (!sunrise) sunrise = Math.max(1, ((c.dawn - Math.min(T.t, c.hold)) * len) / c.rise);
+        T.speed = sunrise;
+      } else if (T.t >= c.hold) T.speed = 0;
+      else T.speed = nightSpeed();
+    }
   }
 
   // ---------------------------------------------------------------- the opening
@@ -441,6 +456,7 @@ export function createStory(game, places = game.places) {
     officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false;
     breakAt = -1; stood = false; reached = false; errandAt = -1; tasksDone = 0;
     offered = false; wanted = false; wantDue = 0;
+    if (ch === 4 && !restored) { tally.fromJSON(null); strokes = 0; }      // (a save or a debug jump keeps its strokes)
     flip('office');
     stage(ch - 1);
     if (standing()) poke(walker, 'sitDown');
@@ -591,13 +607,19 @@ export function createStory(game, places = game.places) {
     if (!planned) { planned = true; planRoute(ch, p); }
     hint(ch, p);
     if (ch === 3) setSketch(sketchOpen.length > 0);
-    if (ch === 4) houseCall(p);
+    if (ch === 4) {
+      // they come when you first hold the kid's sword, or after a while whether you made it or not
+      if (!fightOn && (facts.swordHeld || playTime >= STORY.fightLate)) startFight();
+      houseCall(p);
+    }
     updatePath(dt, p);
   }
-  // No longer playing (the goal is met, a new part begins, the story is over): the hints and the sketch go.
+  // No longer playing (the goal is met, a new part begins, the story is over): the hints and the sketch go,
+  // and a horde that is still out is called off.
   function leavePlay() {
     clearHints();
     setSketch(false);
+    endFight();
   }
 
   // ---------------------------------------------------------------- the step line, the ring, the satchel ring
@@ -630,6 +652,10 @@ export function createStory(game, places = game.places) {
       f.chestOpen = chestOpenAt(h && h.chest);
       f.torchTaken = torchTaken || remembers('torch');
       f.torchInside = houseLit;
+    } else if (ch === 4) {
+      f.swordHeld = !!held && held.endsWith('_sword');
+      f.tallies = fightOn || tally.done ? tally.list() : undefined;
+      f.fightDone = tally.done;
     }
     return f;
   }
@@ -687,8 +713,8 @@ export function createStory(game, places = game.places) {
     const want = satchelRingFor(ch, step, facts);
     if (state.satchelRing !== want) state.satchelRing = want;
   }
-  // What counts as getting somewhere on a step that has no count of its own.
-  const progress = () => 0;
+  // What counts as getting somewhere on a step that has no count of its own: in the fight, another stroke.
+  const progress = ch => (ch === 4 ? strokes : 0);
   function clearHints() {
     state.stepLine = null; state.ring = null; state.satchelRing = null;
     facts = null; stepKey = '';
@@ -700,7 +726,6 @@ export function createStory(game, places = game.places) {
     route = null;
     bus.emit('story:goal', { chapter: ch, text: state.goal, done: true });
     run(async () => {
-      if (ch === 4 && game.time) game.time.speed = 1;
       await wait(STORY.thoughtDelay);
       const text = CHAPTERS[ch].thought;
       if (text) {
@@ -710,7 +735,7 @@ export function createStory(game, places = game.places) {
         state.thought = '';
         await wait(STORY.thoughtGap);
       } else await wait(STORY.wonder);
-      state.goal = ''; state.goalDone = false;
+      state.goal = ''; state.goalDone = false; state.tallies = null;
       if (ch >= LAST_CHAPTER) { await ending(); return; }
       setStep('leave');
       await cue(desktop, 'autoClose', [], 3);
@@ -722,7 +747,8 @@ export function createStory(game, places = game.places) {
       await cue(cinema, 'pullOut', [STORY.pullOut], STORY.pullOut);
       begin(ch + 1, false);
     }, () => {
-      state.thought = ''; state.goal = '';
+      state.thought = ''; state.goal = ''; state.tallies = null;
+      if (game.time) game.time.speed = 1;
       if (ch >= LAST_CHAPTER) freeNow(); else { flip('office'); begin(ch + 1, false); }
     });
   }
@@ -830,6 +856,39 @@ export function createStory(game, places = game.places) {
   function chestTaken(e) {
     if (!e || !isMe(e.by)) return;
     if (e.key === 'torch' && house() && sameCell(house().chest, e)) torchTaken = true;
+  }
+
+  // ---------------------------------------------------------------- the fight (chapter 4)
+  // Lots of monsters come in the night, and the night lasts until ten of each kind are beaten (the numbers
+  // and the tally are lane J's fight.js; the horde is lane E2's game.entities.horde). The horde is kept to
+  // the kinds whose tally is not full yet; when the last tally fills it is called off and the sun comes up
+  // (holdTime). Only a monster you beat yourself counts. The tally is kept if you fall, and in a save.
+  const tally = createTally();
+  let fightOn = false, hordeOut = false, strokes = 0;
+  function callHorde() {
+    const left = tally.left(), c = houseCentre();
+    if (!left.length) { if (hordeOut) { hordeOut = false; poke(entities, 'horde', null); } return; }
+    hordeOut = true;
+    poke(entities, 'horde', { types: left, alive: FIGHT.alive, around: { x: c.x, z: c.z }, ring: [FIGHT.ring[0], FIGHT.ring[1]], twoHits: true });
+  }
+  function startFight() {
+    if (fightOn) return;
+    fightOn = true;
+    state.tallies = tally.list();
+    callHorde();
+  }
+  function endFight() {
+    fightOn = false;
+    if (hordeOut) { hordeOut = false; poke(entities, 'horde', null); }
+  }
+  // entity:died {type, by}: a stroke when it was the player's own hit; a kind whose tally is full stops coming
+  function monsterDown(e) {
+    if (!e || !fightOn || state.chapter !== 4 || state.step !== 'play') return;
+    const p = me(), kinds = tally.left().length;
+    if (!p || !tally.count(e.type, e.by, p.id)) return;
+    strokes++;
+    state.tallies = tally.list();
+    if (tally.left().length !== kinds) callHorde();
   }
 
   // chapter 4: wander far from the house and the path leads back to its door
@@ -1055,6 +1114,7 @@ export function createStory(game, places = game.places) {
       if (!isMe(e.by) || !inGame()) return;
       for (const id of itemsForHarvest(e.id, e.harvest)) if (open(id)) tick(id);
     }),
+    bus.on('entity:died', monsterDown),
     bus.on('chest:changed', chestTouched),
     bus.on('chest:taken', chestTaken),
     bus.on('block:placed', e => {
@@ -1108,6 +1168,7 @@ export function createStory(game, places = game.places) {
         items: JSON.parse(JSON.stringify(state.items)),
         track: {
           gamePos: gamePos ? { ...gamePos } : null,
+          tally: tally.toJSON(),
           sunset: sunset.toJSON(), night: night.toJSON(),
         },
       };
@@ -1126,6 +1187,7 @@ export function createStory(game, places = game.places) {
       const t = o.track || {};
       const g = t.gamePos;
       gamePos = g && finite(g.x, g.y, g.z) ? { x: g.x, y: g.y, z: g.z, yaw: Number.isFinite(g.yaw) ? g.yaw : 0, pitch: Number.isFinite(g.pitch) ? g.pitch : 0 } : null;
+      tally.fromJSON(t.tally); strokes = 0;
       sunset.fromJSON(t.sunset); night.fromJSON(t.night); dive.reset();
       if (ch >= FREE) {
         const spot = deskSpot();
