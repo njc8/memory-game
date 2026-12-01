@@ -32,9 +32,10 @@
 // waits on you: it plays the same for someone who never left the chair, and Play pulls you in after
 // STORY.autoPlay.
 //
-// In the island it sets, besides the state above: the horde of the fight (game.entities.horde, lane E2)
-// round your home (the house you built and lit in chapter 3), the time of day each chapter is played at,
-// and the painted path to where each one leads.
+// In the island it sets, besides the state above: game.sketch (chapter 3's plan of your house, for lane P's
+// clicks and the pencil outlines: see "your own house" below; null otherwise), the horde of the fight
+// (game.entities.horde, lane E2) round your home (the house you built and lit in chapter 3), the time of day
+// each chapter is played at, and the painted path to where each one leads.
 //
 // The story owns the layer flip (game.layer = l; renderer.setLayer(l)) and the player's place in the
 // island: it remembers where you were in the game and puts you back there on each way in (the yard,
@@ -56,12 +57,12 @@ import { CHAPTERS, LAST_CHAPTER, FREE, STORY } from './chapters.js';
 import {
   ITEM_IDS, LOGS, itemForKey, itemsForHarvest, houseCluster, prettyRow, onTower, onMountain, dugDown, farFrom,
   naturalSurface, createSunsetWatch, createNightWatch, createDiveWatch, createDawnWatch,
-  rememberedLog, holdsPickaxe, foundShine, placedLights, sheltered, houseClusterBox, placedCentre,
+  rememberedLog, holdsPickaxe, foundShine, placedLights, lightIds, emptyCells, insideBox,
 } from './triggers.js';
 import { BLOCK, BLOCKS } from '../world/blocks.js';
 import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell } from './route.js';
 import { ARRIVALS } from './arrivals.js';
-import { currentStep, satchelRingFor, PLANKS } from './steps.js';
+import { currentStep, satchelRingFor } from './steps.js';
 import { FIGHT, createTally } from './fight.js';
 import { OPENING, lineFor, WORK, workLine } from './office-words.js';
 import { todoLine } from '../office/desktop-words.js';
@@ -376,7 +377,8 @@ export function createStory(game, places = game.places) {
   function chapterAim(ch, at) {
     try {
       if (ch === 1 && gamePos) return nearestTree(world, at, { radius: 32 });
-      if (ch === 3) return isCell(P.oldChest) ? P.oldChest : null;
+      // chapter 3: the plan of your house in the yard (else the old chest)
+      if (ch === 3) return plan && plan.centre ? { x: plan.centre.x - 0.5, y: plan.centre.y, z: plan.centre.z - 0.5 } : isCell(P.oldChest) ? P.oldChest : null;
       if (ch === 5) {
         const walk = mineWalk();
         if (walk) { const n = nearestOnRoute(walk, at, 0); return walk[Math.min(walk.length - 1, Math.max(0, n.i) + STORY.aimAhead)]; }
@@ -680,7 +682,7 @@ export function createStory(game, places = game.places) {
     playTime = 0; planned = false; forceGoal = false; route = null;
     stepKey = ''; stepSince = 0; tree = null; nearTree = false; swordSeen = false;
     lookChests();
-    if (ch === 3) { planks(); lookAround(); }
+    if (ch === 3) { torchNet(); houseDirty = true; lookHouse(); leg3 = null; refusedAt = -Infinity; setSketch(!!plan); }
     if (ch === 4) dawn.fromJSON(null);
     if (ch === 5) { inMine = false; atChest = false; }
     setGoal(CHAPTERS[ch].goal);
@@ -689,7 +691,11 @@ export function createStory(game, places = game.places) {
     if (forceGoal) return true;
     if (ch === 1) return rememberedLog(p);
     if (ch === 2) return holdsPickaxe(p);
-    if (ch === 3) { if (lit) home = { x: lit.x, y: lit.y, z: lit.z }; return !!lit; }   // a light of yours, sheltered: home
+    if (ch === 3) {                     // every outline filled, and a light of yours in the room: home
+      const done = outlines().length === 0 && !!lit;
+      if (done) home = { x: lit.x, y: lit.y, z: lit.z };
+      return done;
+    }
     if (ch === 4) { const T = game.time; return !!T && dawn.step({ t: T.t, phase: T.phase(), alive: !p.dead }); }
     if (ch === 5) return foundShine(p);
     return false;
@@ -703,6 +709,7 @@ export function createStory(game, places = game.places) {
     if (!p.dead && goalMet(ch, p)) { finishChapter(ch); return; }
     if (!planned) { planned = true; planRoute(ch, p); }
     hint(ch, p);
+    if (ch === 3 && leg3 !== legOf3()) planRoute(ch, p);   // the house, the old chest, the house again
     if (ch === 4) {
       // they come when you first hold the kid's sword, or after a while whether you made it or not
       if (!fightOn && (facts.swordHeld || playTime >= STORY.fightLate)) startFight();
@@ -714,6 +721,7 @@ export function createStory(game, places = game.places) {
   // that is still out is called off.
   function leavePlay() {
     clearHints();
+    setSketch(false);
     endFight();
   }
 
@@ -742,12 +750,12 @@ export function createStory(game, places = game.places) {
       nearTree = d <= (nearTree ? STORY.treeFar : STORY.treeNear);
       f.nearTree = nearTree;
     } else if (ch === 3) {
-      f.built = !!build;
+      f.planLeft = outlines().length;
+      f.planTotal = plan ? plan.cells.length : 0;
       f.chestOpen = chestOpenAt(P.oldChest);
       // the torch has left the kid's chest (taken, or handed over when the chest was broken). Not "a torch is
       // remembered": remembering comes in groups in this game, and says nothing about the chest
       f.torchTaken = !keeps[0];
-      f.torchPlaced = torchPlaced;
       f.lit = !!lit;
     } else if (ch === 4) {
       f.swordHeld = !!held && held.endsWith('_sword');
@@ -789,11 +797,12 @@ export function createStory(game, places = game.places) {
   function ringOf(ch, step, p) {
     const id = step.instead || step.id;
     if (ch === 1) return cellRing(tree, 'block');
-    // chapter 3: the kid's old chest, then the middle of your house (nothing while you build: it is your
-    // house and your spot)
+    // chapter 3: the nearest outline still empty (of the lowest layer that has any: the house goes up from
+    // the ground), the kid's old chest, then the middle of the room's floor
     if (ch === 3) {
+      if (id === 'build') return cellRing(nearestCell(lowest(outlines()), p), 'cell');
       if (id === 'chest' || id === 'take') return cellRing(P.oldChest, 'block');
-      if (id === 'place' && build && build.mid) return { x: build.mid.x, y: build.mid.y, z: build.mid.z, kind: 'point', r: STORY.placeRing };
+      if (id === 'place' && plan) { const b = plan.inside; return { x: (b.x0 + b.x1 + 1) / 2, y: b.y0, z: (b.z0 + b.z1 + 1) / 2, kind: 'point', r: STORY.placeRing }; }
     }
     if (ch === 5) {
       // the lowest block of rubble still in the doorway; then the kid's chest (nothing while the path or the
@@ -802,6 +811,18 @@ export function createStory(game, places = game.places) {
       if (id === 'chest') return cellRing(P.mine && P.mine.chest, 'block');
     }
     return null;
+  }
+  // The cells of the lowest layer among some cells.
+  const lowest = cells => { let y = Infinity; for (const c of cells) if (c.y < y) y = c.y; return cells.filter(c => c.y === y); };
+  // The nearest of some cells to the player's eye.
+  function nearestCell(cells, p) {
+    const b = p.body.pos, ey = b.y + ((game.config && game.config.player && game.config.player.eye) || 1.62);
+    let best = null, bd = Infinity;
+    for (const c of cells) {
+      const d = (c.x + 0.5 - b.x) ** 2 + (c.y + 0.5 - ey) ** 2 + (c.z + 0.5 - b.z) ** 2;
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
   }
   function setRing(r) {
     const c = state.ring;
@@ -824,7 +845,8 @@ export function createStory(game, places = game.places) {
     // the same step, as far along as it was: its clock runs on; a new step or a new count starts it again
     const key = step.id + '|' + (step.n === null ? progress(ch) : step.n);
     if (key !== stepKey) { stepKey = key; stepSince = playTime; }
-    const pulse = playTime - stepSince >= allowance(ch, step.instead || step.id);
+    // (and for a moment after a block was put down where it may not go: chapter 3's plan)
+    const pulse = playTime - stepSince >= allowance(ch, step.instead || step.id) || playTime - refusedAt < STORY.refusePulse;
     if (!cur || cur.done || cur.id !== step.id || cur.index !== step.index || cur.text !== step.text || cur.n !== step.n || cur.of !== step.of || cur.pulse !== pulse) {
       state.stepLine = { ...step, done: false, pulse };
     }
@@ -888,77 +910,93 @@ export function createStory(game, places = game.places) {
   }
 
   // ---------------------------------------------------------------- your own house (chapter 3)
-  // There is no house on the island: chapter 3 asks you to build a little one of your own, any shape,
-  // anywhere, and light it with the torch from the kid's old chest in the yard (places.oldChest). Your house
-  // is the fullest 7 x 7 x 7 box of 15 or more placed blocks round where you have been placing (triggers.js
-  // houseClusterBox); it is lit when a torch or lantern you placed is sheltered (walls round it and a roof of
-  // yours over it, triggers.js sheltered), whatever order you did things in. That light's cell is your home
-  // from then on, chapter 4's refuge (saved with the story). Looked at again only when a block has changed
-  // somewhere (houseDirty).
-  let houseDirty = true, build = null, lit = null, torchPlaced = false, home = null;
-  const RECENT = 16;
-  const recent = [], fresh = [];      // cells you placed a block in, newest last: the last few, and those not looked at yet
-  function noteBuild(e) {
-    const c = { x: e.x, y: e.y, z: e.z };
-    recent.push(c); if (recent.length > RECENT) recent.shift();
-    fresh.push(c); if (fresh.length > RECENT) fresh.shift();
-  }
+  // There is no house on the island: chapter 3 has you build a new one, block by block, on the plan drawn in
+  // the yard (places.housePlan, gen-story.js placeHousePlan), and light it with the torch from the kid's old
+  // chest (places.oldChest). While the chapter is played, game.sketch is the plan, for lane P's clicks
+  // (src/player/interaction.js) and the pencil outlines (src/render/sketch.js):
+  //   cells()               the outlines still empty, [{x, y, z, id}] in the plan's order (bottom up)
+  //   has(x, y, z)          a cell of the plan that is still empty; constant time
+  //   fill(x, y, z, pid)    build that cell with its own block from the plan, never what is in your hand
+  //                         (remembered for you first if it is not yet), with a splash of paint
+  //   only                  true: a held block goes nowhere but an outline...
+  //   allows(x, y, z, key)  ...but for the torch: once every outline is filled, a torch or lantern may go in
+  //                         the plan's room (and nowhere else)
+  //   refused(x, y, z, key) a block put down where it may not go: the step line breathes its sentence
+  // Breaking is as ever (break an outline's block and its outline comes back). The chapter ends when every
+  // outline is filled and a light you placed stands in the room; that light's cell is your home from then
+  // on, chapter 4's refuge (saved with the story). Filled outlines are ordinary placed blocks, kept in a save
+  // with the world's edits; the empty ones sketch themselves in again when the chapter resumes. An island with
+  // no plan sets no sketch: anything goes, and any light you place ends the chapter. The story looks again
+  // only when a block has changed somewhere (houseDirty).
+  const plan = (() => {
+    const h = P.housePlan, b = h && h.inside;
+    if (!h || !Array.isArray(h.cells) || !b || !finite(b.x0, b.y0, b.z0, b.x1, b.y1, b.z1)) return null;
+    const cells = h.cells.filter(c => isCell(c) && world.inBounds(c.x, c.y, c.z) && BLOCKS[c.id] && BLOCKS[c.id].solid).map(c => ({ x: c.x, y: c.y, z: c.z, id: c.id }));
+    if (!cells.length) return null;
+    return { cells, inside: { ...b }, door: isCell(h.door) ? { ...h.door } : null, centre: isCell(h.centre) ? { ...h.centre } : null };
+  })();
+  const planAt = new Map(plan ? plan.cells.map(c => [world.index(c.x, c.y, c.z), c]) : []);
+  const LIGHTS = lightIds();
+  let houseDirty = true, planLeft = [], lit = null, home = null, refusedAt = -Infinity, leg3 = null;
   function lookHouse() {
     houseDirty = false;
-    build = findBuild();
+    planLeft = plan ? emptyCells(world, plan.cells) : [];
     const lights = placedLights(world);
-    lit = lights.find(L => sheltered(world, L.x, L.y, L.z).ok) || null;
-    torchPlaced = lights.length > 0 && !lit;
+    lit = (plan ? lights.find(L => insideBox(L, plan.inside)) : lights[0]) || null;
   }
-  // A house-sized build stands round the cell it was found at, or (it was broken into, or there was none)
-  // round a cell placed since: only a placement makes a new one, and it is always in the box it completes.
-  function findBuild() {
-    const tries = build ? [build.at, ...recent.slice().reverse()] : fresh.slice().reverse();
-    fresh.length = 0;
-    for (const c of tries) {
-      const box = houseClusterBox(world, c.x, c.y, c.z);
-      if (box) return { at: c, box, mid: placedCentre(world, box) };
-    }
-    return null;
+  // the outlines still empty, as the world is now
+  const outlines = () => { if (houseDirty) lookHouse(); return planLeft; };
+  const sketch = {
+    only: true,
+    cells: () => outlines().slice(),
+    has: (x, y, z) => world.inBounds(x, y, z) && planAt.has(world.index(x, y, z)) && world.get(x, y, z) === 0,
+    fill(x, y, z, playerId) {
+      if (!sketch.has(x, y, z)) return false;
+      const c = planAt.get(world.index(x, y, z)), I = game.items;
+      const p = (game.players && game.players.get(playerId)) || (isMe(playerId) ? me() : null);
+      const key = I && typeof I.itemOfBlock === 'function' ? I.itemOfBlock(c.id) : null;
+      if (!p || !key) return false;
+      // (the plan's logs and planks are oak: someone who has only ever cut birch is given them)
+      if (!(p.unlocked && p.unlocked.has(key))) give(key, p);
+      let ok = false;
+      try { ok = game.authority.placeBlock(playerId, x, y, z, key) === true; } catch (e) { warn('filling an outline failed', e); }
+      if (!ok) return false;
+      houseDirty = true;
+      const fx = game.renderer && game.renderer.effects, mem = game.renderer && game.renderer.memory;
+      try {
+        if (mem && typeof mem.stamp === 'function') mem.stamp(x + 0.5, z + 0.5, STORY.fillSplash, 1, true);
+        if (fx && typeof fx.popBlock === 'function') fx.popBlock(x, y, z, c.id, true);
+        if (fx && typeof fx.burst === 'function') fx.burst(x, y, z, c.id, 6);
+      } catch (e) { warn('the splash of a filled outline failed', e); }
+      poke(audio, 'play', 'place', { block: c.id, y });
+      return true;
+    },
+    allows(x, y, z, key) {
+      const I = game.items, id = I && typeof I.blockOf === 'function' ? I.blockOf(key) : null;
+      return !!plan && outlines().length === 0 && LIGHTS.includes(id) && insideBox({ x, y, z }, plan.inside);
+    },
+    refused() { refusedAt = playTime; },
+  };
+  function setSketch(on) {
+    const want = on ? sketch : null;
+    if (game.sketch !== want) game.sketch = want;
   }
-  // The chapter begins: a house built before it (a resumed save, a debug jump) is found from the blocks
-  // you have placed anywhere: cells with at least 15 placed blocks round them first (counted by 4-block
-  // buckets, so most cells are never asked), at most LOOK_AROUND of them.
-  const LOOK_AROUND = 200;
-  function lookAround() {
-    const plane = world.sx * world.sz, cells = [], bucket = new Map();
-    const bk = (x, y, z) => ((y >> 2) * 4096 + (z >> 2)) * 4096 + (x >> 2);
-    for (const [i, id] of world.edits) {
-      if (!id || world.data[i] !== id || !BLOCKS[id] || !BLOCKS[id].solid) continue;
-      const y = Math.floor(i / plane), r = i % plane, c = { x: r % world.sx, y, z: Math.floor(r / world.sx) };
-      cells.push(c);
-      const k = bk(c.x, c.y, c.z);
-      bucket.set(k, (bucket.get(k) || 0) + 1);
-    }
-    let asked = 0;
-    build = null;
-    for (const c of cells) {
-      let n = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) n += bucket.get(bk(c.x + dx * 4, c.y + dy * 4, c.z + dz * 4)) || 0;
-      if (n < 15) continue;
-      if (++asked > LOOK_AROUND) break;
-      const box = houseClusterBox(world, c.x, c.y, c.z);
-      if (box) { build = { at: c, box, mid: placedCentre(world, box) }; break; }
-    }
-    recent.length = 0; fresh.length = 0;
-    if (build) recent.push(build.at);
-    houseDirty = true;
-    lookHouse();
-  }
-  // Planks to build with for someone who has none (a debug jump straight here): the story hands over oak.
-  // And on an island with no old chest at all, the torch it would have held, so the chapter can still end.
-  function planks() {
-    if (!PLANKS.some(k => remembers(k))) give(PLANKS[0]);
+  // On an island with no old chest at all, the torch it would have held, so the chapter can still end.
+  function torchNet() {
     if (!isCell(P.oldChest) && !remembers('torch')) give('torch');
   }
-  // Chapter 4's refuge: your home (the lit light's cell), else the yard.
-  const refuge = () => (home ? { x: home.x + 0.5, z: home.z + 0.5 } : yardCentre);
-  const refugeCell = () => (home ? { ...home } : yardCell());
+  // Where chapter 3's painted path leads: the old chest once the house is built and the torch is still in it,
+  // else the house (its doorway).
+  const legOf3 = () => (outlines().length === 0 && keeps[0] && isCell(P.oldChest) ? 'chest' : 'house');
+  function targets3() {
+    leg3 = legOf3();
+    if (leg3 === 'chest') return [P.oldChest];
+    if (plan && plan.door) return [plan.door];
+    return isCell(P.oldChest) ? [P.oldChest] : null;
+  }
+  // Chapter 4's refuge: your home (the lit light's cell), else the middle of your house's room, else the yard.
+  const refuge = () => (home ? { x: home.x + 0.5, z: home.z + 0.5 } : plan && plan.centre ? { x: plan.centre.x, z: plan.centre.z } : yardCentre);
+  const refugeCell = () => (home ? { ...home } : plan && plan.centre ? { x: Math.floor(plan.centre.x), y: plan.centre.y, z: Math.floor(plan.centre.z) } : yardCell());
   // The story hands a thing over itself (a safety net, never the usual way): it is remembered and carried.
   function give(key, p = me()) {
     if (!p || !game.memories || typeof game.memories.collect !== 'function') return;
@@ -1075,7 +1113,7 @@ export function createStory(game, places = game.places) {
     let targets = null;
     try {
       if (ch === 1) { tree = nearestTree(world, at, { radius: 44 }) || nearestBlock(world, at, LOGS, { radius: 44, below: 4, above: 9 }); targets = tree && [tree]; }
-      else if (ch === 3) targets = isCell(P.oldChest) ? [P.oldChest] : null;
+      else if (ch === 3) targets = targets3();
       else if (ch === 5 && mineWalk()) { startRouteAlong('ch5', mineWalk(), p); return; }
       else if (ch === 5) {
         const m = P.mine;
@@ -1262,7 +1300,6 @@ export function createStory(game, places = game.places) {
     bus.on('block:placed', e => {
       houseDirty = true;
       if (!isMe(e.by) || !inGame()) return;
-      noteBuild(e);
       if (open('bad_house') && houseCluster(world, e.x, e.y, e.z)) tick('bad_house');
       if (open('pretty_thing') && prettyRow(world, e.x, e.y, e.z)) tick('pretty_thing');
     }),
@@ -1275,6 +1312,7 @@ export function createStory(game, places = game.places) {
   let pendingBegin = null, skipOpening = false, looked = false;
   // (the player keeps the place main.js gave it: a fresh story puts you in the yard on the first way in)
   state.layer = 'office';
+  game.sketch = null;
   game.layer = 'office';
   if (game.renderer && typeof game.renderer.setLayer === 'function' && game.renderer.layer !== 'office') poke(() => game.renderer, 'setLayer', 'office');
 
@@ -1386,6 +1424,7 @@ export function createStory(game, places = game.places) {
       get clock() { return clock; },
       get facts() { return facts; },                            // what the step line was last decided from
       get home() { return home ? { ...home } : null; },          // your house's light (chapter 3 on), or null
+      get plan() { return plan ? { total: plan.cells.length, left: outlines().length } : null; },   // chapter 3's outlines
       get arrived() { return state.step === 'window' && arrived; },   // the arrival has played; waiting for Play
       // the work line as last handed to the office's words, and the tasks finished in this stretch
       get work() { return { text: workShown, pulse: workPulsed, done: work, idle: workIdle }; },

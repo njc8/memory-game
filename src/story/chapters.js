@@ -160,8 +160,11 @@ export const STORY = {
     budget: 2500,                // route cells searched per frame while a route is being found
     offRoute: 8, offFor: 2, rerouteEvery: 4,
   },
-  // chapter 3: the ring that shows where the torch goes, round the middle of your house, is this wide (metres)
-  placeRing: 0.6,
+  // chapter 3, your house built on its plan: a filled outline gets a permanent splash of paint this wide
+  // (blocks); the ring that shows where the torch goes, on the floor in the middle of the room, is this wide
+  // (metres); and a block put down anywhere but an outline is refused, and the step line breathes for this
+  // many seconds to say where it goes instead
+  fillSplash: 1.2, placeRing: 0.6, refusePulse: 1.6,
   // chapter 4: the painted path leads back to your house (or the yard) once you have wandered this far from it
   houseCall: 24,
   // chapter 4: the horde comes when the wooden sword is first held, or this many seconds in if it never is
@@ -172,8 +175,8 @@ export const STORY = {
   // the step line (docs/STORY.md "Help that is always there"; the sentences are src/story/steps.js's): it
   // breathes and its ring grows once the same step has gone this many seconds without getting anywhere.
   // `default` for every step, then '<chapter>:<step id>' for the ones that take longer by nature.
-  // (building your house takes as long as it takes: its step waits the longest)
-  stepAllow: { default: 25, '3:build': 75, '4:fight': 45, '5:cave': 60, '5:torches': 40 },
+  // (chapter 3's outlines: every one you fill starts it over, so this is the walk to the site or one block)
+  stepAllow: { default: 25, '3:build': 40, '4:fight': 45, '5:cave': 60, '5:torches': 40 },
   // chapter 1: you are "at the tree" within treeNear blocks of its trunk, and stay so until treeFar
   treeNear: 3.5, treeFar: 5,
 

@@ -2,10 +2,10 @@
 // a player or a few numbers, so the story engine (story.js) stays thin and node tests can feed it.
 //
 //   chapters   the five goals of docs/STORY.md: a log remembered, a pickaxe in your hand, a light inside
-//              a roofed space you built (`sheltered`), alive at dawn (`createDawnWatch`), something that
-//              shines remembered
-//   your house chapter 3: a house-sized build of placed blocks (`houseClusterBox`) and its middle
-//              (`placedCentre`), and a light of yours that is `sheltered`
+//              a roofed space you built (`sheltered`; chapter 3 itself now asks the plan, below), alive at
+//              dawn (`createDawnWatch`), something that shines remembered
+//   your house chapter 3: the cells of the house's plan still empty (`emptyCells`), and a light you placed
+//              inside its room (`placedLights`, `insideBox`)
 //   notebook  the twelve things you used to do as a kid ("Things to do" after the ending): the v1 play list
 //
 // "Placed by a player" means the cell is in world.edits with the block that is there now (every gameplay
@@ -88,6 +88,23 @@ export function placedLights(world) {
     out.push({ x: r % world.sx, y, z: Math.floor(r / world.sx) });
   }
   return out;
+}
+
+// ---------------------------------------------------------------- your house (chapter 3)
+// The plan of the house you build (places.housePlan, gen-story.js): which of its cells ([{x, y, z}]) are
+// still air, in the plan's order. A cell holding anything at all counts as built.
+export function emptyCells(world, cells) {
+  if (!Array.isArray(cells)) return [];
+  return cells.filter(c => c && world.get(c.x, c.y, c.z) === AIR);
+}
+
+// Is this place (feet, a point, or a cell) inside the box? A box is whole cells, inclusive at both ends,
+// like every box the generator hands out (places.housePlan.inside): inside while x0 <= floor(x) <= x1, and
+// the same for y and z.
+export function insideBox(pos, box) {
+  if (!pos || !box) return false;
+  const x = Math.floor(pos.x), y = Math.floor(pos.y + 0.01), z = Math.floor(pos.z);
+  return x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1 && z >= box.z0 && z <= box.z1;
 }
 
 // Chapter 4: alive at dawn after the night. Once the night has been seen and the morning comes, the
@@ -183,7 +200,7 @@ export function houseCluster(world, x, y, z, opts) {
 
 // The same question, answered with the box: of the span x span x span boxes that hold the cell x,y,z, the
 // one with the most placed blocks, {x0, y0, z0, x1, y1, z1, n} (whole cells, inclusive; n the placed
-// blocks in it), if it holds at least `blocks`; else null. Chapter 3 asks it where you have been building.
+// blocks in it), if it holds at least `blocks`; else null.
 // One call scans a 13 x 13 x 13 neighbourhood with a prefix sum: about 2200 map lookups.
 export function houseClusterBox(world, x, y, z, { blocks = RULES.house.blocks, span = RULES.house.span } = {}) {
   const r = span - 1, n = 2 * r + 1, N = n + 1;
@@ -209,18 +226,6 @@ export function houseClusterBox(world, x, y, z, { blocks = RULES.house.blocks, s
     }
   }
   return best;
-}
-
-// The middle of the solid blocks placed in a box of whole cells ({x0, y0, z0, x1, y1, z1}, inclusive), in
-// metres: where "your house" is (a torch or a flower put down in it does not move it). Null when nothing
-// solid in it was placed.
-export function placedCentre(world, box) {
-  let n = 0, sx = 0, sy = 0, sz = 0;
-  for (let y = box.y0; y <= box.y1; y++) for (let z = box.z0; z <= box.z1; z++) for (let x = box.x0; x <= box.x1; x++) {
-    if (!isPlaced(world, x, y, z) || !solidAt(world, x, y, z)) continue;
-    n++; sx += x + 0.5; sy += y + 0.5; sz += z + 0.5;
-  }
-  return n ? { x: sx / n, y: sy / n, z: sz / n } : null;
 }
 
 // pretty_thing: `run` placed wool or flower blocks in a line (along x, z or y) through x,y,z, every one

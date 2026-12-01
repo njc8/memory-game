@@ -6,9 +6,9 @@
 // A chapter's steps are data, in order: {id, text, keys} plus the rule that says when the step is behind
 // you. currentStep() returns the FIRST step whose rule is not met, so the line always follows what is true
 // now: close the chest without taking the torch and it asks you to open it again.
-// A step marked `optional` is one that only shows when it is needed (chapter 3's `hold`: only when no block
-// is in your hand); docs/STORY.md's chapter table leaves it out. A step with `alt` reads `alt.text` instead
-// of its own sentence while `alt.when(facts)` holds (the same step, so the line slides without a tick).
+// A step marked `optional` is one that only shows when it is needed; docs/STORY.md's chapter table leaves it
+// out. A step with `alt` reads `alt.text` instead of its own sentence while `alt.when(facts)` holds (the same
+// step, so the line slides without a tick). No chapter has either today; the machinery stays for the next.
 //
 // ---------------------------------------------------------------------------------------------------
 // facts (every field optional; a missing one reads as "not yet", a missing count as "nothing to count")
@@ -18,14 +18,14 @@
 //   holdsBlock    boolean         the thing in hand is a block that a click would place (items.blockOf(held) != null)
 //   satchelOpen   boolean         the satchel is open on screen (not a chest)
 //   nearTree      boolean         chapter 1: within reach of the tree the painted path leads to
-//   built         boolean         chapter 3: a house-sized build of yours stands (triggers.js houseClusterBox:
-//                                 15 placed blocks inside one 7 x 7 x 7 box, round where you have been placing)
+//   planLeft      number          chapter 3: cells of the house's plan still empty, the pencil outlines left to
+//                                 click (triggers.js emptyCells over places.housePlan.cells)
+//   planTotal     number          chapter 3: cells the plan has (places.housePlan.cells.length)
 //   chestOpen     boolean         the chapter's own chest is open on screen (3: the kid's old chest in the
 //                                 yard, 5: the mine's)
 //   torchTaken    boolean         chapter 3: the torch has left the kid's old chest (it is yours now)
-//   torchPlaced   boolean         chapter 3: a torch or lantern you placed stands somewhere, not closed in yet
-//   lit           boolean         chapter 3: a torch or lantern you placed is sheltered (triggers.js sheltered:
-//                                 walls round it and a roof of yours over it); the chapter ends on it
+//   lit           boolean         chapter 3: a torch or lantern you placed stands in the plan's room
+//                                 (places.housePlan.inside); the chapter ends on it once no outline is left
 //   swordHeld     boolean         chapter 4: a sword is in your hand
 //   swordSeen     boolean         chapter 4: a sword has been in your hand this chapter (remembering it is not
 //                                   enough: woodworking brings the sword back in chapter 2, long before the night)
@@ -50,7 +50,7 @@
 //            climbs (the UI ticks and slides only when the sentence changes). stepLine(step) weaves them:
 //            "... fill it in (3 of 9)."
 //   keys     the keycaps drawn before the sentence: 'W', 'E', 'click' (either button), 'left click', 'scroll'
-//   n, of    how far a counting step is (no chapter counts one today), else null
+//   n, of    how far a counting step is (chapter 3's outlines: filled, of all), else null
 //   index    which step of the chapter this is, from 0; total is how many the chapter has
 //   null     every step is behind you (the chapter is ending), or there is no such chapter
 //
@@ -66,12 +66,11 @@ export const MINE_STAGES = ['cave', 'rubble', 'torches', 'chest'];
 const has = (f, key) => typeof f.has === 'function' && !!f.has(key);
 const any = (f, keys) => keys.some(k => has(f, k));
 const holdsPickaxe = f => typeof f.held === 'string' && f.held.endsWith('_pickaxe');
-const torchYours = f => !!f.torchTaken || !!f.torchPlaced || !!f.lit;
+const torchYours = f => !!f.torchTaken || !!f.lit;
 const talliesFull = f => Array.isArray(f.tallies) && f.tallies.length > 0 && f.tallies.every(t => t && t.n >= t.of);
 const fightOver = f => !!f.fightDone || talliesFull(f);
 const stage = f => Math.max(0, MINE_STAGES.indexOf(f.mineStage));
 const none = v => Number.isFinite(v) && v <= 0;          // a count that has reached nothing (a missing one has not)
-const built = f => !!f.built || !!f.lit;
 
 // The extra step: a block is in hand and the next thing to do is break something.
 export const SCROLL = Object.freeze({ id: 'scroll', text: 'Scroll to something that is not a block.', keys: Object.freeze(['scroll']) });
@@ -90,15 +89,16 @@ export const STEPS = [
     { id: 'pickaxe', text: 'Click the wooden pickaxe.', keys: ['click'], met: holdsPickaxe },
   ],
   [
-    // only when no block is in your hand, and only until your house stands
-    { id: 'hold', text: 'Press E, then click the planks.', keys: ['E'], optional: true, met: f => !!f.holdsBlock || built(f) },
-    { id: 'build', text: 'Hold left click to place blocks: four walls and a roof.', keys: ['left click'], met: built },
+    // every outline of the house's plan, in any order; the count climbs with each one
+    {
+      id: 'build', text: 'Click the pencil outlines to build your house.', keys: ['click'],
+      met: f => none(f.planLeft),
+      count: f => (f.planTotal > 0 && Number.isFinite(f.planLeft)
+        ? [Math.max(0, Math.min(f.planTotal, f.planTotal - f.planLeft)), f.planTotal] : null),
+    },
     { id: 'chest', text: 'The old chest in the yard has a torch: click it.', keys: ['click'], met: f => !!f.chestOpen || torchYours(f) },
     { id: 'take', text: 'Take the torch.', keys: ['click'], met: torchYours },
-    {
-      id: 'place', text: 'Put the torch inside your house.', keys: ['left click'], met: f => !!f.lit,
-      alt: { when: f => !!f.torchPlaced, text: 'Close it in: walls all round the torch, and a roof over it.' },
-    },
+    { id: 'place', text: 'Put the torch inside your house.', keys: ['left click'], met: f => !!f.lit },
   ],
   [
     { id: 'sword', text: 'Press E, then click the wooden sword.', keys: ['E'], met: f => !!f.swordSeen || !!f.swordHeld || fightOver(f) },
@@ -142,7 +142,7 @@ export function currentStep(chapter, facts) {
 }
 
 // The sentence as it is read, with a counting step's count before the full stop:
-// "Fill them in (3 of 9)."
+// "Click the pencil outlines to build your house (12 of 38)."
 export function countText(n, of) {
   return Number.isFinite(n) && Number.isFinite(of) && of > 0 ? '(' + n + ' of ' + of + ')' : '';
 }
@@ -162,9 +162,9 @@ export function stepLine(step) {
 // returned (the extra 'scroll' step keeps the ring on the thing it wants broken). `at` holds what the
 // director has found, each part optional:
 //   tree     {x, y, z}    the trunk block the painted path leads to (chapter 1)
+//   plan     [{x, y, z}]  the outlines of the house's plan still empty (chapter 3)
 //   chest    {x, y, z}    the chapter's chest block (3: the kid's old chest in the yard, 5: the mine's)
-//   build    {x, y, z}    the middle of your house, in metres (chapter 3: where the torch goes;
-//                         triggers.js placedCentre)
+//   inside   {x0, y0, z0, x1, y1, z1}  the plan's room, whole cells (chapter 3: where the torch goes)
 //   cave     {x, y, z}    the cell where the way goes underground (chapter 5)
 //   rubble   [{x, y, z}]  the rubble blocks still there (chapter 5)
 //   from     {x, y, z}    where the player is, to pick the nearest of several
@@ -185,11 +185,13 @@ export function ringFor(chapter, step, at) {
     return best;
   };
   if (chapter === 1 && (id === 'walk' || id === 'trunk')) return cell(at.tree, 'block');
-  // chapter 3: nothing for the building (it is your house and your spot)
+  // chapter 3: the nearest outline, the old chest, then the middle of the room's floor
   if (chapter === 3) {
+    if (id === 'build') return cell(nearest(at.plan), 'cell');
     if (id === 'chest' || id === 'take') return cell(at.chest, 'block');
-    if (id === 'place' && at.build && [at.build.x, at.build.y, at.build.z].every(Number.isFinite)) {
-      return { x: at.build.x, y: at.build.y, z: at.build.z, kind: 'point', r: 0.6 };
+    if (id === 'place' && at.inside) {
+      const b = at.inside;
+      return { x: (b.x0 + b.x1 + 1) / 2, y: b.y0, z: (b.z0 + b.z1 + 1) / 2, kind: 'point', r: 0.6 };
     }
   }
   if (chapter === 5) {
@@ -208,8 +210,6 @@ export function satchelRingFor(chapter, step, facts) {
     const log = LOGS.find(k => has(f, k));
     return log ? log.replace(/_log$/, '_planks') : PLANKS[0];
   }
-  // the planks you remember (oak when you remember none)
-  if (chapter === 3 && step.id === 'hold') return PLANKS.find(k => has(f, k)) || PLANKS[0];
   if (chapter === 2 && step.id === 'pickaxe') return 'wood_pickaxe';
   if (chapter === 3 && step.id === 'take') return 'torch';
   if (chapter === 4 && step.id === 'sword') return 'wood_sword';

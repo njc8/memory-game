@@ -20,6 +20,7 @@ Edit anything; the build follows this page.
    Under each chapter's goal sits one plain line saying exactly what to do now, with the key to press.
    The thing to act on is circled in crayon, and an arrow at the edge of the view points to it when you are facing away.
 5. **Chapter 3 builds a little house of your own** (phase 5: there is no cabin and no ruin any more, so nothing sits beside it).
+   It is drawn in pencil in the yard, and every block goes where its outline is.
    The torch is waiting in the kid's old chest, out in the yard.
 6. **Chapter 4 is a fight.**
    Lots of monsters come in the night, and the night lasts until you have beaten five of each kind.
@@ -254,7 +255,7 @@ After the last chapter comes the ending: the window will not close.
 |---|---|---|---|---|---|
 | 1 | curiosity | Punch a tree. | Walk to the tree. / Hold left click on its trunk. | a log is remembered | "...huh." |
 | 2 | making | Make planks, then a wooden pickaxe. | Press E. / Click the planks. / Click the wooden pickaxe. | the pickaxe is in your hand | "I used to be good at this." |
-| 3 | a place of your own | Build a little house of your own before dark, and light it. | Hold left click to place blocks: four walls and a roof. / The old chest in the yard has a torch: click it. / Take the torch. / Put the torch inside your house. | a torch you placed has walls round it and a roof of yours over it | "Mine." |
+| 3 | a place of your own | Build a little house of your own before dark, and light it. | Click the pencil outlines to build your house. / The old chest in the yard has a torch: click it. / Take the torch. / Put the torch inside your house. | every outline is filled and a torch you placed is in the room | "Mine." |
 | 4 | courage | Make it through the night. | Press E, then click the wooden sword. / Hold the sword and left click the monsters (the four tallies). | five of each kind are beaten, and the sun comes up | "I wasn't scared of this before." |
 | 5 | wonder | Go down into the cave and find something that shines. | Follow the colour to the cave. / The way in is blocked: hold your pickaxe, then hold left click on the rubble. / Follow the old torches down. / Open the old chest: click it. / Take what is inside. | the kid's diamond is remembered | (no words) |
 
@@ -264,17 +265,24 @@ It is the only place the old you speaks.
 
 ### Your own house (chapter 3)
 
-- There is no cabin by the yard any more, ruined or whole: the yard is open grass where you arrive, with room to build, and the kid's old chest standing in it.
+- There is no cabin by the yard any more, ruined or whole: the yard is open grass where you arrive, with the kid's old chest standing in it.
   (Phase 4 had you mend the kid's ruined house block by block; it was a chore, not a memory.)
 - The goal is plain: build a little house of your own before dark, and light it.
-  It can be any shape and any size, anywhere; a bad first house is a good house.
-- The help is light, for when you get lost: the step line says to hold planks and place walls and a roof, then where the torch is, then to put it inside.
-  It waits longer than usual before it pulses, because building takes as long as it takes.
+- The house is new, and it is drawn for you: a little house in pencil outlines on a flat spot of the yard, near the old chest.
+  Four walls two blocks high with a log post at each corner, a doorway facing the yard, and a flat roof: 38 blocks.
+  (Phase 5's first try let you build anything anywhere; the step line ran ahead of the walls and it was too open.)
+- Click an outline and it fills with its own block, logs at the corners and planks everywhere else, with a small splash of paint, whatever is in your hand.
+  Any order; the step line counts them: "Click the pencil outlines to build your house (12 of 38)."
+- Nowhere else: while the house is being built, a block put down anywhere but an outline is not placed, and the step line breathes its sentence.
+  Breaking works as ever, and a block broken out of the house leaves its outline again.
+- The way there is always shown: the painted path leads to the house from wherever the chapter starts, and the crayon ring sits on the nearest empty outline, from the ground up (the arrow at the edge of the view points to it).
 - The torch is in the kid's old chest in the yard.
-  Open the chest, take the torch, put it down inside your walls.
+  Once the house stands, the path and the ring move to the chest: open it, take the torch.
   This is where the game teaches chests.
-- "Lit" means a torch or lantern you placed with walls round it and a roof of yours over it.
-  A torch that is not closed in yet gets one more hint: walls all round the torch, and a roof over it.
+- Then the path leads back to the doorway and the ring sits in the middle of the room.
+  The torch is the one thing that may go somewhere new, and only inside the room.
+- The chapter ends when every outline is filled and a torch you placed is in the room.
+- A save in the middle keeps the blocks you have filled; the rest come back as outlines.
 - From then on the house is yours, through the night, the ending and free play: it is chapter 4's refuge.
 
 ### The night (chapter 4): the fight
