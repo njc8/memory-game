@@ -106,6 +106,7 @@ Alternates for the second line, if you want it plainer or drier: "I used to make
 | the blinds | "They don't open." |
 | the water cooler | "Lukewarm." |
 | the printer | "Paper jam. There is no paper in it." |
+| the shredder | "Nothing to shred." |
 | another desk | "Same as mine." |
 | a filing cabinet | "Empty. I checked them all once." |
 | the plant | "Plastic." |
@@ -246,7 +247,7 @@ After the last chapter comes the ending: the window will not close.
 | 2 | making | Make planks, then a wooden pickaxe. | Press E. / Click the planks. / Click the wooden pickaxe. | the pickaxe is in your hand | "I used to be good at this." |
 | 3 | a place of your own | Fix up the old house before dark, and light it. | Click each sketched block to fill it in (3 of 9). / Open the old chest: click it. / Take the torch. / Put the torch inside the house. | every sketched block is filled and a torch you placed is inside | "Mine." |
 | 4 | courage | Make it through the night. | Press E, then click the wooden sword. / Hold the sword and left click the monsters (the four tallies). | ten of each kind are beaten, and the sun comes up | "I wasn't scared of this before." |
-| 5 | wonder | Go down into the cave and find something that shines. | Follow the colour to the cave. / Follow the old torches down. / The way is blocked: hold your pickaxe, then hold left click on the rubble. / Open the old chest: click it. / Take what is inside. | the kid's diamond is remembered | (no words) |
+| 5 | wonder | Go down into the cave and find something that shines. | Follow the colour to the cave. / The way in is blocked: hold your pickaxe, then hold left click on the rubble. / Follow the old torches down. / Open the old chest: click it. / Take what is inside. | the kid's diamond is remembered | (no words) |
 
 Between chapters the character closes the game ("Back to work.").
 In chapter 5 the cave holds the kid's old mine: a cramped hand-dug tunnel, torches in a wobbly line, a chest with a single diamond and a sign in a child's spelling: "DONT TELL ANYONE".
@@ -278,7 +279,7 @@ It is the only place the old you speaks.
 - The night does not end by itself.
   The moon holds at its height until all four tallies are full; then the sun comes up fast, whatever is left dissolves in the light, and the thought appears.
 - With the wooden sword every monster goes down in two hits, so the fight is about numbers and footwork, not about how tough each one is.
-- The house you repaired is your refuge: its doorway is one block wide, its torch keeps anything from appearing inside, and your health comes back while you stand in the light.
+- The house you repaired is your refuge: its doorway is one block wide, its torch keeps anything from appearing inside, and your health comes back once you have gone a few seconds without being hit.
 - If you fall, you wake in the yard with your tallies as they were and the fight goes on.
 - The counts (ten of each) are one line of numbers, meant to be tuned after the class has played it.
 
@@ -311,6 +312,7 @@ Half the class will be on trackpads, where a right click is awkward, so nothing 
 - **Holding a block:** a left click places it, and so does a right click.
 - **Holding a tool, anything that is not a block, or nothing:** hold left click to break.
 - **A creature under the crosshair:** a left click always hits it, whatever you hold.
+- **What lands in your hand:** a thing you make (a click in the satchel) or take from a chest comes straight to your hand. A thing you gather (a log, a stone) never does: it goes to the next free slot, so an empty hand stays empty and you can keep punching.
 - **A chest:** a click with either button opens it. (Shift and click places a block against it.)
 - **The satchel:** E opens it; E or Esc closes it and you are straight back in the game, never on the pause card.
   If the browser will not hand the mouse back on an Esc key, the game keeps running and takes the mouse again on your next click or key press.
