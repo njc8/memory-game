@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { World } from '../src/world/world.js';
 import { BLOCK, AIR, WATER } from '../src/world/blocks.js';
 import { makeBody } from '../src/player/physics.js';
+import { CONFIG } from '../src/config.js';
+import { generate } from '../src/world/gen.js';
 import {
   ITEM_IDS, itemForKey, itemsForHarvest, houseCluster, prettyRow, onTower, onMountain, naturalSurface, dugDown,
   farFrom, createSunsetWatch, createNightWatch, createDiveWatch, isPlaced,
@@ -337,4 +339,37 @@ test('lightInside: any light inside a footprint, floor to sky', () => {
   w.setRaw(11, 40, 11, BLOCK.lantern.id);
   assert.equal(lightInside(w, footprint, false), true);
   assert.equal(lightInside(w, footprint), false, 'still not one you placed');
+});
+
+// The same checks on the house the island really has (lane W's places.house): its sketch is all air to
+// begin with, the room is where the chest stands, and only a light you put inside lights it.
+test('the generated old house: nine or so cells to fill, dark until you place a torch in the room', () => {
+  const world = new World(CONFIG.world, 12345);
+  const { house } = generate(world, 12345, { mode: 'story' });
+  const total = house.sketch.length;
+  assert.ok(total >= 8 && total <= 10, 'sketched cells: ' + total);
+  assert.equal(sketchLeft(world, house.sketch), total, 'every sketched cell starts empty');
+  assert.equal(lightInside(world, house.inside), false, 'no torch you placed');
+  assert.equal(lightInside(world, house.inside, false), false, 'and none the world left burning');
+  assert.equal(insideBox(house.chest, house.inside), true, 'the chest stands in the room');
+  assert.equal(insideBox({ x: house.door.x + 0.5, y: house.floorY, z: house.door.z + 0.5 }, house.inside), false, 'the doorway is in the wall, not the room');
+  assert.equal(insideBox({ x: house.inside.x0 + 0.5, y: house.floorY, z: house.inside.z0 + 0.5 }, house.inside), true, 'standing on the floor');
+  // fill them in, one by one
+  house.sketch.forEach((c, i) => {
+    world.set(c.x, c.y, c.z, c.id, { by: 'local' });
+    assert.equal(sketchLeft(world, house.sketch), total - i - 1);
+  });
+  // a torch on the floor of the room, in a free cell
+  let spot = null;
+  for (let z = house.inside.z0; z <= house.inside.z1 && !spot; z++) for (let x = house.inside.x0; x <= house.inside.x1 && !spot; x++) {
+    if (world.get(x, house.floorY, z) === AIR) spot = { x, y: house.floorY, z };
+  }
+  assert.ok(spot, 'a free cell on the floor');
+  world.set(spot.x, spot.y, spot.z, BLOCK.torch.id, { by: 'local' });
+  assert.equal(lightInside(world, house.inside), true);
+  // the same torch outside the doorway does not count
+  world.set(spot.x, spot.y, spot.z, AIR, { by: 'local' });
+  const out = { x: house.x1 + 2, y: house.floorY, z: house.door.z };
+  world.set(out.x, out.y, out.z, BLOCK.torch.id, { by: 'local' });
+  assert.equal(lightInside(world, house.inside), false, 'a torch in the yard');
 });
