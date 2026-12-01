@@ -208,7 +208,7 @@ function cube(block) {
   const side = faceMaterial(block, 'side', opacity);
   const box = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.105, 0.105), [side, side, faceMaterial(block, 'top', opacity), faceMaterial(block, 'bottom', opacity), side, side]);
   g.add(ink(box, 1.08));
-  return { group: g, pose: { pos: [0.004, 0.112, -0.03], rot: [0.12, 0.62, 0] } };
+  return { group: g, pose: { pos: [0.004, 0.108, -0.052], rot: [0.12, 0.62, 0] } };
 }
 
 function bakeScale(geo, x, y, z) { geo.scale(x, y, z); return geo; }
@@ -227,7 +227,7 @@ function flower(block) {
   }
   const heart = block.key === 'flower_yellow' ? '#b8742f' : '#f2c94c';
   part(bloom, new THREE.SphereGeometry(0.01, 10, 8), paint(heart), [0, 0.006, 0]);
-  return { group: g, pose: { pos: [0.0, 0.07, -0.02], rot: [0.05, 0.5, -0.1] } };
+  return { group: g, pose: { pos: [0.0, 0.048, -0.034], rot: [0.05, 0.5, -0.1] } };
 }
 
 function tallGrass(block) {
@@ -243,7 +243,7 @@ function tallGrass(block) {
     const a = (i / 6) * Math.PI * 2;
     part(g, geo, paint('#' + c.getHexString()), [Math.cos(a) * 0.012, 0, Math.sin(a) * 0.012], [Math.sin(a) * 0.35, -a, Math.cos(a) * 0.35], 1.12);
   }
-  return { group: g, pose: { pos: [0.0, 0.07, -0.02], rot: [0.05, 0.5, -0.1] } };
+  return { group: g, pose: { pos: [0.0, 0.048, -0.034], rot: [0.05, 0.5, -0.1] } };
 }
 
 function torch(block) {
@@ -251,7 +251,7 @@ function torch(block) {
   part(g, roundedBox(0.022, 0.15, 0.022, 0.008, 3), paint(block.colors.side), [0, 0.04, 0]);
   part(g, roundedBox(0.03, 0.03, 0.03, 0.01, 3), paint(block.accent, { glow: 1.1 }), [0, 0.125, 0]);
   part(g, bakeScale(new THREE.SphereGeometry(0.013, 10, 8), 1, 1.6, 1), paint('#fff4c4', { glow: 2.2, glowColor: '#ffe08a' }), [0, 0.155, 0], [0, 0, 0], null);
-  return { group: g, pose: { pos: [0.0, 0.06, -0.02], rot: [-0.35, 0.3, 0.25] }, light: { color: '#ffc46b', at: [0, 0.16, 0], power: 1 } };
+  return { group: g, pose: { pos: [0.0, 0.058, -0.034], rot: [-0.35, 0.3, 0.25] }, light: { color: '#ffc46b', at: [0, 0.16, 0], power: 1 } };
 }
 
 function lantern(block) {
@@ -263,7 +263,7 @@ function lantern(block) {
   part(g, roundedBox(0.066, 0.014, 0.066, 0.005, 2), frame, [0, 0.083, 0]);
   part(g, roundedBox(0.028, 0.012, 0.028, 0.005, 2), frame, [0, 0.095, 0]);
   part(g, new THREE.TorusGeometry(0.017, 0.0035, 6, 18, Math.PI), frame, [0, 0.1, 0]);
-  return { group: g, pose: { pos: [0.004, 0.09, -0.03], rot: [0.08, 0.55, 0] }, light: { color: '#ffcf7a', at: [0, 0.045, 0], power: 1.3 } };
+  return { group: g, pose: { pos: [0.004, 0.064, -0.03], rot: [0.08, 0.55, 0] }, light: { color: '#ffcf7a', at: [0, 0.045, 0], power: 1.3 } };
 }
 
 // A little sign: a plank board on a post, painted with the sign's own plank pattern.
@@ -271,7 +271,7 @@ function sign(block) {
   const g = new THREE.Group();
   part(g, roundedBox(0.016, 0.085, 0.016, 0.006, 3), paint(block.accent || '#8c6a4c'), [0, 0.04, 0]);
   part(g, roundedBox(0.115, 0.072, 0.014, 0.006, 3), faceMaterial(block, 'side', 1), [0, 0.11, 0]);
-  return { group: g, pose: { pos: [0.0, 0.06, -0.02], rot: [-0.08, 0.45, -0.06] } };
+  return { group: g, pose: { pos: [0.0, 0.046, -0.034], rot: [-0.08, 0.45, -0.06] } };
 }
 
 function blockModel(block) {
@@ -299,7 +299,7 @@ function tool(type, material) {
     part(g, roundedBox(0.007, 0.17, 0.0135, 0.003, 2), dark, [0, 0.155, 0], [0, 0, 0], null);
     return { group: g, grip: 0 };
   }
-  part(g, roundedBox(0.024, 0.31, 0.024, 0.01, 3), wood, [0, 0.07, 0]);
+  part(g, roundedBox(0.024, 0.245, 0.024, 0.01, 3), wood, [0, 0.1025, 0]);
   if (type === 'pickaxe') {
     part(g, roundedBox(0.046, 0.046, 0.036, 0.012, 3), head, [0, 0.205, 0]);
     for (const s of [-1, 1]) {
@@ -349,12 +349,12 @@ function material(key) {
     case 'stick':
       part(g, roundedBox(0.018, 0.2, 0.018, 0.007, 3), paint(HANDLE), [0, 0.06, 0], [0, 0, 0.2]);
       part(g, roundedBox(0.011, 0.05, 0.011, 0.005, 2), paint(HANDLE), [0.012, 0.08, 0], [0, 0, -0.6]);
-      return { group: g, pose: { pos: [0.0, 0.05, -0.02], rot: [-0.3, 0.3, 0.25] } };
+      return { group: g, pose: { pos: [0.0, 0.05, -0.034], rot: [-0.3, 0.3, 0.25] } };
     case 'diamond': {
       const pts = [[0, -0.034], [0.04, 0.004], [0.028, 0.02], [0, 0.02]].map(([x, y]) => new THREE.Vector2(x, y));
       const geo = new THREE.LatheGeometry(pts, 8);
       geo.computeVertexNormals();
-      add(new THREE.Mesh(geo, paint('#7fe3e6', { rough: 0.3, glow: 0.25, flat: true })), [0, 0.045, 0], [0.5, 0.4, 0.2], 1.09);
+      add(new THREE.Mesh(geo, paint('#7fe3e6', { rough: 0.3, glow: 0.25, flat: true })), [0, 0.034, 0], [0.5, 0.4, 0.2], 1.09);
       break;
     }
     case 'leather': {
@@ -369,14 +369,14 @@ function material(key) {
         if (v.x > 0) { const a = Math.min(1, v.x / 0.05) * 0.7; p.setXYZ(i, v.x * Math.cos(a), v.y, v.z + v.x * Math.sin(a)); }
       }
       geo.computeVertexNormals(); geo.center();
-      add(new THREE.Mesh(geo, paint('#a86b42')), [0, 0.04, 0], [-1.1, 0.2, 0.1], 1.06);
+      add(new THREE.Mesh(geo, paint('#a86b42')), [0, 0.024, 0], [-1.1, 0.2, 0.1], 1.06);
       break;
     }
     default:
       return null;
   }
   g.scale.setScalar(1.25);
-  return { group: g, pose: { pos: [0.004, 0.075, -0.03], rot: [0.12, 0.62, 0] } };
+  return { group: g, pose: { pos: [0.004, 0.06, -0.03], rot: [0.12, 0.62, 0] } };
 }
 
 // Anything else (a new item no model knows yet): its satchel icon on a little card.
@@ -389,11 +389,15 @@ function iconCard(game, key) {
   const mat = displayOut(new THREE.MeshBasicMaterial({ map: canvasTexture(canvas, false), transparent: true, side: THREE.DoubleSide, depthWrite: false }), false);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.12), mat);
   g.add(m);
-  return { group: g, pose: { pos: [0.0, 0.11, -0.03], rot: [0, 0.3, 0] } };
+  return { group: g, pose: { pos: [0.0, 0.1, -0.034], rot: [0, 0.3, 0] } };
 }
 
-// Handle up, left and away from the eye, the broad side of the head turned towards the camera.
+// Handle up, left and away from the eye, the broad side of the head turned towards the camera. The fist
+// closes round the handle, which comes out behind its knuckles.
 const TOOL_POSE = { pos: [0, -0.02, -0.012], rot: [-0.42, -0.08, 0.52] };
+// A sword is held higher, so its guard rests on the fist instead of hiding inside it, and leans further
+// away, so its point is no nearer the middle of the view than it ever was.
+const SWORD_POSE = { pos: [-0.015, 0.04, -0.035], rot: [-0.85, -0.1, 0.45] };
 
 export function buildHeld(game, key) {
   if (!key) return null;
@@ -403,6 +407,6 @@ export function buildHeld(game, key) {
   const it = items && items.get ? items.get(key) : null;
   const m = TOOL_RE.exec(key);
   const t = it && it.tool ? { type: it.tool.type, material: it.tool.material } : m ? { type: m[2], material: m[1] } : null;
-  if (t && TIER_COLORS[t.material]) return { group: tool(t.type, t.material).group, pose: TOOL_POSE, tool: t.type };
+  if (t && TIER_COLORS[t.material]) return { group: tool(t.type, t.material).group, pose: t.type === 'sword' ? SWORD_POSE : TOOL_POSE, tool: t.type };
   return material(key) || iconCard(game, key);
 }
