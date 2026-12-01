@@ -3,11 +3,13 @@
 //
 // Graph
 //   voice -> [distance lowpass] -> panner -> bus.dry ----------------------------.
-//                                          \-> send -> bus.wet -> verbIn -> convolver -> verbOut -.
-//   world buses (sfx, amb, music) and the reverb return -> dim (lowpass) -> mix                   |
-//   ui bus (chimes, paper sounds) -------------------------------------------> mix <--------------'
+//                                          \-> send -> bus.wet -> verbIn -> convolver -> verbOut -> tails -.
+//   world buses (sfx, amb, music) and the tails (reverb, echo) -> dim (lowpass) -> mix                     |
+//   ui bus (chimes, paper sounds) -------------------------------------------> mix <-----------------------'
 //   mix -> master (volume) -> compressor -> soft clipper (|y| < 0.98, so the output never clips) -> out
 //   sfx + amb dry also feed a lowpassed feedback echo whose level follows the cave amount.
+//   tails is the one way out for everything that rings on after its sound: cutTails() shuts it for the
+//   office's hush, so a silence there has no reverb left in it.
 //
 // Voices: each sound event is one voice. One-shots share the 'fx' pool (cap 24), music has its own pool
 // (cap 20). When a pool is full the quietest voice (by estimated current loudness) is faded out in 20 ms,
@@ -18,6 +20,7 @@ import { chooseVictim } from './pool.js';
 export const CAPS = { fx: 24, music: 20 };
 const BUS_POOL = { sfx: 'fx', ui: 'fx', amb: 'fx', music: 'music' };
 const FLOOR = 0.0001;
+const IMPULSE = 3.4;             // seconds of reverb tail
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const rand = (a, b) => a + Math.random() * (b - a);
@@ -55,6 +58,11 @@ class Voice {
     const f = this.add(this.E.ctx.createBiquadFilter()); f.type = type; f.frequency.value = freq; f.Q.value = q;
     if (dest) f.connect(dest);
     return f;
+  }
+  delay(seconds, dest = null) {
+    const d = this.add(this.E.ctx.createDelay(seconds + 0.05)); d.delayTime.value = seconds;
+    if (dest) d.connect(dest);
+    return d;
   }
   osc(type, freq, t, stop, dest) {
     const o = this.add(this.E.ctx.createOscillator()); o.type = type; o.frequency.value = freq;
@@ -205,12 +213,15 @@ export function createEngine(ctx, { offline = false } = {}) {
   const dim = persistent(ctx.createBiquadFilter()); dim.type = 'lowpass'; dim.frequency.value = 20000; dim.Q.value = 0.5;
   dim.connect(mix); mix.connect(master); master.connect(comp); comp.connect(clip); clip.connect(ctx.destination);
   E.master = master; E.dim = dim; E.mix = mix;
+  E.out = clip;                                    // the last node before the speakers (proofs tap it)
 
-  // Reverb.
+  // Reverb. It and the echo leave through `tails`.
+  const tails = persistent(ctx.createGain());
+  tails.connect(dim);
   const verbIn = persistent(ctx.createGain());
-  const conv = persistent(ctx.createConvolver()); conv.buffer = makeImpulse(ctx, 3.4);
+  const conv = persistent(ctx.createConvolver()); conv.buffer = makeImpulse(ctx, IMPULSE);
   const verbOut = persistent(ctx.createGain()); verbOut.gain.value = 0.5;
-  verbIn.connect(conv); conv.connect(verbOut); verbOut.connect(dim);
+  verbIn.connect(conv); conv.connect(verbOut); verbOut.connect(tails);
   E.verbOut = verbOut;
 
   // Cave echo: a dark slapback with feedback.
@@ -218,8 +229,19 @@ export function createEngine(ctx, { offline = false } = {}) {
   const delay = persistent(ctx.createDelay(1)); delay.delayTime.value = 0.16;
   const echoLp = persistent(ctx.createBiquadFilter()); echoLp.type = 'lowpass'; echoLp.frequency.value = 1500;
   const echoFb = persistent(ctx.createGain()); echoFb.gain.value = 0.36;
-  echoIn.connect(delay); delay.connect(echoLp); echoLp.connect(echoFb); echoFb.connect(delay); echoLp.connect(dim);
+  echoIn.connect(delay); delay.connect(echoLp); echoLp.connect(echoFb); echoFb.connect(delay); echoLp.connect(tails);
   E.echoIn = echoIn;
+
+  // Shut out whatever is still ringing (reverb, echo) within `fade` seconds, and keep it shut until the
+  // longest tail has died, so nothing played before now is heard again. Sounds played after it are dry
+  // until the gate opens.
+  E.cutTails = (fade = 0.006) => {
+    const t = ctx.currentTime, g = tails.gain;
+    g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(0, t + fade);
+    g.setValueAtTime(0, t + IMPULSE + 0.2);
+    g.linearRampToValueAtTime(1, t + IMPULSE + 0.45);
+  };
 
   // Buses. music runs through its own tone filter (darker at night).
   for (const name of ['sfx', 'amb', 'music', 'ui']) {
@@ -304,20 +326,22 @@ export function createEngine(ctx, { offline = false } = {}) {
     v.nodes.length = 0; v.sources.length = 0;
   }
 
-  // Fade a voice out fast and stop its sources (used when a pool is over its cap, and by stopAll).
-  function kill(v) {
+  // Fade a voice out fast and stop its sources (used when a pool is over its cap, by stopAll and by the hush).
+  function kill(v, fade = 0.02) {
     const pool = E.pools[v.pool], i = pool.indexOf(v);
     if (i >= 0) pool.splice(i, 1);
     if (v.dead) return;
     v.dead = true; E.stats.dropped++;
     const now = ctx.currentTime;
-    try { v.out.gain.cancelScheduledValues(now); v.out.gain.setValueAtTime(v.out.gain.value, now); v.out.gain.linearRampToValueAtTime(0, now + 0.02); } catch (e) { /* ignore */ }
-    for (const s of v.sources) { try { s.stop(now + 0.03); } catch (e) { /* not started or already stopped */ } }
-    v.end = now + 0.05;
+    try { v.out.gain.cancelScheduledValues(now); v.out.gain.setValueAtTime(v.out.gain.value, now); v.out.gain.linearRampToValueAtTime(0, now + fade); } catch (e) { /* ignore */ }
+    for (const s of v.sources) { try { s.stop(now + fade + 0.01); } catch (e) { /* not started or already stopped */ } }
+    v.end = now + fade + 0.03;
     E.dying.push(v);
   }
   E.kill = kill;
-  E.stopAll = (poolName) => { for (const v of [...E.pools[poolName]]) kill(v); };
+  E.stopAll = (poolName, fade) => { for (const v of [...E.pools[poolName]]) kill(v, fade); };
+  // Stop every voice on one bus (the hush stops the ambience's calls, sounding or still to come).
+  E.stopBus = (busName, fade) => { for (const name in E.pools) for (const v of [...E.pools[name]]) if (v.bus === busName) kill(v, fade); };
 
   // Disconnect voices that have finished. Cheap: runs every frame from update().
   E.sweep = () => {
