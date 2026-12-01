@@ -11,6 +11,7 @@ import { SUNSET } from '../core/time.js';
 import { h, uiRoot, drawIcon } from './hud-dom.js';
 import { CROSS_SVG, HEART_SVG, DIAL_SVG, DIAL_R, DIAL_CX, DIAL_CY, paintWash } from './hud-art.js';
 import { controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName, officeControls } from './hud-words.js';
+import { clearSpot } from '../office/desktop-fit.js';
 
 const SHOW = new Set(['play', 'inventory', 'note', 'name', 'resuming']);
 const TOAST_LIFE = 3, TOAST_OUT = 0.45, TOAST_MAX = 3, TOAST_HURRY = 1.5, BURST = 0.15, NAME_LIFE = 1.5;
@@ -78,7 +79,9 @@ export function createHud(game) {
   let health = -1, washLevel = 0, washTarget = 0, washRising = 0, washShown = -1;
   let ctxText = null, dialTimer = 0, dialDay = -1, dialT = -1;
   let goalNow = null, goalHush = null;
-  let layerShown = null, coverShown = null, movingShown = null, postureShown = null, aimShown = null, rowsShown = null;
+  let layerShown = null, coverShown = null, movingShown = null, postureShown = null, aimShown = null, rowsShown = null, spotShown = null;
+  const view = { w: window.innerWidth, h: window.innerHeight }, panelSize = { w: 0, h: 0 };
+  window.addEventListener('resize', () => { view.w = window.innerWidth; view.h = window.innerHeight; panelSize.h = 0; });
   let postureHeard = 'seated', aimHeard = false;
   const toasts = [], waiting = [];
   const burst = { keys: [], left: 0 };
@@ -174,8 +177,19 @@ export function createHud(game) {
     if (rows !== rowsShown) {
       rowsShown = rows;
       officeKeys.replaceChildren(...officeControls(posture, canStand).map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action))));
+      panelSize.h = 0;                // a different number of rows: measured again when it is next needed
     }
     if (aim !== aimShown) { aimShown = aim; root.dataset.aim = String(aim); }
+    // The office panel never lies over the computer's page: where the page is fitted over the panel's place
+    // (you are standing beside the desk, or the window is small) the panel moves to a spot that is clear,
+    // and comes back when its own is (desktop-fit.js clearSpot; the rules for each spot are in hud.css).
+    const page = layer === 'office' && d && !cover ? d.rect : null;
+    let spot = 'left';
+    if (page) {
+      if (!panelSize.h) { panelSize.w = officePanel.offsetWidth; panelSize.h = officePanel.offsetHeight; }
+      if (panelSize.h) spot = clearSpot(panelSize, view, page, spotShown || 'left');
+    }
+    if (spot !== spotShown) { spotShown = spot; root.dataset.dock = spot || 'none'; }
   }
   function refreshGoal() {
     const p = me();

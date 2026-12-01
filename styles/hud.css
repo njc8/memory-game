@@ -281,8 +281,16 @@
 .lh-hud:not([data-layer="office"]) > .lh-panel--office { display: none; }
 #ui > .lh-top[data-layer="office"] { display: none; }
 #ui > .lh-hud[data-cover="true"], #ui > .lh-top[data-cover="true"] { visibility: hidden; }
-.lh-panel--office { transition: opacity 0.45s ease; }
+.lh-panel--office { transition: opacity 0.45s ease, top 0.3s ease, left 0.3s ease, transform 0.3s ease; }
 .lh-hud[data-moving="true"] .lh-panel--office { opacity: 0; }
+/* The panel never lies over the computer's page. Its place is the left of the view, half way down; when the
+   page is fitted there (you stand beside the desk, or the window is small) hud.js names a spot that is clear
+   (data-dock: left, left-top, left-bottom, right, right-top, right-bottom) and the panel slides to it. With
+   no room anywhere ("none") it yields. 254px is the panel's 240 and the 14 it keeps from the edge. */
+.lh-hud[data-dock$="-top"] .lh-panel--office { top: 14px; transform: none; }
+.lh-hud[data-dock$="-bottom"] .lh-panel--office { top: calc(100% - 14px); transform: translateY(-100%); }
+.lh-hud[data-dock^="right"] .lh-panel--office { left: calc(100% - 254px); }
+.lh-hud[data-dock="none"] .lh-panel--office { opacity: 0; }
 /* the crosshair is quiet until it is over a thing you can use, then it opens a little */
 .lh-hud[data-layer="office"] > .lh-cross { opacity: 0.62; transition: transform 0.14s ease-out, opacity 0.14s; }
 .lh-hud[data-layer="office"][data-aim="true"] > .lh-cross { opacity: 0.95; transform: scale(1.4); }

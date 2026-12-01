@@ -481,6 +481,23 @@ game.walker.target = { id: 'printer', kind: 'printer' };
 await sleep(300);
 out.checks.hudAim = hud.dataset.aim;
 await shot('d-40-hud-standing-aim');
+// the panel keeps clear of the page: standing beside the desk the monitor fills the lower left of the view,
+// right where the panel lives, so the panel moves to a spot that is clear and comes home afterwards
+const BESIDE = [{ x: 28, y: 462 }, { x: 512, y: 470 }, { x: 510, y: 800 }, { x: 30, y: 800 }];
+const touching = () => { const r = $('.lh-panel--office').getBoundingClientRect(), b = desk.rect; return !!b && r.left < b.x1 && r.right > b.x0 && r.top < b.y1 && r.bottom > b.y0; };
+backdrop.firstChild.style.visibility = 'hidden';
+desk.setQuad(BESIDE);
+await sleep(150);
+island.style.transform = screenEl.style.transform;
+await sleep(650);
+out.checks.panelKeepsClear = { dock: hud.dataset.dock, touching: touching(), page: desk.rect && Object.values(desk.rect).map(Math.round).join(',') };
+await shot('d-44-panel-keeps-clear');
+desk.setQuad(Q);
+await sleep(150);
+island.style.transform = screenEl.style.transform;
+backdrop.firstChild.style.visibility = '';
+await sleep(650);
+out.checks.panelHome = hud.dataset.dock + ' touching=' + touching();
 // an arrival plays the same on your feet, but the window's own things wait until you sit down
 posture('standing');
 await desk.showGameWindow('final');

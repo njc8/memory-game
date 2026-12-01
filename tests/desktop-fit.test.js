@@ -142,3 +142,41 @@ test('projectPoint matches a perspective camera: centre, edge, and behind the ey
   const moved = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -2, 0, 0, 1];
   assert.ok(projectPoint(moved, proj, { x: 0, y: 0, z: -4 }, 800, 600).x < 400);
 });
+
+test('the office panel keeps clear of the page: home when home is clear, else the first spot that is', async () => {
+  const { clearSpot, spotBox, overlaps, bounds, PANEL_SPOTS } = await import('../src/office/desktop-fit.js');
+  const view = { w: 1280, h: 800 }, panel = { w: 240, h: 140 };
+  assert.equal(clearSpot(panel, view, null), 'left', 'no page to avoid');
+  // from the chair the monitor is in the middle of the view: the panel stays home
+  assert.equal(clearSpot(panel, view, { x0: 330, y0: 170, x1: 950, y1: 566 }), 'left');
+  // standing beside the desk (lane S's screenshot): the monitor fills the lower left of the view
+  const beside = { x0: 10, y0: 440, x1: 535, y1: 800 };
+  assert.ok(overlaps(spotBox('left', panel, view), beside), 'home lies over the monitor corner');
+  const moved = clearSpot(panel, view, beside);
+  assert.equal(moved, 'left-top');
+  assert.ok(!overlaps(spotBox(moved, panel, view), beside));
+  // the monitor up the left side of the view: over to the right
+  assert.equal(clearSpot(panel, view, { x0: 0, y0: 0, x1: 500, y1: 800 }), 'right');
+  // the page over the whole view: nowhere to go, the panel yields
+  assert.equal(clearSpot(panel, view, { x0: 0, y0: 0, x1: 1280, y1: 800 }), null);
+  // every spot is inside the view, and whatever is chosen never touches the page
+  for (const spot of PANEL_SPOTS) { const b = spotBox(spot, panel, view); assert.ok(b.x0 >= 0 && b.y0 >= 0 && b.x1 <= view.w && b.y1 <= view.h, spot); }
+  for (let x = -200; x < 1300; x += 97) for (let y = -200; y < 900; y += 83) {
+    const page = { x0: x, y0: y, x1: x + 520, y1: y + 330 }, spot = clearSpot(panel, view, page);
+    if (spot) assert.ok(!overlaps(spotBox(spot, panel, view), page), spot + ' over a page at ' + x + ',' + y);
+  }
+  assert.deepEqual(bounds([{ x: 5, y: 9 }, { x: 40, y: 2 }, { x: 44, y: 30 }, { x: 1, y: 28 }]), { x0: 1, y0: 2, x1: 44, y1: 30 });
+});
+
+test('the panel does not hop about: it stays where it moved to until home is well clear', async () => {
+  const { clearSpot } = await import('../src/office/desktop-fit.js');
+  const view = { w: 1280, h: 800 }, panel = { w: 240, h: 140 };
+  const pageAt = top => ({ x0: 10, y0: top, x1: 535, y1: top + 360 });
+  // the page's top edge drifts down past the bottom of the panel's home (470): home is clear at 481 if it is
+  // already there, but coming back from the top wants a wider gap
+  assert.equal(clearSpot(panel, view, pageAt(485), 'left'), 'left');
+  assert.equal(clearSpot(panel, view, pageAt(485), 'left-top'), 'left-top');
+  assert.equal(clearSpot(panel, view, pageAt(520), 'left-top'), 'left');
+  // and it does not leave a spot that is still clear for one earlier in the list
+  assert.equal(clearSpot(panel, view, { x0: 0, y0: 120, x1: 500, y1: 800 }, 'right'), 'right');
+});

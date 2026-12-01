@@ -54,7 +54,7 @@
 // tests/desktop-smoke.eval.js.
 import { h, uiRoot, play as playSound } from '../ui/hud-dom.js';
 import * as T from './desktop-words.js';
-import { monitorCorners, homography, invert, apply, cssMatrix, usable, moved, rectQuad, projectPoint, NEAR_EYE } from './desktop-fit.js';
+import { monitorCorners, homography, invert, apply, cssMatrix, usable, moved, rectQuad, projectPoint, bounds, NEAR_EYE } from './desktop-fit.js';
 import { ICON_SVG, CHROME_SVG, CHECK_SVG, CURSOR_SVG, TITLE_STROKE_SVG, MOUSE_SVG, flowerSvg, paintIsland, paintPlay } from './desktop-art.js';
 import { makeTask, chrome, localRect, breakable } from './desktop-tasks.js';
 import { createSoak, SOAK } from './desktop-soak.js';
@@ -169,7 +169,7 @@ export function createDesktop(game) {
 
   // ---------------------------------------------------------------- state
   let isOpen = false, overGame = false, coverUntilOffice = false, free = false, freeResolve = null;
-  let Hh = 500, shownLayer = null, hiddenFit = true, lastQ = null, matrix = null, inverse = null;
+  let Hh = 500, shownLayer = null, hiddenFit = true, lastQ = null, pageBox = null, matrix = null, inverse = null;
   let quadPin = null, monitorPin = null, stage = 0, stageSet = false;
   let task = null, taskName = null, taskDone = false, lastStarted = null, lastRound = null, pending = -1;
   let scripted = false, arriving = false, seq = 0;
@@ -251,6 +251,7 @@ export function createDesktop(game) {
     const m = homography(W, Hh, q);
     if (!m) return;
     lastQ = q.map(p => ({ x: p.x, y: p.y }));
+    pageBox = bounds(lastQ);
     matrix = m; inverse = invert(m);
     screen.style.transform = cssMatrix(m);
     if (draining) placeDrain();
@@ -914,6 +915,9 @@ export function createDesktop(game) {
     get dark() { return darkMode(); },
     get el() { return root; },
     get frameMs() { return frameMs; },
+    // the box round the page where it is drawn on screen ({x0, y0, x1, y1} in pixels), or null while it is not
+    // drawn: the HUD keeps its office panel clear of it
+    get rect() { return shown() && !hiddenFit ? pageBox : null; },
     setStage(n) { stage = Math.max(0, Math.min(5, n | 0)); stageSet = true; },
     setMonitor(m) { monitorPin = m || null; lastQ = null; },
     setQuad(q) { quadPin = q || null; lastQ = null; if (shown()) fit(true); },

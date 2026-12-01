@@ -136,6 +136,32 @@ export function area(q) {
   return Math.abs(s) / 2;
 }
 
+// ---------------------------------------------------------------- keeping a panel clear of the page
+// The office controls panel (src/ui/hud.js) must never lie over the fitted page. It lives on the left of the
+// view, half way down; when the page is there (you are standing beside the desk, or the window is small) it
+// moves to the first of these spots that is clear.
+export const PANEL_SPOTS = ['left', 'left-top', 'left-bottom', 'right', 'right-top', 'right-bottom'];
+// Where a panel of `size` {w, h} sits in a `view` {w, h} at `spot`, `margin` pixels in from the edges.
+export function spotBox(spot, size, view, margin = 14) {
+  const [side, edge] = String(spot).split('-');
+  const x0 = side === 'right' ? view.w - margin - size.w : margin;
+  const y0 = edge === 'top' ? margin : edge === 'bottom' ? view.h - margin - size.h : (view.h - size.h) / 2;
+  return { x0, y0, x1: x0 + size.w, y1: y0 + size.h };
+}
+export const overlaps = (a, b, pad = 0) => a.x0 < b.x1 + pad && a.x1 > b.x0 - pad && a.y0 < b.y1 + pad && a.y1 > b.y0 - pad;
+// The spot for the panel given the box to `avoid` (null: nothing to avoid): home ('left') whenever home is
+// clear, else where it already is if that is still clear, else the first clear spot; null when the page
+// leaves no room at all (the panel yields). It takes a wider gap to come home than to stay away, so a page
+// that hovers at the edge of the panel does not make it hop.
+export function clearSpot(size, view, avoid, current = 'left', pad = 10) {
+  if (!avoid) return 'left';
+  const clear = (spot, gap) => !overlaps(spotBox(spot, size, view), avoid, gap);
+  if (clear('left', current === 'left' ? pad : pad * 3)) return 'left';
+  if (current && current !== 'left' && PANEL_SPOTS.includes(current) && clear(current, pad / 2)) return current;
+  for (const spot of PANEL_SPOTS) if (spot !== 'left' && clear(spot, pad)) return spot;
+  return null;
+}
+
 // The largest change of any corner between two quads, in screen pixels (to skip needless style writes).
 export function moved(a, b) {
   if (!a || !b) return Infinity;
