@@ -340,14 +340,20 @@ function fill(world, light, x0, z0, cs) {
 }
 
 // ---------------------------------------------------------------- public
-// opts.hide: [[x, y, z], ...] cells meshed as if empty (a block popping into place hides its cell until
-// the pop animation ends).
+// opts.hide: [[x, y, z, open], ...] cells meshed as if empty (a block popping into place hides its cell until
+// the pop animation ends). open (optional, truthy): the cell is also open to the sky, so the faces it exposes
+// take full sky light instead of the dark of the block hidden there (story mode's office hides the hillside
+// it stands in until its floor peels away, and that hillside was never a cave). Without it nothing but the
+// cell's block changes.
 export function meshChunk(world, light, cx, cz, opts = {}) {
   const cs = world.chunk, x0 = cx * cs, z0 = cz * cs, sy = world.sy;
   fill(world, light, x0, z0, cs);
-  if (opts.hide) for (const [hx, hy, hz] of opts.hide) {
+  if (opts.hide) for (const [hx, hy, hz, open] of opts.hide) {
     const lx = hx - x0, lz = hz - z0;
-    if (lx >= -1 && lx <= cs && lz >= -1 && lz <= cs && hy >= 0 && hy < sy) pad[(hy + 1) * PLANE + (lz + 1) * PW + lx + 1] = 0;
+    if (lx < -1 || lx > cs || lz < -1 || lz > cs || hy < 0 || hy >= sy) continue;
+    const p = (hy + 1) * PLANE + (lz + 1) * PW + lx + 1;
+    pad[p] = 0;
+    if (open) psky[p] = 15;
   }
   reset(SOLID); reset(WATERB); reset(GLASSB);
   const lights = [];
