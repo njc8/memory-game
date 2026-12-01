@@ -4,10 +4,25 @@
 // punchline; the work is simply useless, and the software is very sure it matters.
 // No em dashes anywhere (tests/desktop-words.test.js checks).
 
-// The six tasks, in the order they come round. Each one takes 10 to 20 seconds and never ends for good.
-export const TASKS = ['inbox', 'sheet', 'files', 'approve', 'sync', 'captcha'];
+// The tasks, in the order they come round. Each one takes 10 to 20 seconds and never ends for good.
+// They undo each other: 'restore' asks for the files that 'files' just archived.
+export const TASKS = ['inbox', 'sheet', 'files', 'restore', 'approve', 'sync', 'captcha'];
+// Errands: work that sends you across the floor. They are never part of the round: 'print' is asked for by
+// name (the story does), 'shred' follows it, and neither finishes by itself: the errand is done in the room
+// and desktop.finishTask(name) ends it. After 'shred' the round picks up where it stopped.
+export const ERRANDS = ['print', 'shred'];
+export const isTask = name => TASKS.includes(name) || ERRANDS.includes(name);
+export const isErrand = name => ERRANDS.includes(name);
+// The task that comes after `name`; `inRound` is the last task of the round that was started (an errand
+// leaves the round where it was).
+export function taskAfter(name, inRound) {
+  if (name === 'print') return 'shred';
+  const from = TASKS.includes(name) ? name : inRound;
+  return TASKS[(TASKS.indexOf(from) + 1) % TASKS.length];
+}
 
-export const MENU = { app: 'Workspace', menus: ['File', 'Edit', 'View', 'Window', 'Help'], next: 'Next: Sync about the sync, 12:00', clock: 'Tue 11:56' };
+// The corner of the menu bar: it has been Tuesday, 11:56, for eleven years.
+export const MENU = { app: 'Workspace', menus: ['File', 'Edit', 'View', 'Window', 'Help'], next: 'Next: Sync about the sync, 12:00', clock: 'Tue 11:56', day: 'Day 4,015' };
 export const ICONS = [
   { id: 'mail', label: 'Inbox' },
   { id: 'sheet', label: 'Q3_numbers.xlsx' },
@@ -23,11 +38,17 @@ export const TODO_TITLE = 'Today';
 export const TODO_MORE_START = 37;
 export const TODO_MORE_STEP = 2;          // every task you finish adds two more
 export const todoMore = n => '+ ' + n + ' more';
+// What finishing anything gets you: one flat line, and a longer list.
+export const SAVED = 'Saved.';
+export const savedMore = n => n + ' tasks added.';
 export function todoLine(name, round = 0) {
   switch (name) {
     case 'inbox': return 'Mark ' + INBOX_COUNT + ' emails as read';
     case 'sheet': return 'Type 0 in column F';
     case 'files': return 'Archive the ' + (round ? 'FINAL_v' + (round + 2) : 'FINAL') + ' files';
+    case 'restore': return 'Restore the ' + (round ? 'FINAL_v' + (round + 2) : 'FINAL') + ' files';
+    case 'print': return 'Print the report';
+    case 'shred': return 'Shred the report';
     case 'approve': return 'Approve a request';
     case 'sync': return 'Wait for Sync';
     case 'captcha': return 'Prove you are not a robot';
@@ -127,6 +148,65 @@ export function filesRound(round = 0) {
   return { finals, others: [others[round % 5], others[(round + 2) % 5]] };
 }
 
+// The same window words for both directions: into Archive ('files'), and back out again ('restore').
+export const FILES = { path: FILES_PATH, hint: FILES_HINT, target: FILES_ARCHIVE, wrong: FILES_WRONG, done: FILES_DONE };
+
+// ---------------------------------------------------------------- 3b. restore the files you just archived
+// An email asks for the FINAL files back. They go from Archive to the folder they came from.
+export const RESTORE = {
+  path: 'Shared Drive / Archive',
+  hint: 'Drag the three FINAL files back into Final.',
+  target: 'Final',
+  wrong: 'Only the FINAL files were requested.',
+  done: '3 items restored.',
+  from: 'Dana Whitfield',
+  ask: 'Please restore the FINAL files from Archive. They are still in use.',
+};
+const ARCHIVED = ['Q2_numbers.xlsx', 'agenda_March.pdf', 'offsite_photos.jpg', 'minutes_2019.doc'];
+// What is in Archive for round `round`: the FINAL files that round of 'files' put there, and two older things.
+export function restoreRound(round = 0) {
+  return { finals: filesRound(round).finals, others: [ARCHIVED[round % ARCHIVED.length], ARCHIVED[(round + 1) % ARCHIVED.length]] };
+}
+
+// ---------------------------------------------------------------- the errands: print it, then shred it
+// Their windows say where to go. Nothing on the screen finishes them.
+export const ERRAND_STATUS = 'Status';
+export const REPORT = 'Q3_report_FINAL.pdf';
+export const PRINT = {
+  title: 'Print',
+  head: 'Print the report.',
+  file: REPORT + ', 1 page',
+  whereLabel: 'Printer',
+  where: 'PRN-04-B. This floor, back wall.',
+  status: 'Sent to printer. Waiting for collection.',
+  foot: 'Collect your printout from the printer. This job stays open until it is collected.',
+  done: 'Collected.',
+};
+export const SHRED = {
+  title: 'Records',
+  head: 'Shred the report.',
+  file: REPORT + ', 1 page, printed today',
+  whereLabel: 'Shredder',
+  where: 'SHR-04-A. This floor, beside the filing cabinets.',
+  status: 'Waiting for the printout.',
+  foot: 'Take the printout to the shredder. This request stays open until it is shredded.',
+  done: 'Shredded.',
+};
+
+// ---------------------------------------------------------------- the mandatory movement break
+// A system pop-up nobody can dismiss. It is how the game teaches walking.
+export const BREAK = {
+  title: 'Wellbeing',
+  head: 'Mandatory movement break',
+  text: 'You have been seated for 4 hours. Walk to the water cooler and back.',
+  keys: ['W', 'A', 'S', 'D'],
+  walk: 'to walk',
+  mouse: 'Mouse',
+  look: 'to look',
+  dismiss: 'Dismiss',
+  no: 'Movement breaks cannot be dismissed.',
+};
+
 // ---------------------------------------------------------------- 4. approve a request to approve a request
 export const APPROVE_TITLE = 'Requests';
 export const APPROVE_YES = 'Approve', APPROVE_NO = 'Deny';
@@ -167,7 +247,9 @@ export const SYNC_STEPS = [
   [2.0, 0.41, 'Checking the files it just checked'],
   [3.2, 1, 'Syncing 1,204 files again'],
 ];
-export const syncPercent = p => Math.round(Math.max(0, Math.min(1, p)) * 100) + '%';
+// The bar can be made to run below zero (the fourth arrival), so the percentage has no floor.
+export const syncPercent = p => (Math.round(Math.min(1, p) * 100) || 0) + '%';
+export const SYNC_BELOW_RATE = 0.07;      // progress lost per second once the bar is past zero
 // Progress and status at t seconds into the script (eased within each step).
 export function syncAt(t, steps = SYNC_STEPS) {
   let p0 = 0, at = 0;

@@ -1,8 +1,10 @@
 // The pictures on the grey computer. Lane D.
 //
-// The desktop itself is drawn in thin grey line icons (currentColor, so CSS sets the grey). The only colour
-// on it is the Memory Game window: a painted island on a canvas (paintIsland, drawn once), the little pixel
-// picture the spreadsheet paints itself into (PIXEL_ART), and the flower the close button blooms into.
+// The desktop itself is drawn in thin grey line icons (currentColor, so CSS sets the grey), and its cursor is
+// grey too. The only colour comes with Memory Game: the painted page that lands on the screen (paintIsland,
+// drawn once), the little pixel picture the spreadsheet paints itself into (PIXEL_ART), the crayon Play
+// button (paintPlay) and the flower the close button blooms into.
+import { pen, grain, CRAYON } from '../ui/story-crayon.js';
 
 const svg = (body, vb = '0 0 64 64') => '<svg viewBox="' + vb + '" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + body + '</svg>';
 
@@ -12,7 +14,13 @@ export const ICON_SVG = {
   sheet: svg('<path d="M16 8 H40 L50 18 V56 H16 Z"/><path d="M40 8 V18 H50"/><path d="M22 28 H44 M22 36 H44 M22 44 H44 M30 24 V50 M38 24 V50"/>'),
   drive: svg('<rect x="8" y="22" width="48" height="22" rx="4"/><path d="M8 34 H56"/><circle cx="47" cy="39" r="1.6" fill="currentColor"/><path d="M16 22 L22 12 H42 L48 22"/>'),
   folder: svg('<path d="M8 18 H26 L30 23 H56 V50 H8 Z"/><path d="M8 28 H56"/>'),
+  // the errands' machines, and the figure on the movement break
+  printer: svg('<path d="M18 24 V9 H46 V24"/><rect x="8" y="24" width="48" height="22" rx="3"/><path d="M18 39 H46 V56 H18 Z"/><path d="M24 46 H40 M24 51 H35"/><circle cx="48" cy="31" r="1.6" fill="currentColor"/>'),
+  shredder: svg('<path d="M21 15 V6 H43 V15"/><rect x="11" y="15" width="42" height="13" rx="3"/><path d="M18 21.5 H46"/><path d="M15 28 V57 H49 V28"/><path d="M22 28 V46 M28 28 V51 M34 28 V43 M40 28 V49"/>'),
+  walk: svg('<circle cx="35" cy="11" r="5"/><path d="M33 19 L29 36 L20 53 M29 36 L39 45 L41 57 M32 23 L23 30 L20 39 M33 23 L42 31 L49 30"/>'),
 };
+// A mouse, for "mouse to look" on the movement break.
+export const MOUSE_SVG = '<svg viewBox="0 0 24 34" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="2" width="18" height="30" rx="9"/><path d="M3 14 H21 M12 2 V14"/><path d="M12 6 V10" stroke-width="2.6"/></svg>';
 
 // A document icon with a folded corner; `kind` only changes the little mark on its face.
 export function fileSvg(kind) {
@@ -32,8 +40,9 @@ export const CHROME_SVG = {
 
 export const CHECK_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.3 L5 8.8 L9.8 3.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-// The pointer that moves by itself: the plain arrow every computer has.
-export const CURSOR_SVG = '<svg viewBox="0 0 16 22" aria-hidden="true"><path d="M1.5 1.5 L1.5 17.2 L5.6 13.4 L8.5 19.9 L11.3 18.7 L8.5 12.3 L14 12.3 Z" fill="#fff" stroke="#1d1f22" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+// The pointer that moves by itself: the plain arrow every computer has, in this computer's grey (the real
+// cursor over the page is the same arrow: --dk-arrow in styles/office.css).
+export const CURSOR_SVG = '<svg viewBox="0 0 16 22" aria-hidden="true"><path d="M1.5 1.5 L1.5 17.2 L5.6 13.4 L8.5 19.9 L11.3 18.7 L8.5 12.3 L14 12.3 Z" fill="#c3c6cb" stroke="#3b3e44" stroke-width="1.3" stroke-linejoin="round"/></svg>';
 
 // The flower the close button becomes. Petals are separate paths so CSS can unfold them one by one.
 export function flowerSvg() {
@@ -209,6 +218,26 @@ export function paintIsland(canvas, w, h, dpr = 1.5, seed = 7) {
   rg = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);
   rg.addColorStop(0, 'rgba(120, 80, 40, 0)'); rg.addColorStop(1, 'rgba(120, 80, 40, 0.22)');
   g.fillStyle = rg; g.fillRect(0, 0, w, h);
+  return canvas;
+}
+
+// ---------------------------------------------------------------- the crayon Play button
+// A wobbly box scribbled full of yellow, a second colour pressed lightly across it, and a dark wax outline
+// that does not quite close. The word on it is type (styles/office.css); this is only the box.
+export function paintPlay(canvas, w, h, dpr = 2, seed = 41) {
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  const g = canvas.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const m = 7, x0 = m, y0 = m + 1, x1 = w - m, y1 = h - m, r = Math.min(15, (y1 - y0) / 2.6);
+  const box = [];
+  const corner = (cx, cy, a0) => { for (let i = 0; i <= 5; i++) { const a = a0 + (i / 5) * Math.PI / 2; box.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } };
+  corner(x1 - r, y0 + r, -Math.PI / 2); corner(x1 - r, y1 - r, 0); corner(x0 + r, y1 - r, Math.PI / 2); corner(x0 + r, y0 + r, Math.PI);
+  const c = pen(g, seed, { w: 3.2 });
+  c.fill(box, CRAYON.yellow, { gap: 3.4, w: 4.6, alpha: 0.92, wash: 0.6, angle: -0.5 });
+  c.fill(box, CRAYON.orange, { gap: 10, w: 2.8, alpha: 0.32, wash: 0, angle: 0.4 });
+  c.loop(box, { colour: CRAYON.dark, w: 3, amp: 1.1, alpha: 0.9 });
+  grain(g, dpr, 0.42);
+  g.setTransform(1, 0, 0, 1, 0, 0);
   return canvas;
 }
 
