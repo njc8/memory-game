@@ -5,7 +5,8 @@
 // lights going out row by row and stuttering back on, every other screen showing the dot, going off and
 // showing the island, a blackout, what the five stages still do (the blinds, the flower, the drips), the
 // walls peeling away at several points with the other desks sinking, and your desk left in the meadow.
-// Returns checks (every one must be true), frame rates, what office.update costs, and the island's seed.
+// Returns checks (every one must be true; `failed` lists the ones that are not), frame rates, what
+// office.update costs, what building the office costs, and the island's seed (a new one every run).
 const R = game.renderer, cam = R.camera, out = { seed: game.seed, checks: {}, shots: {}, events: [] };
 const office = game.office;
 const check = (name, ok) => { out.checks[name] = !!ok; };
@@ -221,6 +222,13 @@ out.hit = office.hitMeadowDesk(from, { x: aim.x / al, y: aim.y / al, z: aim.z / 
 check('a ray finds the meadow desk', !!out.hit && out.hit.distance > 0.5);
 check('nothing of the island is left hidden', office.state.hidden === 0);
 out.meadowDesk = { x: +desk.x.toFixed(2), y: desk.y, z: +desk.z.toFixed(2), yaw: +desk.yaw.toFixed(3), places: game.places && game.places.meadowDesk };
+// ---- what building the office costs at boot: a second one, timed and thrown away
+{
+  const { createOffice } = await import('/src/office/officeWorld.js');
+  const c0 = performance.now(), spare = createOffice(game);
+  out.createMs = Math.round(performance.now() - c0);
+  if (spare.root && spare.root.parent) spare.root.parent.remove(spare.root);
+}
 out.failed = Object.keys(out.checks).filter(k => !out.checks[k]);
 hideUi(false);
 return out;
