@@ -1914,6 +1914,23 @@ test('the old chest broken with the torch still in it: the torch is yours anyway
 const down = (s, type, n = 1, by = 'local') => { for (let i = 0; i < n; i++) s.bus.emit('entity:died', { id: 'm' + Math.random(), type, by, x: 30, y: G + 1, z: 40 }); };
 const tallies = s => (s.story.state.tallies ? s.story.state.tallies.map(t => t.n).join(' ') : null);
 const hordes = s => calls(s, 'horde').map(c => (c[1] ? c[1].types.join('+') : 'off'));
+test('every monster you beat yourself gives back exactly one heart, never past your most', async () => {
+  const s = setup();
+  await intoFight(s);
+  const p = s.me;
+  assert.equal(FIGHT.each, 5, 'five of each kind');
+  p.health = 11;
+  down(s, 'zombie');
+  assert.equal(p.health, 13, 'one heart is two health');
+  down(s, 'blot', 1, null);                               // it burst by itself
+  down(s, 'spider', 1, 'someone else');
+  down(s, 'sheep');                                       // not a monster
+  assert.equal(p.health, 13, 'only your own monsters heal you');
+  p.health = 19;
+  down(s, 'skeleton');
+  assert.equal(p.health, p.maxHealth, 'never past your most');
+});
+
 async function intoFight(s) {
   await boot(s);
   afterTwo(s);

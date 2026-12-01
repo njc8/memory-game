@@ -160,6 +160,15 @@ export function createAuthority(game) {
       return true;
     },
 
+    // Give a living player back some health, never past their most (the story's heart for each monster beaten).
+    heal(playerId, amount) {
+      const p = player(playerId);
+      if (!p || p.dead || !(amount > 0) || p.health >= p.maxHealth) return false;
+      p.health = Math.min(p.maxHealth, p.health + amount);
+      bus.emit('player:healed', { id: playerId, amount });
+      return true;
+    },
+
     respawn(playerId) {
       const p = player(playerId);
       if (!p) return false;

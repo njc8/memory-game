@@ -165,6 +165,8 @@ export const STORY = {
   // chapter 4: the horde comes when the wooden sword is first held, or this many seconds in if it never is
   // (how many come and how many it takes are FIGHT in src/story/fight.js)
   fightLate: 25,
+  // every monster you beat yourself gives back exactly one heart (two health: ten hearts are twenty)
+  heartPerKill: 2,
   // the step line (docs/STORY.md "Help that is always there"; the sentences are src/story/steps.js's): it
   // breathes and its ring grows once the same step has gone this many seconds without getting anywhere.
   // `default` for every step, then '<chapter>:<step id>' for the ones that take longer by nature.

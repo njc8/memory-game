@@ -1009,6 +1009,9 @@ export function createStory(game, places = game.places) {
   }
   // entity:died {type, by}: a stroke when it was the player's own hit; a kind whose tally is full stops coming
   function monsterDown(e) {
+    // every monster you beat yourself gives back exactly one heart (two health), in any chapter and after it
+    const mine = me();
+    if (e && mine && e.by === mine.id && FIGHT.kinds.includes(e.type)) poke(() => game.authority, 'heal', mine.id, STORY.heartPerKill);
     if (!e || !fightOn || state.chapter !== 4 || state.step !== 'play') return;
     const p = me(), kinds = tally.left().length;
     if (!p || !tally.count(e.type, e.by, p.id)) return;

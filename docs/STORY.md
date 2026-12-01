@@ -288,6 +288,7 @@ It is the only place the old you speaks.
 - With the wooden sword every monster goes down in two hits, so the fight is about numbers and footwork, not about how tough each one is.
 - The house you built is your refuge: its torch keeps anything from appearing inside, and your health comes back once you have gone a few seconds without being hit.
 - If you fall, you wake in the yard with your tallies as they were and the fight goes on.
+- Every monster you beat yourself gives you back exactly one heart.
 - The counts (five of each) are one line of numbers, meant to be tuned after the class has played it.
 
 ### The mine (chapter 5)
