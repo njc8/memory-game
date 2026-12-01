@@ -220,7 +220,8 @@ if (part == 1) {
   if (uArmMode < 0.5) R = eRotX(swing);
   else if (uArmMode < 1.5) R = eRotX(1.36 + iArm.x * 0.45 + sin(iArm.y + side) * 0.08) * eRotZ(side * 0.07);
   else if (uArmMode < 2.5) R = eRotZ(-side * iArm.x);
-  else if (uArmMode < 3.5) R = eRotX(mix(swing * 0.7, 1.52, iArm.x));
+  // the archer holds its bow arm half raised, so the bow shows from every side, and lifts it level to aim
+  else if (uArmMode < 3.5) R = eRotX(part == 6 ? mix(0.85 + swing * 0.2, 1.52, iArm.x) : mix(swing * 0.7, 1.2, iArm.x));
   turned = uArmMode < 3.5;
 }
 if (turned) {
