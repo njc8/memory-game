@@ -1,13 +1,23 @@
-// Generation smoke script: the story island as you first see it in the game (the yard, the lived-in cabin
-// room, the cabin from above), then the same world regenerated as the flat multiplayer lawn (the smoke page
-// always boots story), plus the in-browser generation times.
-//   node tests/smoke.mjs --lane G --port 8203 --out /private/tmp/claude-501/gallery-G/smoke --eval tests/gen-smoke.js
-// Body of an async function receiving game, sleep and shot (see tests/smoke.mjs).
-const w = game.world, info = w.genInfo, p = game.localPlayer, s = w.spawn, st = info.story;
-const out = { seed: game.seed, mode: info.mode, genMs: info.ms, phases: info.phases, spawn: s, cabin: info.cabin && { torch: info.cabin.torch, chest: info.cabin.chest, table: info.cabin.table } };
-// the story's office and its camera stay out of the way: look at the island itself
-if (game.story) { game.story.dispose(); game.story.update = () => {}; }
-if (game.layer !== 'game') { game.layer = 'game'; game.debugPlay(); }
+// Generation smoke script: the story island's yard (open grass with no house on it, the kid's old chest
+// standing in it: from the yard point, close by the chest, and from above), then the same world regenerated
+// as the flat multiplayer lawn (the smoke page always boots story), plus the in-browser generation times.
+//   node tests/smoke.mjs --lane house5 --port 8145 --out /private/tmp/claude-501/gallery-house5/gen --eval tests/gen-smoke.js
+// Body of an async function receiving game, sleep and shot (see tests/smoke.mjs). Story mode boots into the
+// office; this goes straight to free play on the island (story.debug.goto(6)) and holds the camera at each spot.
+const w = game.world, info = w.genInfo, p = game.localPlayer, st = info.story, c = info.cabin, chest = st.oldChest;
+const yard = game.places && game.places.yard;
+const out = {
+  seed: game.seed, mode: info.mode, genMs: info.ms, phases: info.phases, yard, oldChest: chest, lawn: info.yard,
+  chests: game.places && game.places.chests,
+};
+const story = game.story;
+if (story && story.debug && story.debug.goto) story.debug.goto(6); else game.layer = 'game';
+const t0 = performance.now();
+while ((game.layer !== 'game' || (game.cinema && game.cinema.active)) && performance.now() - t0 < 10000) await sleep(100);
+if (game.mode !== 'play' && game.debugPlay) game.debugPlay();
+out.layer = game.layer;
+const R = game.renderer, colour = level => { if (R && typeof R.setColorLevel === 'function') R.setColorLevel(level); };
+colour(1);
 let pose = null;
 (function hold() {
   if (pose) {
@@ -18,23 +28,24 @@ let pose = null;
 })();
 // forward = (-sin yaw, 0, -cos yaw): yaw that looks from (x, z) toward (tx, tz)
 const yawTo = (x, z, tx, tz) => Math.atan2(-(tx - x), -(tz - z));
-await sleep(2500);
-pose = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: -0.12 };
-await sleep(1500);
-out.atSpawn = { x: p.body.pos.x, y: p.body.pos.y, z: p.body.pos.z, yaw: p.yaw };
-await shot('10-yard');
-{
-  // in the doorway, looking in at the room: the torch, the chest under the window, the crafting table
-  const c = info.cabin, d = c.door;
-  pose = { x: d.x + 0.5, y: d.y, z: d.z + 0.5, yaw: yawTo(d.x + 0.5, d.z + 0.5, c.x - 1, c.z + 0.5), pitch: -0.35 };
-  await sleep(2500); await shot('11-cabin-room');
-}
-{
-  const c = st.cabin, mx = (c.x0 + c.x1 + 1) / 2, mz = (c.z0 + c.z1 + 1) / 2;
-  pose = { x: mx + 9, y: s.y + 14, z: mz + 12, yaw: yawTo(mx + 9, mz + 12, mx, mz), pitch: -0.75 };
-  await sleep(3000); await shot('13-cabin-above');
-}
-const R = game.renderer, colour = level => { if (R && typeof R.setColorLevel === 'function') R.setColorLevel(level); };
+const EYE = game.config.player.eye;
+// stand with your feet at `from` and look at the point `to`
+const at = (from, to) => {
+  const dx = to.x - from.x, dz = to.z - from.z, dy = to.y - (from.y + EYE);
+  pose = { ...from, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+};
+const snap = async (name, ms = 2500) => { await sleep(ms); await shot(name); };
+game.time.t = 0.3;   // by day
+const mid = { x: c.x + 0.5, z: c.z + 0.5 }, feet = c.y + 1;
+// the yard point, where the story first puts you, looking over the yard at the chest
+at({ x: yard.x, y: yard.y, z: yard.z }, { x: chest.x + 0.5, y: chest.y + 0.4, z: chest.z + 0.5 });
+await snap('10-yard', 3500);
+// two steps from the chest, looking down at it: the kid's old chest on the grass, its flowers behind it
+at({ x: chest.x + 1.8, y: feet, z: chest.z + 2.3 }, { x: chest.x + 0.5, y: chest.y + 0.5, z: chest.z + 0.5 });
+await snap('11-old-chest');
+// the yard from above
+pose = { x: mid.x + 9, y: feet + 12, z: mid.z + 16, yaw: yawTo(mid.x + 9, mid.z + 16, mid.x, mid.z + 3), pitch: -0.7 };
+await snap('12-yard-above', 3000);
 // ---- the flat world: regenerate in place, relight, remesh every column
 {
   const { generate } = await import('/src/world/gen.js');

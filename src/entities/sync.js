@@ -7,7 +7,7 @@
 // the same model on the host.
 //
 // mgr: { list, get(id), spawn(type, x, y, z, opts), remove(id), localId,
-//        fx: { hurt(e), died(e), sheared(e), named(e), down(e), up(e) } }   (each fx is optional)
+//        fx: { hurt(e), died(e), burst(e), sheared(e), named(e), down(e), up(e) } }   (each fx is optional)
 import { TYPES } from './types.js';
 import { createTrack, pushSample, cleanName, scarfFor } from './puppet.js';
 
@@ -17,10 +17,13 @@ export const playerIdOf = entityId => (typeof entityId === 'string' && entityId.
 
 const r2 = v => Math.round(v * 100) / 100;
 const fin = v => typeof v === 'number' && Number.isFinite(v);
+const unit = v => (fin(v) ? Math.max(0, Math.min(1, v)) : 0);
 const call = (mgr, name, e) => { const f = mgr.fx && mgr.fx[name]; if (f) f(e); };
 
 // The host's creatures as plain data: [{id, type, x, y, z, yaw, health, state, name}] plus wool and shorn
-// for sheep and pitch for arrows. Players are not in it (they have their own message).
+// for sheep, pitch for arrows, leap for spiders (0..1, the crouch and the jump) and swell for blots (0..1),
+// with burst: true on a blot that went off, so a client splashes it too. Players are not in it (they have
+// their own message).
 export function snapshotOf(list) {
   const out = [];
   for (const e of list) {
@@ -32,6 +35,8 @@ export function snapshotOf(list) {
     };
     if (e.type === 'sheep') { s.wool = e.wool; s.shorn = e.shorn > 0; }
     if (e.type === 'arrow') s.pitch = r2(e.pitch || 0);
+    if (e.type === 'spider') s.leap = r2(unit(e.leap));
+    if (e.type === 'blot') { s.swell = r2(unit(e.swell)); if (e.burst) s.burst = true; }
     out.push(s);
   }
   return out;
@@ -41,6 +46,12 @@ function asPuppet(e) {
   e.puppet = true;
   if (!e.track) e.track = createTrack();
   return e;
+}
+
+// The numbers a client only draws (view.js): how far a spider has crouched, how far a blot has swollen.
+function pose(e, s) {
+  if (e.type === 'spider') e.leap = unit(s.leap);
+  else if (e.type === 'blot') e.swell = unit(s.swell);
 }
 
 // Mirror the host's creatures. Anything simulated here goes (a client never runs creatures of its own), new
@@ -70,13 +81,19 @@ export function applyEntities(mgr, list, now) {
       if (e.type === 'sheep') e.shorn = s.shorn ? 1 : 0;
       e.name = name;
       e.pitch = pitch;
+      pose(e, s);
       pushSample(e.track, now, s.x, s.y, s.z, yaw, pitch);
       continue;
     }
     asPuppet(e);
     pushSample(e.track, now, s.x, s.y, s.z, yaw, pitch);
+    pose(e, s);
     if (s.state === 'dying') {
-      if (!e.dying) { e.dying = true; e.dieT = 0; e.health = 0; call(mgr, 'died', e); }
+      if (!e.dying) {
+        e.dying = true; e.dieT = 0; e.health = 0;
+        if (s.burst) { e.burst = true; call(mgr, 'burst', e); }     // marked, so its death here throws ink and no paper
+        call(mgr, 'died', e);
+      }
       continue;
     }
     if (fin(s.health)) {

@@ -1,0 +1,73 @@
+/* Story mode v3: the opening lines, the flat lines for using things in the office, and (phase 5) the work line
+   (lanes S and pace, src/ui/office-ui.js).
+   The office speaks in the computer's own grey system type, never in the island's handwriting: the font stack
+   and the greys below are the ones styles/office.css gives its .dk-screen (copied, because those variables live
+   on the screen element), so a line on the floor reads as the same dull place as the desktop.
+   Stacking inside #ui: HUD 0, notes 1, desktop 2, office HUD 3, the flat line and the work line 3, toasts 4,
+   the opening's black 6 (over everything but the menus, 10).
+   No coloured strip on one edge of anything: there is no colour here at all. */
+#ui > .os-veil, #ui > .os-say, #ui > .os-work {
+  --os-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --os-text: #33373d; --os-faint: #a9adb3; --os-plate: rgba(238, 240, 243, 0.9); --os-line: rgba(30, 34, 40, 0.13);
+  --os-quiet: #80858d;
+  -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none;
+}
+
+/* ---------------------------------------------------------------- the opening: black, two lines, one at a time */
+#ui > .os-veil {
+  position: fixed; inset: 0; z-index: 6; display: grid; place-items: center;
+  background: #000; opacity: 1; cursor: default; transition: opacity 1.4s ease;
+}
+#ui > .os-veil.is-lifting { opacity: 0; pointer-events: none; }
+.os-line {
+  margin: 0; padding: 0 24px; max-width: 34em; text-align: center; text-wrap: balance;
+  font: 400 22px/1.4 var(--os-font); letter-spacing: 0.005em; color: var(--os-faint);
+  opacity: 0; transition: opacity 0.6s ease;
+}
+.os-line.is-on { opacity: 1; transition-duration: 0.8s; }
+
+/* ---------------------------------------------------------------- the flat line for a thing you use */
+#ui > .os-say {
+  position: fixed; z-index: 3; pointer-events: none; margin: 0;
+  left: 50%; bottom: max(56px, 9vh); transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 7px 15px 8px;
+  font: 500 16px/1.3 var(--os-font); letter-spacing: 0; color: var(--os-text); text-align: center;
+  background: var(--os-plate); border: 1px solid var(--os-line); border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(10, 12, 16, 0.14);
+  opacity: 0; transition: opacity 0.6s ease;
+}
+#ui > .os-say.is-in { opacity: 1; transition-duration: 0.18s; }
+
+/* ---------------------------------------------------------------- the work line: what the work is right now
+   Top centre, above the monitor (the computer's page starts well below it, the controls panel docks at the
+   sides), on the same plate as the flat line so it reads over the lit room, the dark one and the bright page. */
+#ui > .os-work {
+  position: fixed; z-index: 3; pointer-events: none; margin: 0;
+  left: 50%; top: max(14px, 2.4vh); transform: translateX(-50%);
+  display: flex; align-items: baseline; gap: 10px;
+  width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 6px 14px 7px 12px;
+  font: 500 14px/1.3 var(--os-font); letter-spacing: 0; color: var(--os-text); text-align: left;
+  background: var(--os-plate); border: 1px solid var(--os-line); border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(10, 12, 16, 0.12);
+  opacity: 0; transition: opacity 0.4s ease;
+}
+#ui > .os-work.is-in { opacity: 1; transition-duration: 0.3s; }
+.os-work-label {
+  flex: none; font-size: 10.5px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--os-quiet);
+}
+.os-work-text { min-width: 0; }
+.os-work-text.is-new { animation: os-work-new 0.35s ease-out; }
+@keyframes os-work-new { from { opacity: 0.15; } }
+/* no work finished for a while: it breathes, gently (like the island's step line, in the office's grey) */
+#ui > .os-work.is-pulse { animation: os-work-breathe 1.9s ease-in-out infinite; }
+@keyframes os-work-breathe {
+  50% { scale: 1.035; box-shadow: 0 4px 14px rgba(10, 12, 16, 0.12), 0 0 0 4px rgba(51, 55, 61, 0.16); }
+}
+
+@media (min-height: 1000px) { .os-line { font-size: 25px; } #ui > .os-say { font-size: 18px; } #ui > .os-work { font-size: 16px; } }
+@media (max-height: 600px) { .os-line { font-size: 18px; } #ui > .os-say { font-size: 14px; bottom: 40px; } #ui > .os-work { font-size: 13px; top: 10px; } }
+@media (prefers-reduced-motion: reduce) {
+  #ui > .os-veil, .os-line, .os-line.is-on, #ui > .os-say, #ui > .os-say.is-in, #ui > .os-work, #ui > .os-work.is-in { transition-duration: 0.01s; }
+  .os-work-text.is-new { animation: none; }
+  #ui > .os-work.is-pulse { animation: none; box-shadow: 0 4px 14px rgba(10, 12, 16, 0.12), 0 0 0 3px rgba(51, 55, 61, 0.2); }
+}

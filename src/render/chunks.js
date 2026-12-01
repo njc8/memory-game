@@ -1,7 +1,8 @@
 // Chunk meshes: one solid, water and glass mesh per 16 x 16 column within view distance.
 // Columns are built nearest-first (with a bias toward what the camera faces) under a per-frame time budget;
 // edits and relit columns jump the queue; far columns are disposed. Cells that are popping into place are
-// meshed as empty until the pop ends.
+// meshed as empty until the pop ends (hide / unhide); hide(x, y, z, {open: true}) also lights what the
+// hidden cell exposes as open sky (the office's peel).
 import * as THREE from 'three';
 import { meshChunk } from './mesher.js';
 import { geometryFromMesh } from './materials.js';
@@ -14,7 +15,7 @@ export function createChunks(game, scene, mats) {
   const R = game.config.render.viewChunks;
   const entries = new Map();       // key -> { key, cx, cz, solid, water, glass, lights, dirty }
   const urgent = new Set();        // keys to rebuild before anything else
-  const hidden = new Map();        // "x,y,z" -> [x, y, z]
+  const hidden = new Map();        // "x,y,z" -> [x, y, z, open]
   const stats = { built: 0, lastMs: 0, maxMs: 0, frameMs: 0, pending: 0, vertices: 0, meshes: 0 };
   let lightsVersion = 0;
   const fwd = new THREE.Vector3();
@@ -104,7 +105,9 @@ export function createChunks(game, scene, mats) {
     }
   }
 
-  function hide(x, y, z) { hidden.set(x + ',' + y + ',' + z, [x, y, z]); markDirty(x, y, z, null); }
+  // opts.open: the hidden cell counts as open to the sky (mesher.js opts.hide); without it, exactly a cell
+  // meshed as empty with the light it had.
+  function hide(x, y, z, opts) { hidden.set(x + ',' + y + ',' + z, [x, y, z, opts && opts.open ? 1 : 0]); markDirty(x, y, z, null); }
   function unhide(x, y, z) { if (hidden.delete(x + ',' + y + ',' + z)) markDirty(x, y, z, null); }
 
   // Called every frame with the camera; builds what fits in budgetMs.

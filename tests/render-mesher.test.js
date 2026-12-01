@@ -189,6 +189,46 @@ test('hidden cells are meshed as empty (the pop animation covers them)', () => {
   assert.equal(faces(meshChunk(w, null, 0, 0, { hide: [[6, 5, 5]] }).solid), 6);
 });
 
+test('a hidden cell keeps its own light unless it is hidden as open to the sky', () => {
+  // a hill of stone, five by three by five, on a floor; the sky reaches every open cell and no solid one
+  const w = small();
+  for (let z = 2; z <= 10; z++) for (let x = 2; x <= 10; x++) w.setRaw(x, 4, z, B.stone);
+  for (let y = 5; y <= 7; y++) for (let z = 4; z <= 8; z++) for (let x = 4; x <= 8; x++) w.setRaw(x, y, z, B.stone);
+  const L = fakeLight(w, (x, y, z) => (w.get(x, y, z) ? 0 : 15));
+  // hide the column through the middle of the hill: a shaft whose walls only show because of it
+  const shaft = [5, 6, 7].map(y => [6, y, 6]);
+  const plain = meshChunk(w, L, 0, 0, { hide: shaft }).solid;
+  const zero = meshChunk(w, L, 0, 0, { hide: shaft.map(c => [...c, 0]) }).solid;
+  const open = meshChunk(w, L, 0, 0, { hide: shaft.map(c => [...c, 1]) }).solid;
+  // the default is what it always was: the shaft's walls and floor take the dark of the hidden stone
+  assert.deepEqual(zero, plain, 'a hide entry without the flag (or with it off) meshes exactly as before');
+  const walls = [[[5, 6, 6], [1, 0, 0]], [[7, 6, 6], [-1, 0, 0]], [[6, 6, 5], [0, 0, 1]], [[6, 6, 7], [0, 0, -1]], [[6, 4, 6], [0, 1, 0]]];
+  for (const [[x, y, z], n] of walls) {
+    const dark = faceOf(plain, x, y, z, n), lit = faceOf(open, x, y, z, n);
+    assert.equal(dark.length, 4, `the shaft exposes the face of ${x},${y},${z}`); assert.equal(lit.length, 4);
+    for (const p of dark) assert.equal(p.sky, 0, 'dark by default');
+    for (const p of lit) assert.equal(p.sky, 255, 'full sky light when the hidden cells are open');
+  }
+  // nothing else changes: the same faces in the same places, the same block light, and no vertex darker
+  for (const a of ['position', 'normal', 'color', 'accent', 'face', 'index']) assert.deepEqual(open[a], plain[a], a);
+  assert.equal(open.vertexCount, plain.vertexCount);
+  let brighter = 0;
+  for (let i = 0; i < plain.vertexCount; i++) {
+    assert.equal(open.light[i * 4 + 1], plain.light[i * 4 + 1], 'block light'); assert.equal(open.light[i * 4 + 2], plain.light[i * 4 + 2], 'occlusion'); assert.equal(open.light[i * 4 + 3], plain.light[i * 4 + 3], 'emit');
+    assert.ok(open.light[i * 4] >= plain.light[i * 4]);
+    if (open.light[i * 4] > plain.light[i * 4]) brighter++;
+  }
+  assert.ok(brighter >= walls.length * 4);
+  // a face that never saw the shaft is untouched: the hill's own top, away from it, and its outer side
+  for (const [[x, y, z], n] of [[[4, 7, 4], [0, 1, 0]], [[4, 6, 6], [-1, 0, 0]], [[8, 5, 8], [0, 0, 1]]]) assert.deepEqual(faceOf(open, x, y, z, n), faceOf(plain, x, y, z, n));
+  // across a chunk border too: a hidden cell in the next column lights this one's face
+  const w2 = small();
+  w2.setRaw(15, 5, 5, B.stone); w2.setRaw(16, 5, 5, B.stone); w2.setRaw(16, 6, 5, B.stone); w2.setRaw(16, 4, 5, B.stone); w2.setRaw(16, 5, 4, B.stone); w2.setRaw(16, 5, 6, B.stone); w2.setRaw(17, 5, 5, B.stone);
+  const L2 = fakeLight(w2, (x, y, z) => (w2.get(x, y, z) ? 0 : 15));
+  for (const p of faceOf(meshChunk(w2, L2, 0, 0, { hide: [[16, 5, 5]] }).solid, 15, 5, 5, [1, 0, 0])) assert.equal(p.sky, 0);
+  for (const p of faceOf(meshChunk(w2, L2, 0, 0, { hide: [[16, 5, 5, 1]] }).solid, 15, 5, 5, [1, 0, 0])) assert.equal(p.sky, 255);
+});
+
 test('chunks see their neighbours across the border and the world edge', () => {
   const w = small();
   w.setRaw(15, 5, 5, B.stone); w.setRaw(16, 5, 5, B.stone);

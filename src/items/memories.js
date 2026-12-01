@@ -80,9 +80,9 @@ const COLLECT_HINTS = {
   dirt: 'Dig into any grassy ground. Soil comes up with it.',
   sand: 'Dig the pale sand around the lake or along the beaches.',
   gravel: 'Dig the pebbly grey patches by the lake or on the sea floor.',
-  clay: 'Dig the smooth grey clay on the lake bed. The cabin roof is made of it too.',
+  clay: 'Dig the smooth grey clay on the lake bed.',
   snow: 'Climb the mountain to the northwest. Snow lies on the highest peaks.',
-  path: 'Dig up the worn path that runs from the cabin door toward the lake.',
+  path: 'Dig up the worn path that runs from the yard toward the lake.',
   oak_log: 'Hold left click on an oak tree in the meadow or the forest.',
   birch_log: 'Hold left click on a pale birch tree in the grove to the southeast.',
   pine_log: 'Hold left click on a tall pine in the highlands to the northwest.',
@@ -94,12 +94,12 @@ const COLLECT_HINTS = {
   flower_blue: 'Pick a blue flower in the meadow or the birch grove.',
   flower_white: 'Pick a white flower in the meadow or the oak forest.',
   tall_grass: 'Pull up tall grass in the meadow.',
-  pumpkin: 'Look for pumpkins in the cabin garden or at the edge of the oak forest.',
-  hay_bale: 'Hay bales sit beside the cabin. Break one with your hands.',
-  stone: 'Mine bare grey stone with a wooden pickaxe. The boulders near the cabin are a good start.',
+  pumpkin: 'Look for pumpkins in the garden by the yard or at the edge of the oak forest.',
+  hay_bale: 'Hay bales sit at the edge of the yard. Break one with your hands.',
+  stone: 'Mine bare grey stone with a wooden pickaxe. The boulders near the yard are a good start.',
   cobblestone: 'Mine stone with a wooden pickaxe and it comes loose as cobblestone.',
   sandstone: 'Dig under the beach sand on the coast, then mine the sandstone with a wooden pickaxe.',
-  coal_ore: 'Look for dark-flecked stone on rocks near the cabin and in caves. Mine it with any pickaxe.',
+  coal_ore: 'Look for dark-flecked stone on rocks near the yard and in caves. Mine it with any pickaxe.',
   iron_ore: 'Peach-flecked stone in caves and cliffs. It needs a stone pickaxe.',
   gold_ore: 'Golden flecks deep in the caves. It needs an iron pickaxe.',
   diamond_ore: 'Pale blue gems deep in the caves, below the other ores. It needs an iron pickaxe.',
@@ -109,8 +109,8 @@ const COLLECT_HINTS = {
   diamond: 'Mine diamond ore with an iron pickaxe.',
   wool_white: 'Gently hit a sheep.',
   leather: 'Cows leave leather behind when you defeat them.',
-  crafting_table: 'Craft any planks to remember woodworking, or take the one inside the cabin.',
-  chest: 'Craft any planks to remember woodworking, or take the one inside the cabin.',
+  crafting_table: 'Craft any planks to remember woodworking.',
+  chest: 'Craft any planks to remember woodworking.',
 };
 
 // What crafting makes, as the player would say it ("then craft torches here").
@@ -181,7 +181,8 @@ export function createMemories(game) {
     player.unlocked.add(key);
     let slot = -1;
     if (toSatchel && !player.inventory.has(key)) {
-      slot = player.inventory.add(key);
+      // made or taken from a chest: straight to hand; gathered: packed, never into an empty hand
+      slot = stats.hand ? player.inventory.toHand(key) : player.inventory.add(key);
       if (slot >= 0) stats.added++;
     }
     stats.learned.push(key);
@@ -195,21 +196,25 @@ export function createMemories(game) {
 
   const memories = {
     // Remember harvested things. New memories go into the satchel (first empty hotbar slot, then the
-    // satchel); things already remembered are left alone, so a slot you let go stays empty.
+    // satchel, never an empty hand); things already remembered are left alone, so a slot you let go stays
+    // empty. With info.hand (a thing taken from a chest) a new memory comes to hand instead.
     collect(player, keys, info = {}) {
       if (!player || !keys) return [];
-      const stats = { learned: [], added: 0 };
-      const source = info.source || 'block';
+      const stats = { learned: [], added: 0, hand: !!info.hand };
+      const source = info.source || 'block', sel = player.inventory.selected;
       for (const key of keys) learn(player, key, source, true, stats);
       if (stats.added) bus.emit('inventory:changed', { id: player.id });
+      if (player.inventory.selected !== sel) bus.emit('inventory:selected', { id: player.id, slot: player.inventory.selected });
       return stats.learned;
     },
 
+    // Make `key` with one click. The thing you made comes to hand.
     craft(player, key) {
       if (!player || stateOf(player, key) !== 'craftable') return false;
-      const stats = { learned: [], added: 0 };
+      const stats = { learned: [], added: 0, hand: true }, sel = player.inventory.selected;
       learn(player, key, 'craft', true, stats);
       bus.emit('inventory:changed', { id: player.id });
+      if (player.inventory.selected !== sel) bus.emit('inventory:selected', { id: player.id, slot: player.inventory.selected });
       if (player === game.localPlayer && game.audio) game.audio.play('craft');
       return true;
     },

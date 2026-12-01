@@ -4,7 +4,7 @@ A first-person block-building survival game that looks and feels like a memory.
 The world is painted in watercolour where you are and where you have been, a pencil sketch farther out, and blank paper at the edges.
 Punch trees, remember what you find, craft with one click, mine for coal, iron, gold and diamonds, and get through gentle nights.
 
-It has two modes: a wordless **Story** for one player, and **Multiplayer**, where classmates join one shared world from their own laptops.
+It has three modes: a wordless **Story** for one player, **Multiplayer**, one shared world for everybody who chooses it, and **Parkour**, a timed climb to the top of a painted island.
 
 ## Play
 
@@ -12,11 +12,11 @@ The game is plain HTML and JavaScript with no build step.
 
 ```sh
 npm install          # once: the relay's WebSocket library (and puppeteer-core for the headless tests)
-npm run serve        # the game and the multiplayer relay at http://localhost:8080
+npm run serve        # the game, the relay and a shared world of your own at http://localhost:8080
 ```
 
-Open `http://localhost:8080/` and choose **Story** or **Multiplayer** on the title card.
-Story also runs from any static file server (`npm start` serves the folder at `http://127.0.0.1:8000`, GitHub Pages works too); Multiplayer needs `npm run serve` (or a relay elsewhere, below).
+Open `http://localhost:8080/` and choose **Story**, **Multiplayer** or **Parkour** on the title card.
+Every mode also runs from any static file server (`npm start` serves the folder at `http://127.0.0.1:8000`, GitHub Pages works too); there, Multiplayer reaches the shared world on Render (below).
 Add `?debug` to the URL for test hooks.
 
 ## Story mode
@@ -36,34 +36,67 @@ The full design is in `docs/STORY.md`.
 
 ## Multiplayer
 
-One laptop hosts the world; everyone else joins it from their own browser on the same network.
+One world for everybody: whoever chooses **Multiplayer** on the title card, in any browser, lands in the same world as everyone else who did.
+There is nothing to host and no room code.
+Type your name once (this browser remembers it) and you are in; old links (`?mode=host`, `?mode=join&room=ABCD`) land there too.
 
-1. On the host laptop run `npm run serve`.
-   It prints where the game is, including this laptop's address on the network:
+It is one flat world where everything is already remembered: breaking is near-instant, a double tap of Space flies, there are animals and day and night but no night monsters, and nobody ever loses their satchel.
+What anyone builds stays for everyone, and each player's satchel is kept by name, so coming back under the same name brings it back.
+Players cannot hurt each other, since strangers share the world (the server can allow it: `PVP=on`).
 
-   ```
-   Memory Game on http://localhost:8080/  (relay at /relay)
-     on this network: http://192.168.1.20:8080/
-   ```
+### Where the world lives
 
-   (On a Mac, `ipconfig getifaddr en0` also prints the address.)
-2. The host opens `http://localhost:8080/`, chooses **Multiplayer**, then **Host a world** (or goes straight to `http://localhost:8080/?mode=host`).
-   The card shows a four-letter room code, large enough to read across a room, and the address friends should open.
-3. Friends open that address (for example `http://192.168.1.20:8080/`), choose **Multiplayer**, then **Join a world**, and type the room code and their name.
-   A direct link works too: `http://192.168.1.20:8080/?mode=join&room=ABCD&name=Sam`.
+- The game itself is static files on GitHub Pages (`https://njc8.github.io/memory-game/`, published from `main` by `.github/workflows/pages.yml`).
+- The world lives on a small always-on Node server on Render's free tier (`render.yaml`, service `memory-game-world`).
+  `relay/server.js` serves the relay at `/relay` and runs the world's host itself, headless, with the game's own host code (`server/world.js`).
+  Every browser is a client of it, so nobody's tab has to stay open.
+- Render's free tier **sleeps after 15 minutes with nobody connected, and keeps no disk**.
+  The server keeps the world in memory and writes it to its own disk every 30 seconds, when the last player leaves, and when it is stopped.
+  That brings the world back after a crash or a restart on the same instance, **but not after it has slept or been deployed again: then the world starts over, empty**.
+- Waking up takes 30 to 60 seconds.
+  Meanwhile the page says "Waking the shared world..." and keeps trying by itself; there is no error to click away.
+  If the connection drops while you play, a quiet note says so and the page finds the world again by itself.
 
-Everyone shares one flat world where everything is already remembered: breaking is near-instant, a double tap of Space flies, there are animals and day and night but no night monsters, and nobody ever loses their satchel.
-Players can hurt each other; the host turns that off with **Fighting** on the pause card, which also shows the room code.
-The host saves the world and each player's satchel by name, so a classmate who reloads comes back as they were.
-The host's tab can sit in the background and the world keeps running, but the laptop must not go to sleep.
+### Putting it online (once)
 
-If the network keeps laptops from seeing each other (some campus Wi-Fi does), use a phone hotspot, or run the relay somewhere everyone can reach:
+On Render:
 
-- On a small server: `npm ci --omit=dev && PORT=8080 node relay/server.js`, then add `&relay=wss://<server>` to the URLs.
-- For a copy of the game on GitHub Pages (which has no relay of its own), set `net.relay` in `src/config.js` to that server's `wss://` address.
-- Two tabs on one computer with no server at all (for testing): add `&relay=loopback`.
+1. Sign up at render.com (signing in with GitHub is simplest).
+2. **New > Blueprint**, pick this repository, and **Apply**: Render reads `render.yaml` and creates the free web service `memory-game-world`.
+3. When it shows **Live**, open `https://memory-game-world.onrender.com/relay/health`: it answers `{"ok":true, ... "world":{...}}`.
+   If Render gave the service another address, put it in `net.relay` in `src/config.js` (`wss://<address>/relay`) and the service's name in `render.yaml`.
 
-The plan and the protocol are in `docs/MULTIPLAYER.md`.
+On GitHub (the repository must be public for free Pages):
+
+1. **Settings > Pages > Build and deployment > Source: GitHub Actions**.
+2. Push to `main`, or run **Actions > Deploy the game to GitHub Pages > Run workflow**.
+   The game appears at `https://njc8.github.io/memory-game/`.
+
+Pages on other sites cannot connect to the server; to allow one, add it to `ALLOWED_ORIGINS` on Render (comma separated).
+
+### A world of your own
+
+`npm run serve` runs the same server on your computer, with its own shared world: open `http://localhost:8080/` and choose **Multiplayer**.
+Pages it serves use its own relay; it prints its address on the network too, so others on the same Wi-Fi can open it (`http://192.168.1.20:8080/`).
+The world is saved in `.data/` next to the game (`--data <dir>` to put it elsewhere); `--pvp` lets players fight, `--no-world` runs the relay alone.
+`&relay=wss://<server>` points any page at another server, and `&relay=loopback` connects pages of one browser with no server at all (for tests).
+
+How it works, the protocol and the relay's rooms are in `docs/MULTIPLAYER.md`.
+
+## Parkour
+
+A climb against the clock, for one player, at `?mode=parkour` (or **Parkour** on the title card).
+A small island holds a course from the grass to a garden above the clouds, 45 blocks up, in seven sections: stepping stones across a garden pond, a spiral round the trunk of a huge oak, narrow plank beams, a water tower you swim up (hold Space), one-block sandstone pillars, wool platforms with gaps that want a sprint jump (double tap W and keep it held), and cloud steps to the summit.
+The course never changes, so times compare; every jump in it is proven makeable with the game's real movement by `tests/parkour-course.test.js`.
+
+- The clock starts when you step off the start pad and stops at the golden trophy at the top.
+- The first block of each section is a checkpoint pad with a lantern on a post. Fall well below it and a paper wipe puts you back on it.
+- R restarts the climb. Esc pauses the clock (the pause card can restart the climb too).
+- There is no building, no hurt and no monsters, and the afternoon stays warm.
+- Touch the trophy for paint fireworks and your prize: wings. Double tap Space to fly for the rest of that climb.
+- Your best time is kept in this browser (`localStorage`, `memory-game-parkour-v1`).
+
+A first climb takes about three minutes; someone who knows the course gets under a minute and a half.
 
 ## Controls
 
@@ -86,13 +119,14 @@ The plan and the protocol are in `docs/MULTIPLAYER.md`.
 
 ```sh
 npm install          # puppeteer-core for the headless tests, ws for the relay
-npm test             # unit tests (node), including a host and clients through the real relay
+npm test             # unit tests (node), including the shared world and clients through the real relay
 npm run smoke        # boot the game in headless Chrome
 npm run e2e          # play the first minutes of the story: tree, planks, pickaxe, stone, coal, torch, sign, night
 node tests/smoke.mjs --lane local --port 8130 --eval tests/e2e-modes.eval.js
-                     # boot story, host and join (two pages over the loopback)
-node tests/smoke.mjs --lane local --port 8130 --relay --query 'mode=host&name=Ada' --eval tests/net-two-pages.eval.js
-                     # two players through relay/server.js: building, signs, naming, PvP, rejoining
+                     # boot story, and the shared world on the page with two players (over the loopback)
+(sleep 25; node relay/server.js --port 8150 --host 127.0.0.1 --data /tmp/world) &
+node tests/smoke.mjs --lane local --port 8130 --eval tests/world-three-pages.eval.js
+                     # three players in relay/server.js's world: waking, names, building, a reload, leaving
 ```
 
 Set `CHROME_PATH` if Chrome is not at the default macOS location.

@@ -1,6 +1,8 @@
 // Lane E entry point: animals, night monsters, arrows and remote-player models.
 // createEntities(game) -> { update(dt), list, raycast, damage, occupies, spawn, remove, get, stats,
-//   interact, setName, snapshot, applySnapshot, upsertPlayer, removePlayer }
+//   interact, setName, horde, snapshot, applySnapshot, upsertPlayer, removePlayer }
+// A second argument is for tests only: {view} stands in for view.js (which needs WebGL), so the whole manager
+// runs in node (tests/entities-ai.test.js), and {rand} replaces Math.random.
 //
 // Phase 2 (lane V2):
 //   - naming: interact(entityId, playerId) opens the name editor on a sheep (it stands still and looks at
@@ -11,10 +13,14 @@
 //     spawner off; upsertPlayer / removePlayer keep one model per remote player, entity id 'player:<id>'
 //     everywhere (sync.js), so damage('player:<id>') hurts that player even where no model exists (the host).
 //
+// Phase 4 (lane E2): the spider and the blot (ai.js decides, this file carries it out). A blot's burst emits
+// entity:burst {x, y, z} on the bus, on the host and, from the snapshot, on every client: the net does not
+// need to replay it. horde(opts) is the story's fight (spawner.js).
+//
 // Entities are plain data (multiplayer will send {id, type, x, y, z, yaw, health, state} snapshots):
 //   { id: 'e17', type, body (makeBody), yaw, health, maxHealth, state, stateT, target, mesh: null,
 //     hurtTime, ...type fields (wool, shorn for sheep; name, scarf, playerId for players; vel, life for
-//     arrows), look (presentation numbers owned by view.js) }
+//     arrows; leap for spiders; swell for blots), look (presentation numbers owned by view.js) }
 // Every type draws through one instanced mesh in view.js, so entity.mesh stays null.
 // Players are hurt only through game.authority.damagePlayer; items are remembered only through
 // game.memories.collect(player, keys, {source: 'mob'}).
@@ -22,7 +28,7 @@ import { makeBody, moveBody } from '../player/physics.js';
 import { raycastVoxels } from '../world/raycast.js';
 import { BLOCKS, WATER } from '../world/blocks.js';
 import { TYPES, SHEEP_COLOURS, WOOL_HEX, SHEAR_SECONDS } from './types.js';
-import { think, startFlee, yawTo, turnToward, rayBox, aimArrow } from './ai.js';
+import { think, startFlee, flinch, burstHits, yawTo, turnToward, rayBox, aimArrow } from './ai.js';
 import { createSpawner } from './spawner.js';
 import { createView } from './view.js';
 import { palette } from '../render/shared.js';
@@ -35,10 +41,10 @@ const NIGHT_GRADE_MONSTER = [0.86, 0.88, 1.0];
 const CALL_RANGE = 32;
 const solid = id => BLOCKS[id].solid;
 
-export function createEntities(game) {
+export function createEntities(game, opts = {}) {
   const { world, bus, config } = game;
   const list = [], byId = new Map();
-  const rand = Math.random;
+  const rand = opts.rand || Math.random;
   const between = (a, b) => a + (b - a) * rand();
   const now = () => game.clock();
   const netNow = () => performance.now() / 1000;    // the puppet clock: snapshots arrive between frames
@@ -46,7 +52,7 @@ export function createEntities(game) {
   // a client mirrors the host's creatures and never spawns its own
   let mirror = !!(game.net && game.net.role === 'client');
 
-  const view = createView(game);
+  const view = opts.view || createView(game);
   const sound = (name, x, y, z, extra) => { try { game.audio.play(name, { x, y, z, ...extra }); } catch (e) { /* audio is optional */ } };
 
   // ---------------------------------------------------------------- lifecycle
@@ -72,6 +78,8 @@ export function createEntities(game) {
       e.wool = opts.wool || (rand() < 1 / 6 ? SHEEP_COLOURS[Math.floor(rand() * SHEEP_COLOURS.length)] : 'wool_white');
       e.shorn = 0;
     }
+    if (type === 'spider') e.leap = 0;        // 0..1 for the eye: crouching, then 1 from the jump until it lands (ai.js)
+    if (type === 'blot') e.swell = 0;         // 0..1 for the eye: swelling, and at 1 it bursts (ai.js)
     if (type === 'player') {
       e.name = opts.name || 'a friend';
       e.scarf = opts.scarf || '#c4574a';
@@ -154,10 +162,12 @@ export function createEntities(game) {
     bus.emit('entity:sheared', { id: e.id, type: e.type, by: attacker.id, keys, x: p.x, y: p.y, z: p.z });
   }
 
-  // The torn-paper puff and the sound of a creature going (a death here, or one the host reported).
+  // The torn-paper puff and the sound of a creature going (a death here, or one the host reported). A blot
+  // that went off leaves no paper: the burst is its death, and view.js has already thrown its ink.
   function deathPuff(e) {
     const T = TYPES[e.type], p = e.body.pos, c = p.y + e.body.h * 0.5;
     sound('mob:die', p.x, c, p.z);
+    if (e.burst) return;
     const colours = (T.scraps || ['#efe3cf']).concat(['#f5ebdb']);
     if (e.type === 'sheep' && !(e.shorn > 0)) colours.unshift(WOOL_HEX[e.wool]);
     view.particles.puff(p.x, c, p.z, colours, 24, e.body.hw * 2);
@@ -200,6 +210,7 @@ export function createEntities(game) {
     if (!(amount > 0)) return false;
     e.hurtTime = now();
     knock(e, d);
+    flinch(e);
     bus.emit('entity:hurt', { id: e.id, type: e.type, by, x: p.x, y: p.y, z: p.z });
     sound('mob:hurt', p.x, p.y + e.body.h * 0.6, p.z);
     if (e.type === 'player') {
@@ -228,10 +239,29 @@ export function createEntities(game) {
     return out;
   }
 
+  // How far along the ray from o (unit direction u) the first of the world's boxes is, within max, or
+  // Infinity. The boxes are the solid things that are not blocks: the desk left standing in the meadow.
+  function boxAhead(o, u, max) {
+    const boxes = world.boxes;
+    let best = Infinity;
+    if (boxes) for (const q of boxes) {
+      const t = rayBox(o, u, q.x0, q.y0, q.z0, q.x1, q.y1, q.z1, max);
+      if (t >= 0 && t < best) best = t;
+    }
+    return best;
+  }
+
+  // Nothing solid between the point a and (x, y, z): no block, and none of the world's boxes.
+  function clearLine(a, x, y, z) {
+    const dx = x - a.x, dy = y - a.y, dz = z - a.z, d = Math.hypot(dx, dy, dz);
+    if (d < 1e-6) return true;
+    if (raycastVoxels(world, a, { x: dx, y: dy, z: dz }, d, solid)) return false;
+    return boxAhead(a, { x: dx / d, y: dy / d, z: dz / d }, d) === Infinity;
+  }
+
   function lineOfSight(e, pl) {
-    const ox = e.body.pos.x, oy = e.body.pos.y + e.body.h * 0.85, oz = e.body.pos.z;
-    const dx = pl.x - ox, dy = pl.eyeY - 0.2 - oy, dz = pl.z - oz, d = Math.hypot(dx, dy, dz);
-    return !raycastVoxels(world, { x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }, d, solid);
+    const p = e.body.pos;
+    return clearLine({ x: p.x, y: p.y + e.body.h * 0.85, z: p.z }, pl.x, pl.eyeY - 0.2, pl.z);
   }
 
   function groundBelow(e) {
@@ -324,12 +354,47 @@ export function createEntities(game) {
     sound('arrow', from.x, from.y, from.z);
   }
 
-  function strike(e, T, targetId) {
+  // dir: the way the blow was travelling (a spider's leap); without one the shove is straight away from e.
+  function strike(e, T, targetId, dir) {
     const pl = game.players.get(targetId);
     if (!pl) return;
-    const d = hitDir(pl, null, e);
+    const d = hitDir(pl, dir, e);
     game.authority.damagePlayer(pl.id, T.hit, { type: e.type, dir: d });
     sound('attack-hit', pl.body.pos.x, pl.body.pos.y + 1, pl.body.pos.z);
+  }
+
+  // A spider leaves the ground: the whole arc is in v, so nothing eases in (ai.js keeps moveX/moveZ/moveSpeed
+  // equal to it until the spider lands).
+  function launch(e, v) {
+    e.vx = v.x; e.vz = v.z; e.kx = 0; e.kz = 0;
+    e.body.vel.y = v.y;
+    e.jumpCool = 0.7;
+  }
+
+  // A blot goes off: entity:burst {x, y, z} at the middle of its body (view.js splashes ink there), a blow
+  // that falls off with distance and throws players back (but stops at a wall), and the colour blotted out
+  // of the ground around it. Then it is gone, and since nobody beat it its death names no one. It never
+  // touches a block.
+  function burst(e, T, players) {
+    e.swell = 1; e.burst = true;          // no paper puff for it (deathPuff), and the snapshot carries both to a client's mirror
+    const at = splash(e, T);
+    for (const h of burstHits(T, at, players, { x: -Math.sin(e.yaw), z: -Math.cos(e.yaw) }, pl => burstReaches(at, pl))) {
+      game.authority.damagePlayer(h.id, h.amount, { type: e.type, dir: h.dir });
+    }
+    die(e, null);
+  }
+  // The blow and the shove travel only along a clear line from the burst to a player's body: to the eyes or
+  // to the feet, either will do. A wall between keeps both out. (The ink and the erased colour are not asked.)
+  function burstReaches(at, pl) {
+    return clearLine(at, pl.x, pl.eyeY, pl.z) || clearLine(at, pl.x, pl.y + 0.1, pl.z);
+  }
+  // What a burst leaves on this screen (the host's own, or a client's copy of it): the event and the erased colour.
+  function splash(e, T) {
+    const p = e.body.pos, at = { x: p.x, y: p.y + e.body.h * 0.5, z: p.z };
+    bus.emit('entity:burst', { x: at.x, y: at.y, z: at.z });
+    const memory = game.renderer && game.renderer.memory;
+    if (memory && typeof memory.erase === 'function') memory.erase(at.x, at.z, T.blotOut);
+    return at;
   }
 
   function updateArrow(e, dt, players) {
@@ -341,13 +406,14 @@ export function createEntities(game) {
     if (len > 1e-6) {
       const u = { x: sx / len, y: sy / len, z: sz / len };
       const hit = raycastVoxels(world, p, u, len, solid);
-      let tHit = hit ? hit.dist : Infinity, victim = null;
+      let tHit = Math.min(hit ? hit.dist : Infinity, boxAhead(p, u, len)), victim = null;      // a block, or the desk
+      const stuck = tHit < Infinity;
       for (const pl of players) {
         if (pl.dead) continue;
         const t = rayBox(p, u, pl.x - pl.hw, pl.y, pl.z - pl.hw, pl.x + pl.hw, pl.y + pl.h, pl.z + pl.hw, len);
         if (t >= 0 && t < tHit) { tHit = t; victim = pl; }
       }
-      if (victim || hit) {
+      if (victim || stuck) {
         const hx = p.x + u.x * tHit, hy = p.y + u.y * tHit, hz = p.z + u.z * tHit;
         if (victim) {
           const l = Math.hypot(v.x, v.z) || 1;
@@ -372,8 +438,10 @@ export function createEntities(game) {
     e.dissolveT = 0;
     e.dissolveFor = between(2, 4);
     e.moveSpeed = 0; e.lookAt = null; e.faceYaw = null; e.target = null;
-    const p = e.body.pos;
-    sound(TYPES[e.type].call, p.x, p.y + 1.5, p.z, { volume: 0.5 });
+    if (e.type === 'spider') e.leap = 0;
+    if (e.type === 'blot') e.swell = 0;
+    const p = e.body.pos, call = TYPES[e.type].call;
+    if (call) sound(call, p.x, p.y + 1.5, p.z, { volume: 0.5 });      // the blot goes as quietly as it came
   }
   function updateDissolve(e, dt) {
     e.dissolveT += dt;
@@ -421,6 +489,7 @@ export function createEntities(game) {
     fx: {
       hurt(e) { e.hurtTime = now(); const p = e.body.pos; sound('mob:hurt', p.x, p.y + e.body.h * 0.6, p.z); },
       died(e) { deathPuff(e); },
+      burst(e) { splash(e, TYPES[e.type]); },       // the host's blot went off: the blow itself comes through the authority
       sheared(e) { const p = e.body.pos; view.particles.tufts(p.x, p.y + 0.85, p.z, WOOL_HEX[e.wool] || '#f2eee6', 14); sound('mob:sheep', p.x, p.y + 1, p.z); },
       // The new name is already on e (from the snapshot). The net replays the host's own entity:named, with
       // its author, so announcing it again here would fire it twice on a client.
@@ -471,7 +540,7 @@ export function createEntities(game) {
 
   // ---------------------------------------------------------------- update
   const stats = { ms: 0, last: 0, count: 0, active: 0 };
-  const ctx = { world, players: null, rand, dt: 0, los: lineOfSight };
+  const ctx = { world, players: null, rand, dt: 0, los: lineOfSight, gravity: config.player.gravity };
 
   function update(dt) {
     const t0 = performance.now();
@@ -492,8 +561,14 @@ export function createEntities(game) {
 
       // Nightmares end at dawn wherever they are, even out of reach of every player.
       if (T.kind === 'monster') {
-        if (!night && e.state !== 'dissolve') beginDissolve(e);
-        if (e.state === 'dissolve') { e.frozen = false; updateDissolve(e, dt); lightTint(e, e.look.light, lk); continue; }
+        if (!night && e.state !== 'dissolve' && !spawner.holds(e)) beginDissolve(e);    // a horde keeps its own through the day
+        if (e.state === 'dissolve') {
+          e.frozen = false;
+          if (!e.body.onGround) physics(e, T, dt);      // caught in the air (a spider mid-leap): it comes down as it goes
+          updateDissolve(e, dt);
+          lightTint(e, e.look.light, lk);
+          continue;
+        }
       }
 
       let near = Infinity;
@@ -506,8 +581,10 @@ export function createEntities(game) {
       if (e.type === 'sheep' && e.shorn > 0) e.shorn = Math.max(0, e.shorn - dt);
       const act = calm(e, players) ? null : think(e, T, ctx);
       if (act) {
-        if (act.attack) strike(e, T, act.attack);
+        if (act.attack) strike(e, T, act.attack, act.dir);
         else if (act.shoot) shoot(e, T, act.shoot);
+        else if (act.leap) launch(e, act.leap);
+        else if (act.burst) { burst(e, T, players); continue; }
       }
       physics(e, T, dt);
       lightTint(e, e.look.light, lk);
@@ -539,6 +616,10 @@ export function createEntities(game) {
     update, raycast, damage, occupies, spawn, remove,
     get: id => byId.get(id) || null,
     interact, setName,
+    // The story's fight: horde({types, alive, around: {x, z}, ring: [rmin, rmax], twoHits}) keeps that many
+    // monsters of those kinds alive around a point until horde(null); call it again to change the options.
+    // The rules are at the top of spawner.js. A client's creatures are the host's, so there it does nothing.
+    horde: o => (mirror ? false : spawner.horde(o)),
     // host: the creatures as plain data, about 10 times a second
     snapshot: () => snapshotOf(list),
     // client: mirror the host's creatures (create, move, remove); this machine stops spawning its own

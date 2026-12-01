@@ -1,7 +1,8 @@
 /* Lane U: HUD, controls panel, menus and the words written on signs.
    Paper and ink come only from the tokens in base.css (--paper, --ink, --paper-rgb, --ink-rgb), which the
    renderer rewrites as the day turns, so everything here follows the time of day on its own.
-   Stacking inside #ui: HUD 0 (under the satchel screen), notes 1, toasts 4, note editor 6, menus 10.
+   Stacking inside #ui: HUD 0 (under the satchel screen), notes 1, toasts 4, note editor 6, menus 10. In the
+   story's office the HUD is 3, over the computer's page (2): see "the HUD in the office" below (lane D).
    No coloured strip on one edge of anything: colour is carried by fills, dots and glyphs. */
 
 /* ================================================================ shared paper card and buttons */
@@ -142,7 +143,7 @@
 /* ---------------------------------------------------------------- controls panel (always on screen in play) */
 .lh-panel {
   position: absolute; left: max(14px, env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%);
-  width: 212px; box-sizing: border-box; padding: 10px 13px 11px;
+  width: 240px; box-sizing: border-box; padding: 10px 13px 11px;   /* "break (tool or empty hand)" in two lines */
   background: rgba(var(--paper-rgb), 0.74); color: var(--ink);
   border: 1.5px solid rgba(var(--ink-rgb), 0.62); border-radius: 16px 12px 17px 11px / 12px 17px 11px 16px;
   box-shadow: 0 6px 22px rgba(20, 14, 8, 0.12);
@@ -267,6 +268,46 @@
   .lh-slot, .lh-toast, .lh-held, .lh-context { transition: none; }
   .lh-toast, .lh-goal.is-new, .lh-menu, .lh-menu .lh-card, .lh-emblem .e-rays, .lh-hearts.is-low .lh-heart { animation: none !important; }
 }
+
+/* ================================================================ the HUD in the office
+   In the office the HUD shows only the office controls panel (what the keys do sitting, and what they do on
+   your feet) and, while you stand, the island's crosshair: a left click uses the thing under it. The hotbar,
+   hearts, dial, toasts and goal line belong to the game. While the desktop covers the game (closing it, the
+   free desktop) the HUD is out of the way entirely, and the panel steps aside while the camera is being moved
+   for you. */
+#ui > .lh-hud[data-layer="office"] { z-index: 3; }
+.lh-hud[data-layer="office"] > :not(.lh-panel--office):not(.lh-cross):not(.lh-use) { display: none !important; }
+.lh-hud[data-layer="office"]:not([data-posture="standing"]) > .lh-cross,
+.lh-hud[data-layer="office"]:not([data-posture="standing"]) > .lh-use,
+.lh-hud:not([data-layer="office"]) > .lh-use { display: none !important; }
+.lh-hud:not([data-layer="office"]) > .lh-panel--office { display: none; }
+#ui > .lh-top[data-layer="office"] { display: none; }
+#ui > .lh-hud[data-cover="true"], #ui > .lh-top[data-cover="true"] { visibility: hidden; }
+.lh-panel--office { transition: opacity 0.45s ease, top 0.3s ease, left 0.3s ease, transform 0.3s ease; }
+.lh-hud[data-moving="true"] .lh-panel--office { opacity: 0; }
+/* The panel never lies over the computer's page. Its place is the left of the view, half way down; when the
+   page is fitted there (you stand beside the desk, or the window is small) hud.js names a spot that is clear
+   (data-dock: left, left-top, left-bottom, right, right-top, right-bottom) and the panel slides to it. With
+   no room anywhere ("none") it yields. 254px is the panel's 240 and the 14 it keeps from the edge. */
+.lh-hud[data-dock$="-top"] .lh-panel--office { top: 14px; transform: none; }
+.lh-hud[data-dock$="-bottom"] .lh-panel--office { top: calc(100% - 14px); transform: translateY(-100%); }
+.lh-hud[data-dock^="right"] .lh-panel--office { left: calc(100% - 254px); }
+.lh-hud[data-dock="none"] .lh-panel--office { opacity: 0; }
+/* the crosshair is quiet until it is over a thing you can use, then it opens a little */
+.lh-hud[data-layer="office"] > .lh-cross { opacity: 0.62; transition: transform 0.14s ease-out, opacity 0.14s; }
+.lh-hud[data-layer="office"][data-aim="true"] > .lh-cross { opacity: 0.95; transform: scale(1.4); }
+/* ... and under it, what a click there does (phase 5): small, in the office's grey system type, on a faint
+   plate so it reads over the paper walls and the dark carpet alike */
+.lh-hud > .lh-use {
+  position: absolute; left: 50%; top: calc(50% + 22px); transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 3px 9px 4px;
+  font: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: #33373d; background: rgba(238, 240, 243, 0.82); border: 1px solid rgba(30, 34, 40, 0.12); border-radius: 6px;
+  pointer-events: none; animation: lh-use-in 0.14s ease-out;
+}
+.lh-hud > .lh-use[hidden] { display: none; }
+@keyframes lh-use-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lh-hud > .lh-use { animation: none; } }
 
 /* ================================================================ words on signs */
 #ui > .lh-notes { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }

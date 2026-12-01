@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { BLOCK } from '../src/world/blocks.js';
 import {
   CONTROLS, controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, noteLabel, itemName, neededTier,
+  officeUseLabel, OFFICE_THINGS,
 } from '../src/ui/hud-words.js';
 
 const EM_DASH = '\u2014';
@@ -11,9 +12,26 @@ const EM_DASH = '\u2014';
 test('the controls panel lists exactly the agreed rows, in order', () => {
   const rows = CONTROLS.map(r => r.keys.join(r.join ? ' ' + r.join + ' ' : ' ') + (r.tag ? ' (' + r.tag + ')' : '') + ' ' + r.action);
   assert.deepEqual(rows, [
-    'W A S D walk', 'W W (double tap) sprint', 'Mouse look', 'Space jump / swim', 'Shift crouch', 'Left click (hold) break / hit',
-    'Right click place', 'Middle click pick block', '1-9 / scroll choose', 'Q empty slot', 'E satchel and crafting', 'Esc pause',
+    'W A S D walk', 'W W (double tap) sprint', 'Mouse look', 'Space jump / swim', 'Shift crouch',
+    'Left click place the block you hold', 'Left click (hold) break (tool or empty hand)', 'Click (a chest) open it',
+    'Right click write on a sign, name a sheep', '1-9 / scroll choose', 'E satchel and crafting', 'Esc pause',
   ]);
+});
+
+test('the clicks follow the story\'s rules: left click places, a chest opens on any click, right click is for signs and sheep', () => {
+  // docs/STORY.md "Clicks, the satchel and chests": nothing the story asks for needs a right click
+  const by = (key, tag) => CONTROLS.filter(r => r.keys[0] === key && (r.tag || '') === (tag || ''));
+  assert.equal(by('Left click').length, 1);
+  assert.match(by('Left click')[0].action, /^place/);
+  assert.match(by('Left click', 'hold')[0].action, /^break .*tool.*empty hand/);
+  assert.equal(by('Click', 'a chest')[0].action, 'open it');
+  const right = by('Right click');
+  assert.equal(right.length, 1);
+  assert.ok(!/place|break/.test(right[0].action), 'the right click row says only what still needs it');
+  assert.match(right[0].action, /sign/);
+  assert.match(right[0].action, /sheep/);
+  assert.equal(CONTROLS.length, 12, 'the panel has as many rows as it had');
+  for (const r of CONTROLS) assert.ok(!(r.action + (r.tag || '')).includes(EM_DASH));
 });
 
 test('multiplayer adds flying to the panel: double tap Space, Shift to come down', () => {
@@ -21,6 +39,8 @@ test('multiplayer adds flying to the panel: double tap Space, Shift to come down
   const rows = controlsFor({ creative: true }).map(r => r.keys.join(' ') + (r.tag ? ' (' + r.tag + ')' : '') + ' ' + r.action);
   assert.deepEqual(rows.slice(3, 6), ['Space jump / swim', 'Space (double tap) fly', 'Shift crouch / fly\u00a0down']);
   assert.equal(rows.length, CONTROLS.length + 1);
+  // the click rules are the same in a shared world
+  assert.deepEqual(rows.slice(6, 10), ['Left click place the block you hold', 'Left click (hold) break (tool or empty hand)', 'Click (a chest) open it', 'Right click write on a sign, name a sheep']);
 });
 
 test('context line: signs, animals, night monsters', () => {
@@ -99,4 +119,16 @@ test('nothing the HUD says uses an em dash or talks about lanterns', () => {
     contextText({ kind: 'block', id: BLOCK.sign.id }), noteLabel({ text: 'x', by: 'Ada' }, 'You'),
   ];
   for (const s of all) { assert.ok(!s.includes(EM_DASH), s); assert.ok(!/lantern/i.test(s), s); }
+});
+
+test('in the office the label under the crosshair says what a click does: the errand\'s action, sit down, or the thing\'s name (phase 5)', () => {
+  assert.equal(officeUseLabel({ kind: 'chair' }), 'Sit down');
+  assert.equal(officeUseLabel({ kind: 'printer' }), 'Printer');
+  assert.equal(officeUseLabel({ kind: 'printer' }, 'Collect the printout'), 'Collect the printout');
+  assert.equal(officeUseLabel({ kind: 'shredder' }, 'Shred the report'), 'Shred the report');
+  assert.equal(officeUseLabel(null), '');
+  assert.equal(officeUseLabel({ kind: 'toString' }), '', 'only the office\'s own kinds');
+  // every kind of thing in the room has its words (lane R's THINGS)
+  for (const k of ['door', 'clock', 'blinds', 'cooler', 'printer', 'shredder', 'desk', 'cabinet', 'plant', 'board', 'chair']) assert.ok(OFFICE_THINGS[k], k);
+  for (const v of Object.values(OFFICE_THINGS)) { assert.ok(!v.includes('\u2014')); assert.ok(v.length <= 20, v); }
 });

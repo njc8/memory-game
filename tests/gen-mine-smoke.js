@@ -1,11 +1,12 @@
-// Lane W smoke script (phase 3): the kid's old mine and the ending's desk spot, as you would see them.
-//   node tests/smoke.mjs --lane W --port 8305 --out /private/tmp/claude-501/gallery-W/smoke --eval tests/gen-mine-smoke.js
+// Lane W smoke script (phases 3 and 4): the kid's old mine and the ending's desk spot, as you would see them.
+//   node tests/smoke.mjs --lane W4 --port 8416 --out /private/tmp/claude-501/gallery-W4/mine --eval tests/gen-mine-smoke.js
 // Body of an async function receiving game, sleep and shot (see tests/smoke.mjs). Story mode boots into the
 // office; this goes straight to free play on the island (story.debug.goto(6), as lane C's e2e does), then
-// holds the camera at each spot: the cave mouth, the doorway in the cave wall, along the tunnel, the steps,
-// the iron, the room with the chest and the sign, and the desk spot in the meadow.
+// holds the camera at each spot: the cave mouth, the rubble in the doorway from the cave side, the doorway
+// once the rubble is broken, along the tunnel, the steps, the iron, the room with the chest and the sign,
+// and the desk spot in the meadow.
 const w = game.world, info = w.genInfo, m = info.story && info.story.mine, d = info.story && info.story.meadowDesk;
-const out = { seed: game.seed, genMs: info.ms, phases: info.phases, mine: m && { mouth: m.mouth, entrance: m.entrance, chest: m.chest, sign: m.sign, diamond: m.diamond, tunnel: m.tunnel, route: m.route.length }, meadowDesk: d, meadowView: info.meadowView };
+const out = { seed: game.seed, genMs: info.ms, phases: info.phases, mine: m && { mouth: m.mouth, entrance: m.entrance, rubble: m.rubble, chest: m.chest, sign: m.sign, diamond: m.diamond, tunnel: m.tunnel, route: m.route.length }, meadowDesk: d, meadowView: info.meadowView };
 if (!m || !d) return { ...out, error: 'no mine or no meadow desk in world.genInfo.story' };
 const st = game.story;
 if (st && st.debug && st.debug.goto) st.debug.goto(6); else game.layer = 'game';
@@ -69,7 +70,9 @@ game.time.t = 0.22;
   await snap('30-mine-mouth', 3500);
 }
 {
-  // the doorway in the cave wall, face on: from straight back out in the cave, as far as it can be seen
+  // the doorway in the cave wall, face on: from straight back out in the cave, as far as it can be seen.
+  // First as you find it, fallen in (two blocks of rubble); then with the rubble broken, the first torch
+  // showing.
   const P = r[door - 1], fx = m.entrance.x - P.x, fz = m.entrance.z - P.z;
   const target = { x: m.entrance.x + 0.5, y: m.entrance.y + 1, z: m.entrance.z + 0.5 };
   let c = P;
@@ -77,8 +80,11 @@ game.time.t = 0.22;
     const q = { x: P.x - fx * k, y: P.y, z: P.z - fz * k };
     if (!BLOCKS[w.get(q.x, q.y, q.z)].solid && !BLOCKS[w.get(q.x, q.y + 1, q.z)].solid && clearTo(eyeOf(q), target)) { c = q; break; }
   }
+  out.rubble = (m.rubble || []).map(o => BLOCKS[w.get(o.x, o.y, o.z)].key);
   at(c, target);
-  await snap('31-mine-doorway');
+  await snap('31-mine-rubble');
+  for (const o of m.rubble || []) w.set(o.x, o.y, o.z, 0);
+  await snap('31b-mine-doorway-open');
 }
 {
   // down the longest straight stretch, torches in their notches

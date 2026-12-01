@@ -2,28 +2,62 @@
 // Wording follows the Language table in docs/ARCHITECTURE.md: remember, satchel, lost the thread, wake up.
 import { BLOCKS, BLOCK, breakInfo } from '../world/blocks.js';
 
-// The controls panel, top to bottom. `tag` is a small note after the key chips ("hold", "double tap").
+// The controls panel, top to bottom. `tag` is a small note after the key chips ("hold", "double tap"), or the
+// thing a click is on ("a chest").
+// The clicks follow docs/STORY.md "Clicks, the satchel and chests": nothing the story asks for needs a right
+// click (half the class is on trackpads). A left click places the block you hold; with a tool or an empty
+// hand, holding it breaks; a click of either button opens a chest; the right click is left with signs and
+// sheep. Q (empty the slot) and the middle click (pick block) still work; they gave up their rows so the
+// panel is no longer than it was.
 export const CONTROLS = [
   { keys: ['W', 'A', 'S', 'D'], action: 'walk' },
   { keys: ['W', 'W'], tag: 'double tap', action: 'sprint' },
   { keys: ['Mouse'], action: 'look' },
   { keys: ['Space'], action: 'jump / swim' },
   { keys: ['Shift'], action: 'crouch' },
-  { keys: ['Left click'], tag: 'hold', action: 'break / hit' },
-  { keys: ['Right click'], action: 'place' },
-  { keys: ['Middle click'], action: 'pick block' },
+  { keys: ['Left click'], action: 'place the block you hold' },
+  { keys: ['Left click'], tag: 'hold', action: 'break (tool or empty hand)' },
+  { keys: ['Click'], tag: 'a chest', action: 'open it' },
+  { keys: ['Right click'], action: 'write on a sign, name a sheep' },
   { keys: ['1-9', 'scroll'], join: '/', action: 'choose' },
-  { keys: ['Q'], action: 'empty slot' },
   { keys: ['E'], action: 'satchel and crafting' },
   { keys: ['Esc'], action: 'pause' },
 ];
 
-// The panel at the office desk (story mode, layer 'office'): you cannot walk, only use the computer and turn
-// your head. The pointer is free there, so the mouse is the cursor on the screen.
-export const OFFICE_CONTROLS = [
-  { keys: ['Mouse'], action: 'use the computer' },
-  { keys: ['Drag'], action: 'look around' },
-];
+// The panel in the office (story mode, layer 'office'). Seated, the pointer is free and the mouse is the
+// cursor on the computer's screen. Standing, the controls are the island's: the office teaches them before
+// the island needs them. `tag` here is the thing the click is on ("Click your chair: sit down").
+export const OFFICE_CONTROLS = {
+  seated: [
+    { keys: ['Mouse'], action: 'use the computer' },
+    { keys: ['W', 'A', 'S', 'D'], action: 'stand up' },
+  ],
+  standing: [
+    { keys: ['W', 'A', 'S', 'D'], action: 'walk' },
+    { keys: ['Mouse'], action: 'look' },
+    { keys: ['Click'], action: 'use' },
+    { keys: ['Click'], tag: 'your chair', action: 'sit down' },
+  ],
+};
+// ... and seated while you cannot get up (the story holds you in the chair, the camera is being moved for you,
+// or there is no walker at all): the panel does not offer what would not work.
+OFFICE_CONTROLS.held = OFFICE_CONTROLS.seated.filter(r => r.action !== 'stand up');
+export const officeControls = (posture, canStand = true) => (posture === 'standing' ? OFFICE_CONTROLS.standing
+  : canStand ? OFFICE_CONTROLS.seated : OFFICE_CONTROLS.held);
+// Under the crosshair in the office, on your feet: what a click on the thing there does. The chair sits you
+// down; an errand says its own action when it has one (src/office/errand.js label(): "Collect the printout",
+// "Shred the report"); anything else is only named, since using it gets one flat line and nothing more.
+export const OFFICE_THINGS = {
+  chair: 'Sit down', door: 'Door', clock: 'Clock', blinds: 'Blinds', cooler: 'Water cooler', printer: 'Printer',
+  shredder: 'Shredder', desk: 'Desk', cabinet: 'Filing cabinet', plant: 'Plant', board: 'Noticeboard',
+};
+export function officeUseLabel(thing, errandLabel = '') {
+  if (!thing || typeof thing.kind !== 'string') return '';
+  if (typeof errandLabel === 'string' && errandLabel) return errandLabel;
+  return Object.prototype.hasOwnProperty.call(OFFICE_THINGS, thing.kind) ? OFFICE_THINGS[thing.kind] : '';
+}
+// One row as the contract writes it: "W A S D: stand up", "Click your chair: sit down".
+export const controlLine = r => r.keys.join(' ') + (r.tag ? ' ' + r.tag : '') + ': ' + r.action;
 
 // The panel for this world's rules. Multiplayer (creative) flies: a double tap on Space, Shift to come down.
 export function controlsFor({ creative = false } = {}) {

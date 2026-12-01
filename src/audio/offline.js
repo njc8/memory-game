@@ -10,11 +10,18 @@
 //   renderStory(name, opts, seconds)  one of the story's pieces (music.js playStory) through the scheduler,
 //                                    heard from the office (opts.layer, default 'office') or the island
 //   renderOffice(scene, seconds)      the office's sound (office.js): scene {stage, glow, lamp, dawn, level}
+//   renderOfficeScene(seconds, events, scene)   the office as the game hears it: its loops, the room model
+//                                    and a list of things that happen, played through audio.js's own player
+//
+// Every render takes {keep: true} to hand back its samples too ({channels, sampleRate}), which the proof
+// eval turns into WAV files for a person to listen to (wav.js); peakBetween() measures a stretch of them.
 import { createEngine } from './engine.js';
 import { SOUNDS } from './sfx.js';
 import { createAmbience } from './ambience.js';
 import { createMusic } from './music.js';
 import { createOfficeSound } from './office.js';
+import { createRoomModel, soundForEvent } from './office-model.js';
+import { createPlayer } from './audio.js';
 import { WATER } from '../world/blocks.js';
 
 export function makeState(E, extra = {}) {
@@ -48,7 +55,15 @@ export function analyse(buf) {
   };
 }
 
-export async function renderScene(seconds, setup, { sampleRate = 44100, volume = 0.8, step = 0.25 } = {}) {
+// The loudest sample between two times (seconds) of a kept render.
+export function peakBetween(r, from, to) {
+  let peak = 0;
+  const a = Math.max(0, Math.floor(from * r.sampleRate)), b = Math.min(r.channels[0].length, Math.ceil(to * r.sampleRate));
+  for (const d of r.channels) for (let i = a; i < b; i++) { const x = d[i] < 0 ? -d[i] : d[i]; if (x > peak) peak = x; }
+  return peak;
+}
+
+export async function renderScene(seconds, setup, { sampleRate = 44100, volume = 0.8, step = 0.25, keep = false } = {}) {
   const ctx = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
   const E = createEngine(ctx, { offline: true });
   E.master.gain.value = volume * volume;
@@ -61,14 +76,17 @@ export async function renderScene(seconds, setup, { sampleRate = 44100, volume =
     }
   }
   const buf = await ctx.startRendering();
-  return { ...analyse(buf), stats: { ...E.stats, voices: E.voices() }, info: S.info || null };
+  const out = { ...analyse(buf), stats: { ...E.stats, voices: E.voices() }, info: S.info || null };
+  if (keep) { out.sampleRate = buf.sampleRate; out.channels = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c)); }
+  return out;
 }
 
-export function renderSound(name, opts = {}, { seconds = 3, sampleRate = 44100, volume = 0.8 } = {}) {
+// One named sound alone, or the same name several times: opts may be a list, each with its own `at`.
+export function renderSound(name, opts = {}, { seconds = 3, ...render } = {}) {
   return renderScene(seconds, (E, S) => {
     if (!SOUNDS[name]) throw new Error('no sound ' + name);
-    SOUNDS[name](E, { ...opts, at: 0.05 }, S);
-  }, { sampleRate, volume });
+    for (const o of Array.isArray(opts) ? opts : [opts]) SOUNDS[name](E, { at: 0.05, ...o }, S);
+  }, render);
 }
 
 // A stand-in game for ambience renders: open ground, a cave (stone all round, no sky light), or a shore.
@@ -120,4 +138,43 @@ export function renderOffice(scene = {}, seconds = 20, render = {}) {
     let last = 0;
     return now => { off.update(now - last); last = now; };
   }, { sampleRate: 22050, ...render });
+}
+
+// The office as the game hears it. The listener stands at the origin looking down -z unless scene.listener
+// says otherwise. events, each at `t` seconds (applied on the render's next step, 0.05 s by default):
+//   {t, name, opts}   anything audio.play() takes: 'office:hush', 'office:wind', 'story:first-colour', ...
+//   {t, bus, e}       an event as a lane emits it on game.bus ('office:lights', {lit, of}), mapped to its
+//                     sound by office-model.js soundForEvent, exactly as audio.js does
+//   {t, set}          a change in what the office says about itself: {stage, glow, dawn}
+//   {t, level}        S.office (1 at the desk, 0 in the island)
+//   {t, enter: true}  back at the desk from the game (the 'layer' event)
+//   {t, opening}      the story's opening starting (true) or over (false): its step, as audio.js hears it
+// scene: {stage, glow, dawn, level, listener: {x, y, z, yaw}, spots: {printer}, monitor}
+export function renderOfficeScene(seconds, events = [], scene = {}, render = {}) {
+  return renderScene(seconds, (E, S, ctx) => {
+    S.office = scene.level == null ? 1 : scene.level;
+    const state = { stage: scene.stage || 0, glow: scene.glow || 0, lamp: true, dawn: scene.dawn || 0 };
+    const game = { layer: 'office', office: { state, spots: scene.spots || {}, monitor: scene.monitor || null }, time: { phase: () => 'day', nightAmount: () => 0 } };
+    if (scene.listener) Object.assign(E.listener, scene.listener);
+    const room = createRoomModel(), clock = () => ctx.currentTime;
+    const mus = createMusic(E, game, S, null);
+    const off = createOfficeSound(E, game, S, room, { clock, onHush: fade => mus.hush(fade) });
+    const parts = { E, mus, off };
+    const play = createPlayer(() => parts, S, room, clock);
+    const list = events.slice().sort((a, b) => a.t - b.t);
+    let i = 0, last = 0;
+    S.info = { office: off.state, music: mus.state.counts };
+    return now => {
+      while (i < list.length && list[i].t <= now + 1e-6) {
+        const ev = list[i++];
+        if (ev.set) Object.assign(state, ev.set);
+        else if (ev.level != null) S.office = ev.level;
+        else if (ev.enter) room.enter();
+        else if (ev.opening != null) room.opening(!!ev.opening);
+        else if (ev.bus) { const s = soundForEvent(ev.bus, ev.e, game.office); if (s) play(s.name, s.opts); }
+        else play(ev.name, ev.opts ? { ...ev.opts } : {});
+      }
+      off.update(now - last); mus.update(); last = now;
+    };
+  }, { step: 0.05, ...render });
 }

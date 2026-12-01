@@ -1,24 +1,188 @@
-// Story mode's places in the island (docs/STORY.md, v2). The story begins in a grey office, not in the
-// island, so the cabin is simply lived in: a torch in the corner, a chest under the west window and a crafting
-// table beside it (the cabin as it was before the phase 2 prologue). The island's spawn is the yard point
-// outside it (gen-places.js placeYard), where the story first puts you, facing a tree.
+// Story mode's places in the island (docs/STORY.md). The story begins in a grey office, not in the island.
+// There is no house on the island: chapter 3 asks you to build a little house of your own in the yard, and
+// the torch to light it is in the kid's old chest, standing out on the yard's grass.
+//   placeOldChest  the kid's old chest in the yard, and the lawn round it and the yard point kept clear of
+//                  tall grass and flowers (room to build). It runs last, after the plants, so nothing it
+//                  does reshuffles the island's trees and flowers, the mine or the meadow desk.
+//   storyChests    what the story's two chests hold
+// The island's spawn is the yard point (gen-places.js placeYard), where the story first puts you, looking
+// over the yard toward the chest.
 // The ending's desk spot in the meadow (placeMeadowDesk) is chosen here too.
-// Runs after the places phase (the cabin shell exists) and before plants.
 import { BLOCK } from './blocks.js';
+import { hash2 } from './noise.js';
+import { YARD_FROM_CABIN, YARD_PAD } from './gen-places.js';
 
 const set = (ctx, x, y, z, id) => ctx.world.setRaw(x, y, z, id);
 
-export function furnishCabin(ctx) {
-  const { B } = ctx, c = ctx.info.cabin, X = c.x, Z = c.z, y = c.y + 1;
-  // inside: a torch on the floor in the corner, a chest under the west window, the crafting table beside it
-  set(ctx, X - 1, y, Z - 1, B.torch);
-  set(ctx, X - 1, y, Z, B.chest);
-  set(ctx, X - 1, y, Z + 1, B.crafting_table);
-  Object.assign(c, { torch: { x: X - 1, y, z: Z - 1 }, chest: { x: X - 1, y, z: Z }, table: { x: X - 1, y, z: Z + 1 } });
-  // the cabin footprint, walls included, as inclusive block coordinates: you are inside while
-  // x0 <= floor(x) <= x1 and z0 <= floor(z) <= z1
-  const cabin = { x0: c.x - 2, z0: c.z - 2, x1: c.x + 2, z1: c.z + 2 };
-  ctx.info.story = { ...(ctx.info.story || {}), cabin };
+// By block id: the small plants (flowers, tall grass).
+const PLANT = new Uint8Array(256);
+for (const key in BLOCK) if (BLOCK[key].render === 'cross') PLANT[BLOCK[key].id] = 1;
+// By block id: solid.
+const BLOCKS_SOLID = new Uint8Array(256);
+for (const key in BLOCK) if (BLOCK[key].solid) BLOCKS_SOLID[BLOCK[key].id] = 1;
+
+// ---------------------------------------------------------------- the kid's old chest
+
+// Where the chest stands, from the yard's middle (blocks east and south): out on the open grass, about
+// eight blocks north-west of the yard point, with the hay bales and the pumpkins beyond it.
+export const OLD_CHEST = { dx: -1, dz: 3 };
+// Two flowers have grown up against it, on its far side (west, and north-west), where no click from the
+// yard has to pass.
+const CHEST_FLOWERS = [[-1, 0], [-1, -1]];
+// The lawn kept clear of tall grass and flowers, from the yard's middle: room to build between the yard
+// point and the chest, and round both (inclusive).
+export const LAWN = { dx0: -4, dz0: -1, dx1: 7, dz1: 12 };
+
+// Sets world.genInfo.story.oldChest {x, y, z}: the chest block, standing on the yard's grass (y is the
+// cell it fills, one above the grass). On world.genInfo.yard: the lawn {x0, z0, x1, z1} and how many plants
+// were cleared off it. Every column of the lawn ends in a block you can stand on (grass, dirt or the path),
+// or one of the garden's own (hay, pumpkins) or a boulder; nothing grows on it but the chest's two flowers.
+export function placeOldChest(ctx) {
+  const { B, world } = ctx, c = ctx.info.cabin, X = c.x, Z = c.z, hs = ctx.hashSeed(73);
+  const lawn = { x0: X + LAWN.dx0, z0: Z + LAWN.dz0, x1: X + LAWN.dx1, z1: Z + LAWN.dz1 };
+  let cleared = 0;
+  for (let z = lawn.z0; z <= lawn.z1; z++) for (let x = lawn.x0; x <= lawn.x1; x++) {
+    let g = ctx.sy - 1;
+    while (g > 0 && world.get(x, g, z) === 0) g--;
+    if (PLANT[world.get(x, g, z)]) { set(ctx, x, g, z, 0); cleared++; }
+  }
+  const x = X + OLD_CHEST.dx, z = Z + OLD_CHEST.dz, y = c.y + 1;
+  set(ctx, x, y, z, B.chest);
+  const FLOWERS = [B.flower_red, B.flower_yellow, B.flower_blue, B.flower_white];
+  for (const [ox, oz] of CHEST_FLOWERS) {
+    if (world.get(x + ox, y, z + oz) !== 0 || world.get(x + ox, y - 1, z + oz) !== B.grass) continue;
+    set(ctx, x + ox, y, z + oz, FLOWERS[Math.floor(hash2(x + ox, z + oz, hs) * 4)]);
+  }
+  const oldChest = { x, y, z };
+  (ctx.info.story || (ctx.info.story = {})).oldChest = oldChest;
+  ctx.info.yard = { ...lawn, cleared };
+  return oldChest;
+}
+
+// What the story's two chests hold (lane K's world.chests; main.js loads them): the kid's torch in the old
+// chest in the yard, the kid's diamond in the mine. `once`: a thing taken from one of these leaves the chest.
+export function storyChests(oldChest, mine) {
+  const chests = [];
+  if (oldChest) chests.push({ x: oldChest.x, y: oldChest.y, z: oldChest.z, items: ['torch'], once: true });
+  if (mine) chests.push({ ...mine.chest, items: ['diamond'], once: true });
+  return chests;
+}
+
+// ---------------------------------------------------------------- the plan of your house (chapter 3)
+// There is no house on the island: chapter 3 has you build a new one, block by block, on a plan drawn in
+// pencil in the yard (docs/STORY.md "Your own house"). The plan is a little house: a 4 x 4 footprint (a
+// 2 x 2 room inside), plank walls two blocks high with a log post at each corner, a doorway one wide and
+// two high in the wall that faces the yard point, and a flat roof of planks over all of it: 38 blocks.
+// Its site is a flat, open spot of the yard near the kid's old chest: the footprint on grass, and a ring
+// one block wide round it you can stand on all the way round (grass, dirt or the path; nothing on it but
+// plants). The chest stays in view from the yard point, the footprint stays off the path, and of the
+// spots that fit, the one nearest the yard's middle with the chest about four blocks from its middle wins.
+// It runs after the old chest (phase `plan`), reads no random stream, and touches nothing but plants on
+// the site, so nothing else on the island moves.
+export const PLAN = { size: 4, wall: 2, chestFrom: 4 };
+const PLAN_SIDES = [[0, 1], [0, -1], [1, 0], [-1, 0]];      // outward normals: south, north, east, west
+
+// The cells of the plan for a footprint at x0, z0 on ground g, with its doorway in the wall facing
+// `side` (an outward normal) at the middle column `door` (0 or 1 of the wall's two middle cells).
+// -> {cells, inside, door, centre}, the cells bottom up, each layer once round the walls from the
+// north-west corner.
+export function housePlanAt(x0, z0, g, side, door, B) {
+  const n = PLAN.size - 1, cells = [];
+  const ring = [];
+  for (let x = x0; x < x0 + n; x++) ring.push([x, z0]);
+  for (let z = z0; z < z0 + n; z++) ring.push([x0 + n, z]);
+  for (let x = x0 + n; x > x0; x--) ring.push([x, z0 + n]);
+  for (let z = z0 + n; z > z0; z--) ring.push([x0, z]);
+  // the doorway: the wall facing `side`, its `door`th middle cell
+  const [sx, sz] = side;
+  const mid = k => 1 + k;
+  const dx = sx > 0 ? x0 + n : sx < 0 ? x0 : x0 + mid(door);
+  const dz = sz > 0 ? z0 + n : sz < 0 ? z0 : z0 + mid(door);
+  for (let y = g + 1; y <= g + PLAN.wall; y++) {
+    for (const [x, z] of ring) {
+      if (x === dx && z === dz) continue;
+      const corner = (x === x0 || x === x0 + n) && (z === z0 || z === z0 + n);
+      cells.push({ x, y, z, id: corner ? B.oak_log : B.oak_planks });
+    }
+  }
+  const roof = g + PLAN.wall + 1;
+  for (let z = z0; z <= z0 + n; z++) for (let x = x0; x <= x0 + n; x++) cells.push({ x, y: roof, z, id: B.oak_planks });
+  return {
+    cells,
+    inside: { x0: x0 + 1, y0: g + 1, z0: z0 + 1, x1: x0 + n - 1, y1: g + PLAN.wall, z1: z0 + n - 1 },
+    door: { x: dx, y: g + 1, z: dz },
+    centre: { x: x0 + PLAN.size / 2, y: g + 1, z: z0 + PLAN.size / 2 },
+  };
+}
+
+// Sets world.genInfo.story.housePlan (and returns it): {cells: [{x, y, z, id}], inside: {x0, y0, z0, x1,
+// y1, z1} (the room, whole cells, inclusive), door: {x, y, z} (the doorway's lower cell), centre: {x, y,
+// z} (metres: the middle of the room's floor)}. Every cell of the plan is air; the room and the doorway
+// are air; the ground under the footprint and round it is solid. world.genInfo.housePlan: {x0, z0, side,
+// tried, fits, score} for tests and the smoke run.
+export function placeHousePlan(ctx) {
+  const { B, world } = ctx, c = ctx.info.cabin, g = c.y, X = c.x, Z = c.z;
+  const chest = ctx.info.story && ctx.info.story.oldChest;
+  const S = PLAN.size, ax = c.x + YARD_FROM_CABIN.dx + 0.5, az = c.z + YARD_FROM_CABIN.dz + 0.5;
+  let ay = ctx.sy - 1;
+  while (ay > 0 && !BLOCKS_SOLID[world.get(ax | 0, ay, az | 0)]) ay--;
+  const eye = { x: ax, y: ay + 1 + DESK_EYE, z: az };
+  const GROUND = new Set([B.grass, B.dirt, B.path]);
+  const open = (x, y, z) => { const id = world.get(x, y, z); return id === 0 || PLANT[id] === 1; };
+  // does the straight line from the yard point's eye to the chest's middle pass through the house's box?
+  const hides = (x0, z0) => {
+    if (!chest) return false;
+    const tx = chest.x + 0.5, ty = chest.y + 0.5, tz = chest.z + 0.5;
+    for (let k = 1; k < 64; k++) {
+      const t = k / 64, x = eye.x + (tx - eye.x) * t, y = eye.y + (ty - eye.y) * t, z = eye.z + (tz - eye.z) * t;
+      if (x >= x0 && x < x0 + S && z >= z0 && z < z0 + S && y >= g + 1 && y < g + PLAN.wall + 2) return true;
+    }
+    return false;
+  };
+  const fits = (x0, z0) => {
+    for (let z = z0 - 1; z <= z0 + S; z++) for (let x = x0 - 1; x <= x0 + S; x++) {
+      const inner = x >= x0 && x < x0 + S && z >= z0 && z < z0 + S;
+      const under = world.get(x, g, z);
+      if (inner ? under !== B.grass && under !== B.dirt : !GROUND.has(under)) return false;
+      if (!BLOCKS_SOLID[world.get(x, g - 1, z)]) return false;
+      for (let y = g + 1; y <= g + PLAN.wall + 3; y++) if (!open(x, y, z)) return false;
+    }
+    return !hides(x0, z0);
+  };
+  let best = null, tried = 0, fitting = 0;
+  for (let z0 = Z - YARD_PAD; z0 + S - 1 <= Z + YARD_PAD; z0++) for (let x0 = X - YARD_PAD; x0 + S - 1 <= X + YARD_PAD; x0++) {
+    tried++;
+    if (!fits(x0, z0)) continue;
+    fitting++;
+    const mx = x0 + S / 2, mz = z0 + S / 2;
+    const dc = chest ? Math.hypot(chest.x + 0.5 - mx, chest.z + 0.5 - mz) : PLAN.chestFrom;
+    const score = Math.abs(dc - PLAN.chestFrom) + 0.3 * Math.hypot(X + 0.5 - mx, Z + 0.5 - mz);
+    if (!best || score < best.score - 1e-9) best = { x0, z0, score };
+  }
+  // (every island has room in its levelled yard; were one not to, the plan goes in north of the chest anyway)
+  const at = best || { x0: X - 1, z0: Z - 2, score: Infinity };
+  // the doorway: in the wall that faces the yard point, at the middle cell nearer the chest
+  const mx = at.x0 + S / 2, mz = at.z0 + S / 2;
+  let side = PLAN_SIDES[0], dot = -Infinity;
+  for (const s of PLAN_SIDES) { const d = s[0] * (ax - mx) + s[1] * (az - mz); if (d > dot + 1e-9) { dot = d; side = s; } }
+  let door = 0;
+  if (chest) {
+    const cell = k => (side[0] ? { x: side[0] > 0 ? at.x0 + S - 1 : at.x0, z: at.z0 + 1 + k } : { x: at.x0 + 1 + k, z: side[1] > 0 ? at.z0 + S - 1 : at.z0 });
+    const far = k => { const q = cell(k); return Math.hypot(q.x - chest.x, q.z - chest.z); };
+    door = far(1) < far(0) ? 1 : 0;
+  }
+  const plan = housePlanAt(at.x0, at.z0, g, side, door, B);
+  // level the site: solid ground under the footprint and the ring round it, nothing on it but air (the
+  // chest is never on it: a site with the chest on its ring does not fit)
+  for (let z = at.z0 - 1; z <= at.z0 + S; z++) for (let x = at.x0 - 1; x <= at.x0 + S; x++) {
+    if (chest && x === chest.x && z === chest.z) continue;
+    for (let y = g + 1; y <= g + PLAN.wall + 3; y++) if (world.get(x, y, z) !== 0) set(ctx, x, y, z, 0);
+    if (!GROUND.has(world.get(x, g, z))) set(ctx, x, g, z, B.grass);
+    for (let y = g - 1; y >= g - 3 && !BLOCKS_SOLID[world.get(x, y, z)]; y--) set(ctx, x, y, z, B.dirt);
+  }
+  (ctx.info.story || (ctx.info.story = {})).housePlan = plan;
+  ctx.info.housePlan = { x0: at.x0, z0: at.z0, side: side.slice(), tried, fits: fitting, score: Math.round(at.score * 100) / 100 };
+  return plan;
 }
 
 // ---------------------------------------------------------------- the ending
@@ -32,7 +196,7 @@ export function furnishCabin(ctx) {
 // of it; more does not matter), needs the least levelling, and stays off the shore and in the meadow. A pad on a slope is levelled to its middle's height (blocks cut or filled, at most
 // two), the way a flat spot is worn into a hillside.
 // Nothing grows on the desk's own 3 x 3, and no tree grows near it or between it and the water.
-// Runs after the places (it keeps off the cabin's yard, the path and the boulders) and before the plants.
+// Runs after the places (it keeps off the yard, the path and the boulders) and before the plants.
 export const DESK_PAD = 2;
 const DESK_SEARCH = 30;     // candidates lie within this of the meadow centre (every second column)
 const DESK_MEADOW = 0.3;    // and on grass that is still mostly meadow
@@ -90,7 +254,7 @@ export function placeMeadowDesk(ctx) {
   for (let z = M.z - DESK_SEARCH; z <= M.z + DESK_SEARCH; z += 2) for (let x = M.x - DESK_SEARCH; x <= M.x + DESK_SEARCH; x += 2) {
     const dm = Math.sqrt((x - M.x) * (x - M.x) + (z - M.z) * (z - M.z)), i = z * sx + x;
     if (dm > DESK_SEARCH || ctx.meadow[i] < DESK_MEADOW || ctx.forest[i] > 0.3) continue;
-    if (Math.max(Math.abs(x - c.x), Math.abs(z - c.z)) < 9) continue;     // off the cabin's yard
+    if (Math.max(Math.abs(x - c.x), Math.abs(z - c.z)) < 9) continue;     // off the yard
     if (ctx.info.mouths.some(m => (m.x - x) * (m.x - x) + (m.z - z) * (m.z - z) < 81) || route.has(i)) continue;
     const g = top(x, z);
     if (data[g * plane + i] !== B.grass || g <= sea + 2) continue;
@@ -116,7 +280,7 @@ export function placeMeadowDesk(ctx) {
     if (!best || sc > best.score) best = { x: p.x, y: p.g + 1, z: p.z, g: p.g, q: v.q, score: sc, seen: v.seen, earth: p.earth, near: Math.round(v.near * 10) / 10, wx: v.wx, wz: v.wz };
   }
   if (!best) {   // no open spot with a view (not seen on any seed): the yard point, facing the lake
-    const x = c.x + 4, z = c.z + 9, g = top(x, z);
+    const x = c.x + YARD_FROM_CABIN.dx, z = c.z + YARD_FROM_CABIN.dz, g = top(x, z);
     best = { x, y: g + 1, z, g: -1, q: 0, score: 0, seen: 0, earth: 0, near: 0, wx: lake.x + 0.5, wz: lake.z + 0.5 };
   }
   const { x, z, g } = best;

@@ -2,65 +2,14 @@
 // through the real relay (relay/server.js) or the BroadcastChannel loopback. Each test starts a fresh room.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRelay } from '../relay/server.js';
 import { createNet } from '../src/net/net.js';
 import { createSave } from '../src/core/save.js';
 import { WAKE_PROTECTION } from '../src/core/authority.js';
 import { BLOCK, AIR } from '../src/world/blocks.js';
 import { items } from '../src/items/items.js';
-import { makeGame, runLoop, until, sleep, installStorage, GROUND } from './net-harness.mjs';
+import { makeGame, session, front, walkTo, sameWorld, until, sleep, installStorage, GROUND } from './net-harness.mjs';
 
 const storage = installStorage();
-
-async function session(kind = 'relay') {
-  let relay = null, url = 'loopback';
-  if (kind === 'relay') {
-    relay = createRelay({ port: 0, host: '127.0.0.1', log: null, heartbeatMs: 60000 });
-    await relay.listen();
-    url = `ws://127.0.0.1:${relay.port}/relay`;
-  }
-  const games = [];
-  const stop = runLoop(games);
-  const s = {
-    relay, url, games,
-    async host(opts = {}) {
-      const g = makeGame({ mode: 'host', name: opts.name || 'Ada' });
-      if (opts.before) opts.before(g);
-      games.push(g);
-      g.net = createNet(g, { role: 'host', room: opts.room, relay: url });
-      await g.net.ready;
-      return g;
-    },
-    client(name, room) {
-      const g = makeGame({ mode: 'join', name, room });
-      games.push(g);
-      g.net = createNet(g, { role: 'client', room, name, relay: url });
-      return g;
-    },
-    async join(name, room) { const g = s.client(name, room); await g.net.ready; return g; },
-    async end() {
-      stop();
-      for (const g of games) if (g.net) g.net.close();
-      if (relay) await relay.close();
-      await sleep(20);
-    },
-  };
-  return s;
-}
-
-const front = (g, dz = -2) => { const p = g.localPlayer.body.pos; return { x: Math.floor(p.x), y: GROUND, z: Math.floor(p.z) + dz }; };
-// Walk a client's body to a point at a believable pace (the host sends back jumps no one could make).
-async function walkTo(g, to) {
-  const p = g.localPlayer.body.pos;
-  for (;;) {
-    const dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz);
-    if (d < 0.01) return;
-    const step = Math.min(d, 0.4);
-    p.x += dx / d * step; p.z += dz / d * step;
-    await sleep(50);
-  }
-}
-const sameWorld = (a, b) => a.world.data.length === b.world.data.length && a.world.data.every((v, i) => v === b.world.data[i]);
 
 test('a client gets the host\'s world: edits, light, notes, time, players', async () => {
   const s = await session();
@@ -162,8 +111,9 @@ test('bodies stream both ways as player models, and an impossible jump is sent b
 test('PvP: a client hits the host, the host hits back, the client is shoved, falls and wakes up', async () => {
   const s = await session();
   try {
-    const host = await s.host();
+    const host = await s.host({ before(g) { g.config.creative.pvp = true; } });     // the server's --pvp
     const sam = await s.join('Sam', host.net.room);
+    assert.equal(sam.config.creative.pvp, true, 'the rule came with the welcome');
     host.advance(WAKE_PROTECTION + 1);
     await until(() => sam.entities.playerModel('host') && host.entities.playerModel('c1'));
     const hostModel = sam.entities.playerModel('host');
@@ -204,8 +154,9 @@ test('PvP off: nobody is hurt', async () => {
   try {
     const host = await s.host();
     const sam = await s.join('Sam', host.net.room);
+    assert.equal(host.config.creative.pvp, false, 'off unless the server says so');
+    assert.equal(sam.config.creative.pvp, false, 'and the page knows it');
     host.advance(WAKE_PROTECTION + 1);
-    host.config.creative.pvp = false;
     await until(() => sam.entities.playerModel('host'));
     sam.authority.attackEntity('local', sam.entities.playerModel('host').id);
     await sleep(150);
@@ -368,7 +319,7 @@ test('a wrong code says so, and so does a relay that is not there', async () => 
     const lost = s.client('Sam', 'QQQQ');
     await assert.rejects(lost.net.ready, e => e.reason === 'no-room');
     assert.equal(lost.net.status, 'error');
-    assert.match(lost.net.message, /code/);
+    assert.match(lost.net.message, /not open/);
     const g = makeGame({ mode: 'join', name: 'Sam', room: 'ABCD' });
     g.net = createNet(g, { role: 'client', room: 'ABCD', name: 'Sam', relay: 'ws://127.0.0.1:9/relay' });
     await assert.rejects(g.net.ready, e => e.reason === 'unreachable');
@@ -395,7 +346,7 @@ test('a client on another version is turned away', async () => {
 test('the host heals remote players over time, as it heals itself', async () => {
   const s = await session();
   try {
-    const host = await s.host();
+    const host = await s.host({ before(g) { g.config.creative.pvp = true; } });
     const sam = await s.join('Sam', host.net.room);
     host.advance(WAKE_PROTECTION + 1);
     host.authority.damagePlayer('c1', 4, { type: 'player', by: 'local' });

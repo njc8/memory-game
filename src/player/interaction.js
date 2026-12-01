@@ -1,14 +1,41 @@
 // What the local player does to the world: the hotbar, targeting, hold-to-break, placing, attacking,
-// pick block and writing on signs. Shared state changes only through game.authority. No three.js
-// import, so node tests drive it with the real authority and world.
+// pick block, writing on signs, opening chests and filling sketched cells. Shared state changes only
+// through game.authority. No three.js import, so node tests drive it with the real authority and world.
 //
-//   Left (hold)     break the targeted block; progress += dt / breakTime(block, tool, config.creative)
-//   Left (click)    hit the targeted entity (or swipe at the air); other players only while PvP is on
-//   Right           place the held block (repeats every 0.22 s while held); on a sign, write on it;
-//                   on a creature, game.entities.interact (a sheep asks for a name)
-//   Shift + Right   place even on a sign. Placing a sign opens its editor straight away.
-//   Middle          pick the targeted block into your hand, if remembered
-//   1-9, wheel, Q   choose a hotbar slot; empty the selected slot (it stays remembered)
+// The clicks are made for trackpads (docs/STORY.md "Clicks, the satchel and chests"): only writing on a sign
+// and naming a sheep need a right click. Story mode and multiplayer follow the same rules.
+//
+//   Holding a block   Left or Right places it (repeats every 0.22 s while held). Left never breaks anything.
+//   Holding a tool, any other thing, or nothing
+//                     Left (hold) breaks the targeted block; progress += dt / breakTime(block, tool,
+//                     config.creative). Right places nothing.
+//                     A left press keeps the job it went down with. When the hand changes between a block and
+//                     not a block while the button is held (the block you just broke lands in an empty hand),
+//                     that press does nothing more: it never puts the block straight back.
+//   A creature        Left (click) always hits it, whatever is held (other players only while PvP is on); with
+//                     nothing in the crosshair it is a swipe at the air. Right: game.entities.interact (a sheep
+//                     asks for a name).
+//   A sign            Right writes on it. Left with a block in hand places against it, as Shift + Right does.
+//                     Placing a sign opens its editor straight away.
+//   A chest           A click of either button opens it: game.openChest(x, y, z), instead of placing or
+//                     breaking. With a tool or an empty hand the left button can also break it, so there a
+//                     click opens on letting go and only a press longer than 0.3 s starts to break: a click
+//                     opens, a hold breaks. With Shift held, or while main.js has no game.openChest, a chest
+//                     is an ordinary block (Shift + click places against it).
+//   A sketched cell   Story mode: game.sketch is null or { has(x, y, z), fill(x, y, z, playerId) }. The first
+//                     sketched cell the view ray passes through within reach, before any solid block or
+//                     creature, is the target: interaction.target is { kind: 'sketch', x, y, z, dist } and it
+//                     is outlined like a targeted block. A press of either button calls game.sketch.fill once
+//                     (never again while held, at most one fill every 0.15 s) and does nothing else, even
+//                     once the cell has become a block.
+//                     While game.sketch.only is true (story chapter 3: the house is built only on its plan),
+//                     a held block goes nowhere else: a placement into a cell that game.sketch.allows(x, y, z,
+//                     itemKey) does not allow is refused before it reaches the authority (nothing is placed,
+//                     no sound, no swing) and game.sketch.refused(x, y, z, itemKey) is told, at most once per
+//                     placing repeat. Breaking, chests, signs and creatures are as ever. A sketch whose allows
+//                     is missing allows nothing; one that throws is reported once and allows everything.
+//   Middle            pick the targeted block into your hand, if remembered
+//   1-9, wheel, Q     choose a hotbar slot; empty the selected slot (it stays remembered)
 //
 // Story mode: nothing here runs in the office layer or while a cinema move or wipe holds the player.
 // After the ending the office desk stands in the meadow (places.meadowDesk): a left or right click on it
@@ -17,9 +44,13 @@ import { BLOCKS, breakInfo } from '../world/blocks.js';
 import { raycastVoxels } from '../world/raycast.js';
 
 const HIT_EVERY = 0.22;        // seconds between mining ticks (sound + swing)
-const PLACE_EVERY = 0.22;      // seconds between placements while right is held
+const PLACE_EVERY = 0.22;      // seconds between placements while a button is held
 const NEXT_BLOCK_DELAY = 0.15; // pause after breaking a block before the next one starts
 const INSTANT = 0.05;          // blocks this quick (flowers, grass, torches) break on a single click
+const CHEST_HOLD = 0.3;        // a left press on a chest up to this long is a click (it opens); a longer one breaks
+const FILL_EVERY = 0.15;       // at most one sketched cell is filled this often
+const SKETCHED = -1;           // what a sketched cell reads as along the view ray (never a block id)
+const SIDES = ['left', 'right'];
 
 const NOFX = { burst() {}, setBreaking() {}, popBlock() {}, setHighlight() {} };
 
@@ -33,10 +64,31 @@ export function viewDirection(pitch, yaw, out = { x: 0, y: 0, z: 0 }) {
 // Entities come first, but never through a wall: a block that is closer wins.
 // `block` is the hit block's definition: grass and flowers (no collision, drawn as crossed planes) never hide
 // a creature behind them, so you can hit or name the sheep grazing in the long grass.
+// `sketchHit` is where the ray meets a sketched cell before any solid block (raycastSketch): it is the target
+// unless a creature stands in front of it.
 const seeThrough = b => !!(b && !b.solid && b.render === 'cross');
-export function chooseTarget(entityHit, blockHit, block = null) {
-  if (entityHit && entityHit.entity && (!blockHit || entityHit.dist <= blockHit.dist + 1e-6 || seeThrough(block))) return 'entity';
+export function chooseTarget(entityHit, blockHit, block = null, sketchHit = null) {
+  const creature = !!(entityHit && entityHit.entity);
+  if (sketchHit && !(creature && entityHit.dist <= sketchHit.dist + 1e-6)) return 'sketch';
+  if (creature && (!blockHit || entityHit.dist <= blockHit.dist + 1e-6 || seeThrough(block))) return 'entity';
   return blockHit ? 'block' : null;
+}
+
+// The first sketched cell (sketch.has(x, y, z)) the ray passes through within maxDist, as raycastVoxels
+// reports a block, or null. A solid block stops the ray, and a cell that already holds one is not sketched
+// any more; grass, flowers and torches do not stop it. The cell the eye is in never counts: standing in a
+// gap in the wall must not hide the cells beyond it.
+const isSolid = id => { const b = BLOCKS[id]; return !!(b && b.solid); };
+export function raycastSketch(world, sketch, origin, dir, maxDist) {
+  const ex = Math.floor(origin.x), ey = Math.floor(origin.y), ez = Math.floor(origin.z);
+  const cells = {
+    get(x, y, z) {
+      const id = world.get(x, y, z);
+      return !isSolid(id) && !(x === ex && y === ey && z === ez) && sketch.has(x, y, z) ? SKETCHED : id;
+    },
+  };
+  const hit = raycastVoxels(cells, origin, dir, maxDist, id => id === SKETCHED || isSolid(id));
+  return hit && hit.id === SKETCHED ? hit : null;
 }
 
 // The tool tier a block needs when the held tool cannot harvest (remember) it, else 0.
@@ -83,12 +135,19 @@ export function createInteraction(game) {
   const swing = () => { if (game.hand && game.hand.swing) game.hand.swing(); };
   const heldKey = p => (p.inventory && p.inventory.slots[p.inventory.selected]) || null;
   const toolOf = key => (key && game.items && game.items.toolOf ? game.items.toolOf(key) : null);
+  const blockOf = key => (key && game.items ? game.items.blockOf(key) : null);   // the block a held thing places, or null
   const shiftHeld = inp => !!(inp.keys.ShiftLeft || inp.keys.ShiftRight);
 
   let dir = null;
   let breaking = null;                                  // { x, y, z, id, progress, tick }
   const crackFx = { x: 0, y: 0, z: 0, progress: 0 };    // reused object handed to effects.setBreaking
   let nextBlockDelay = 0, placeTimer = 0, highlightKey = '';
+  // The left press in progress: a placing press or a breaking press, by what the hand held when it went down;
+  // how long it has lasted; whether it ended this frame; and the chest it began on (letting go soon opens it).
+  let leftDown = false, leftPlaces = false, leftFor = 0, leftUp = false, chestPress = null;
+  // A press that landed on a sketched cell is spent: it does nothing else until that button is let go.
+  const spent = { left: false, right: false };
+  let fillWait = 0, sketchFailed = false, allowsFailed = false;
 
   const interaction = { target: null, desk: false, update, clear, get breaking() { return breaking; } };
 
@@ -99,7 +158,7 @@ export function createInteraction(game) {
   }
 
   function setHighlight(t) {
-    const key = t && t.kind === 'block' ? t.x + ',' + t.y + ',' + t.z + ',' + t.id : '';
+    const key = !t || t.kind === 'entity' ? '' : t.x + ',' + t.y + ',' + t.z + ',' + (t.kind === 'block' ? t.id : t.kind);
     if (key === highlightKey) return;
     highlightKey = key;
     fx().setHighlight(key ? { x: t.x, y: t.y, z: t.z } : null);
@@ -111,6 +170,8 @@ export function createInteraction(game) {
     interaction.desk = false;
     setHighlight(null);
     placeTimer = 0; nextBlockDelay = 0;
+    leftDown = leftUp = false; leftFor = 0; chestPress = null;
+    spent.left = spent.right = false;
   }
   if (game.bus) {
     game.bus.on('mode', ({ mode }) => { if (mode !== 'play') clear(); });
@@ -156,6 +217,18 @@ export function createInteraction(game) {
   }
 
   // ---------------------------------------------------------------- targeting
+  // Where the view ray meets a sketched cell, while the story has some (lane S sets game.sketch). A broken
+  // `has` must not stop the player playing: it is reported once and the cells are ignored.
+  function sketchHit(origin) {
+    const sk = game.sketch;
+    if (!sk || typeof sk.has !== 'function') return null;
+    try { return raycastSketch(game.world, sk, origin, dir, cfg.player.reach); }
+    catch (e) {
+      if (!sketchFailed) { sketchFailed = true; console.error('[interaction] sketch.has() threw', e); }
+      return null;
+    }
+  }
+
   function retarget(p) {
     const cam = game.renderer && game.renderer.camera;
     if (!cam) { interaction.target = null; return; }
@@ -165,7 +238,8 @@ export function createInteraction(game) {
     const ents = game.entities;
     const eHit = ents && ents.raycast ? ents.raycast(origin, dir, cfg.combat.reach) : null;
     const bHit = raycastVoxels(game.world, origin, dir, cfg.player.reach);
-    const kind = chooseTarget(eHit, bHit, bHit ? BLOCKS[bHit.id] : null);
+    const sHit = sketchHit(origin);
+    const kind = chooseTarget(eHit, bHit, bHit ? BLOCKS[bHit.id] : null, sHit);
     const prev = interaction.target;
     let t = null;
     if (kind === 'entity') {
@@ -181,6 +255,9 @@ export function createInteraction(game) {
       };
       t.needsTier = cfg.creative ? 0 : needsTierFor(block, toolOf(heldKey(p)));   // creative remembers everything
       t.dist = bHit.dist;
+    } else if (kind === 'sketch') {
+      t = prev && prev.kind === 'sketch' && prev.x === sHit.x && prev.y === sHit.y && prev.z === sHit.z ? prev : { kind: 'sketch', x: sHit.x, y: sHit.y, z: sHit.z };
+      t.dist = sHit.dist;
     }
     interaction.target = t;
     setHighlight(t);
@@ -196,12 +273,62 @@ export function createInteraction(game) {
     if (inp.pressed('KeyQ') && heldKey(p)) A.setSlot(p.id, p.inventory.selected, null);
   }
 
+  // ---------------------------------------------------------------- sketched cells (story mode)
+  // The story fills the cell (with the block in the hand, or planks) and draws its splash; here the press is
+  // only handed over, with a swing of the hand, and marked spent so the same hold neither breaks nor builds.
+  function fill(p, inp) {
+    const t = interaction.target, sk = game.sketch;
+    if (!t || t.kind !== 'sketch') return;
+    for (const b of SIDES) {
+      if (!inp.clicked(b)) continue;
+      spent[b] = true;
+      if (fillWait > 0 || !sk || typeof sk.fill !== 'function') continue;
+      fillWait = FILL_EVERY;
+      try { sk.fill(t.x, t.y, t.z, p.id); } catch (e) { console.error('[interaction] sketch.fill() threw', e); }
+      swing();
+    }
+  }
+
+  // While the story builds only on its plan (game.sketch.only), may the held thing go into this cell?
+  function mayPlace(x, y, z, key) {
+    const sk = game.sketch;
+    if (!sk || !sk.only) return true;
+    let ok = false;
+    try { ok = typeof sk.allows === 'function' && sk.allows(x, y, z, key) === true; }
+    catch (e) {
+      if (!allowsFailed) { allowsFailed = true; console.error('[interaction] sketch.allows() threw', e); }
+      return true;
+    }
+    if (!ok && typeof sk.refused === 'function') {
+      try { sk.refused(x, y, z, key); } catch (e) { console.error('[interaction] sketch.refused() threw', e); }
+    }
+    return ok;
+  }
+
+  // ---------------------------------------------------------------- chests
+  // A chest opens on a click once main.js knows how (lane C's game.openChest). Shift makes it a block again.
+  const opens = (block, inp) => block.key === 'chest' && typeof game.openChest === 'function' && !shiftHeld(inp);
+  function openChest(t) {
+    try { game.openChest(t.x, t.y, t.z); } catch (e) { console.error('[interaction] openChest() threw', e); }
+  }
+
   // ---------------------------------------------------------------- breaking
-  function mine(p, inp, dt) {
-    const held = inp.buttons.left || inp.clicked('left');
+  // `placing`: the hand holds a block, so the left button puts it down (see use) and never breaks.
+  function mine(p, inp, dt, placing) {
+    const held = leftDown && !spent.left && !leftPlaces && !placing;
     const t = interaction.target;
-    if (!held) { nextBlockDelay = 0; stopBreaking(); return; }
+    // On a chest that opens, this button means two things: a click opens it (decided when the button is let
+    // go, on the chest the press began on) and only a longer hold breaks it.
+    const chest = t && t.kind === 'block' && opens(BLOCKS[t.id], inp) ? t : null;
+    if (held && inp.clicked('left')) chestPress = chest;
+    if (!held) {
+      const c = chestPress;
+      chestPress = null;
+      if (leftUp && c && chest && c.x === chest.x && c.y === chest.y && c.z === chest.z && leftFor <= CHEST_HOLD) openChest(chest);
+      nextBlockDelay = 0; stopBreaking(); return;
+    }
     if (!t || t.kind !== 'block') { stopBreaking(); return; }
+    if (chest && leftFor <= CHEST_HOLD) { stopBreaking(); return; }   // not yet: this may still be a click
     if (breaking && (breaking.x !== t.x || breaking.y !== t.y || breaking.z !== t.z || breaking.id !== t.id)) stopBreaking();
     if (nextBlockDelay > 0) { nextBlockDelay -= dt; return; }
 
@@ -236,7 +363,7 @@ export function createInteraction(game) {
   // ---------------------------------------------------------------- attacking
   const pvp = () => !!(cfg.creative && cfg.creative.pvp);
   function attack(p, inp) {
-    if (!inp.clicked('left')) return;
+    if (!inp.clicked('left') || spent.left) return;
     const t = interaction.target;
     if (t && t.kind === 'entity' && (t.entity.type !== 'player' || pvp())) {
       game.authority.attackEntity(p.id, t.entity.id);
@@ -246,36 +373,42 @@ export function createInteraction(game) {
     }
   }
 
-  // ---------------------------------------------------------------- placing and writing on signs
+  // ---------------------------------------------------------------- placing, opening chests, writing on signs
   const write = (x, y, z) => {
     if (game.openOverlay && game.openOverlay('note') && game.notes && game.notes.openEditor) game.notes.openEditor(x, y, z);
   };
 
-  function use(p, inp, dt) {
-    const click = inp.clicked('right');
-    if (!inp.buttons.right && !click) { placeTimer = 0; return; }
-    if (click) placeTimer = 0;
+  // `key` is the held thing and `blockId` the block it places (null for a tool, any other thing or nothing).
+  // A held block goes down on a left press too: the same path and the same repeat as the right button.
+  function use(p, inp, dt, key, blockId) {
+    const right = !spent.right && (inp.buttons.right || inp.clicked('right')), rightClick = right && inp.clicked('right');
+    const left = leftDown && !spent.left && leftPlaces && blockId != null, leftClick = left && inp.clicked('left');
+    if (!right && !left) { placeTimer = 0; return; }
+    if (rightClick || leftClick) placeTimer = 0;
     placeTimer -= dt;
     if (placeTimer > 0) return;
     placeTimer = PLACE_EVERY;
 
     const t = interaction.target;
-    if (t && t.kind === 'entity') {
+    if (t && t.kind === 'entity') {                       // a left click on a creature is a hit (see attack)
       const ents = game.entities;
-      if (click && ents && ents.interact) ents.interact(t.entity.id, p.id);
+      if (rightClick && ents && ents.interact) ents.interact(t.entity.id, p.id);
       return;
     }
     if (!t || t.kind !== 'block') return;
     const hit = BLOCKS[t.id];
-    if (hit.key === 'sign' && !shiftHeld(inp)) {
-      if (click) write(t.x, t.y, t.z);
+    if (opens(hit, inp)) {                                // a press that cannot break opens the chest at once
+      if (rightClick || leftClick) openChest(t);
       return;
     }
-    const key = heldKey(p);
-    const blockId = key && game.items ? game.items.blockOf(key) : null;
+    if (hit.key === 'sign' && right && !shiftHeld(inp)) { // writing stays on the right button
+      if (rightClick) write(t.x, t.y, t.z);
+      return;
+    }
     if (blockId == null) return;
     // Tall grass gives way to the new block instead of the block landing in front of it.
     const [x, y, z] = hit.replaceable ? [t.x, t.y, t.z] : [t.px, t.py, t.pz];
+    if (!mayPlace(x, y, z, key)) return;
     if (!game.authority.placeBlock(p.id, x, y, z, key)) return;
     const e = fx();
     e.popBlock(x, y, z, blockId, true);
@@ -300,17 +433,32 @@ export function createInteraction(game) {
     A.setSlot(p.id, sel, key);
   }
 
+  // Once a frame: is the left button down, which job did this press go down with, and how long has it lasted;
+  // and a spent press is over once its button is up or goes down again.
+  function track(inp, dt, placing) {
+    for (const b of SIDES) if (inp.clicked(b) || !inp.buttons[b]) spent[b] = false;
+    if (fillWait > 0) fillWait -= dt;
+    const down = inp.buttons.left || inp.clicked('left');
+    leftUp = leftDown && !down;
+    if (down && (inp.clicked('left') || !leftDown)) { leftPlaces = placing; leftFor = 0; }
+    else if (down) leftFor += dt;
+    leftDown = down;
+  }
+
   function update(dt) {
     const p = game.localPlayer, inp = game.input;
     if (!p || !inp || p.dead) { clear(); return; }
     if ((game.layer && game.layer !== 'game') || (game.cinema && game.cinema.active)) { clear(); return; }
     hotbar(p, inp);
     retarget(p);
+    const key = heldKey(p), blockId = blockOf(key);
+    track(inp, dt, blockId != null);
     if (aimsAtDesk()) { useDesk(inp); return; }
     interaction.desk = false;
-    mine(p, inp, dt);
+    fill(p, inp);
+    mine(p, inp, dt, blockId != null);
     attack(p, inp);
-    use(p, inp, dt);
+    use(p, inp, dt, key, blockId);
     pick(p, inp);
   }
 

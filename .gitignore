@@ -2,3 +2,4 @@
 .wt-status
 .claude/worktrees/
 node_modules/
+.data/

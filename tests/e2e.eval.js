@@ -1,9 +1,15 @@
 // End-to-end playthrough for `node tests/smoke.mjs --eval tests/e2e.eval.js --out <dir>`.
 // Drives the real input state (held mouse buttons, aim) and the real authority, UI and mob code through
-// the first ten minutes of a new player: tree -> planks -> pickaxe -> stone -> coal -> torch -> sign -> night -> death.
+// the first ten minutes of a new player: tree -> planks -> pickaxe -> stone -> coal -> torch -> the kid's
+// chest -> sign -> a block put down -> night -> death.
 // Story mode boots into the office (docs/STORY.md); this survival loop runs in free play after the ending
 // (story.debug.goto(6)): the island, the desk in the meadow, the whole game. The whole story itself is
 // tests/e2e-story2.eval.js.
+// The rules it holds the game to (docs/STORY.md "Clicks, the satchel and chests"):
+//   - a thing you gather never lands in an empty hand; a thing you craft or take from a chest lands in it;
+//   - a tool or an empty hand breaks on a held left click, a held block is put down by a left click;
+//   - a click opens a chest, and the satchel or a chest closes straight back into play;
+//   - the old house by the yard is a ruin with no torch on it: the kid's torch is in its chest, once.
 const log = [];
 const p = game.localPlayer, W = game.world;
 const home = { ...W.spawn };                     // the yard, before free play moves the wake-up spot to the meadow
@@ -55,8 +61,20 @@ async function holdBreak(t, maxMs) {
   return { broke: W.get(t.x, t.y, t.z) !== before, ms: Math.round(performance.now() - t0) };
 }
 const has = k => p.unlocked.has(k);
+const held = () => p.inventory.slots[p.inventory.selected] || null;
 const check = (name, ok, extra) => log.push((ok ? 'PASS ' : 'FAIL ') + name + (extra ? ' ' + JSON.stringify(extra) : ''));
 const replay = () => { if (game.mode !== 'play') game.debugPlay(); };
+// Take a remembered thing to hand the way a click on the satchel's card does: the first empty hotbar slot.
+function toHand(key) {
+  const at = p.inventory.slots.indexOf(key);
+  let i = at >= 0 && at < 9 ? at : p.inventory.slots.findIndex((k, n) => n < 9 && k == null);
+  if (i < 0) i = p.inventory.selected;
+  if (at !== i) game.authority.setSlot(p.id, i, key);
+  game.authority.selectSlot(p.id, i);
+}
+// A real click on the canvas (smoke.mjs __input). The smoke page has no pointer lock, so once play has asked
+// for the pointer the mouse is drag-look, where a tap is one left click (src/player/input.js).
+async function tap() { await __input('move', 640, 400); await __input('down'); await sleep(50); await __input('up'); await sleep(90); }
 
 // 0. free play: the game layer, on your feet beside the meadow desk
 {
@@ -76,8 +94,10 @@ check('found an oak trunk near spawn', !!logT, logT);
 if (logT && await standToHit(logT)) {
   await sleep(300);
   const r = await holdBreak(logT, 6000);
-  check('broke the log by holding left click', r.broke, r);
+  check('broke the log by holding left click, with an empty hand', r.broke, r);
   check('remembered oak_log and it is in the satchel', has('oak_log') && p.inventory.has('oak_log'));
+  check('what you gather never lands in an empty hand: the log is packed, the hand still empty', held() === null && p.inventory.slots.indexOf('oak_log') !== p.inventory.selected,
+    { held: held(), logSlot: p.inventory.slots.indexOf('oak_log'), selected: p.inventory.selected });
   await shot('e2e-01-after-log');
 }
 
@@ -86,11 +106,16 @@ game.openInventory('remembered'); await sleep(500); await shot('e2e-02-remembere
 check('oak planks craftable', game.memories.state(p, 'oak_planks') === 'craftable');
 game.authority.craft(p.id, 'oak_planks'); await sleep(400);
 check('woodworking remembered (wooden pickaxe, sign, stick)', has('wood_pickaxe') && has('sign') && has('stick'));
+check('what you craft lands in your hand: the planks', held() === 'oak_planks', { held: held() });
 await shot('e2e-03-crafted-planks');
-game.closeOverlay(); await sleep(900); replay(); await sleep(200);
+game.closeOverlay();
+check('the satchel closes straight back into play (no card, no pause)', game.mode === 'play', { mode: game.mode });
+await sleep(900); replay(); await sleep(200);
 
-// 3. wooden pickaxe -> stone
-game.authority.setSlot(p.id, 0, 'wood_pickaxe'); game.authority.selectSlot(p.id, 0); await sleep(300);
+// 3. wooden pickaxe -> stone (the tools came back with woodworking: one is taken to hand, not crafted)
+check('a remembered tool is not crafted again', game.authority.craft(p.id, 'wood_pickaxe') === false);
+toHand('wood_pickaxe'); await sleep(300);
+check('the wooden pickaxe is in the hand, the planks still carried', held() === 'wood_pickaxe' && p.inventory.has('oak_planks'), { held: held() });
 const stoneT = nearest((x, y, z) => blockKey(W.get(x, y, z)) === 'stone' && free(x, y + 1, z) && y > W.sea);
 check('found exposed stone near spawn', !!stoneT, stoneT);
 if (stoneT && await standToHit(stoneT)) {
@@ -110,11 +135,41 @@ if (coalT && await standToHit(coalT)) {
   check('mined coal', r.broke && has('coal'), r);
   check('torch craftable', game.memories.state(p, 'torch') === 'craftable');
   game.authority.craft(p.id, 'torch');
-  check('torch remembered', has('torch'));
+  check('torch remembered, and in the hand', has('torch') && held() === 'torch', { held: held() });
+}
+
+// 4b. the old house by the yard: a ruin with no torch on it, and the kid's chest inside it. A click opens the
+// chest on the satchel's card, a click takes the torch (to hand, and gone from the shelf for good), and the
+// card closes straight back into play.
+{
+  const house = game.places.house, c = house && house.chest;
+  const isTorch = (x, y, z) => /torch|lantern/.test(blockKey(W.get(x, y, z)) || '');
+  let lights = 0;
+  if (house) for (let y = house.floorY - 1; y <= house.floorY + 5; y++) for (let z = house.z0 - 2; z <= house.z1 + 2; z++) for (let x = house.x0 - 2; x <= house.x1 + 2; x++) if (isTorch(x, y, z)) lights++;
+  const shelf0 = c && W.chestAt ? W.chestAt(c.x, c.y, c.z) : null;
+  check('the old house has no torch on or around it, and the kid\'s torch is in its chest', !!house && lights === 0 && !!shelf0 && shelf0.items.includes('torch') && shelf0.once === true,
+    { lights, chest: c, shelf: shelf0 && shelf0.items, sketched: house && house.sketch && house.sketch.length });
+  toHand('wood_pickaxe'); await sleep(200);
+  if (c && await standToHit(c)) {
+    await sleep(200);
+    await tap();
+    for (let i = 0; i < 20 && !game.inventoryScreen.isChestOpen; i++) await sleep(100);
+    check('a click on the chest opens it on the satchel\'s card (it is not broken)', game.mode === 'inventory' && game.inventoryScreen.isChestOpen === true && blockKey(W.get(c.x, c.y, c.z)) === 'chest', { mode: game.mode, open: game.inventoryScreen.isChestOpen });
+    await shot('e2e-04b-the-kids-chest');
+    const slot = document.querySelector('.inv-card .inv-slot[data-shelf][data-key="torch"]');
+    if (slot) { const r = slot.getBoundingClientRect(); await __input('move', r.left + r.width / 2, r.top + r.height / 2); await __input('down'); await sleep(50); await __input('up'); await sleep(300); }
+    const shelf1 = W.chestAt(c.x, c.y, c.z);
+    check('a click on the shelf takes the torch: it is in the hand, and the chest does not have it any more', !!slot && held() === 'torch' && !(shelf1 && shelf1.items.includes('torch')), { held: held(), shelf: shelf1 && shelf1.items });
+    document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }));
+    const atOnce = game.mode;
+    document.dispatchEvent(new KeyboardEvent('keyup', { code: 'Escape', key: 'Escape', bubbles: true }));
+    await sleep(900);
+    check('Esc closes the chest straight back into play, and no card follows', atOnce === 'play' && game.mode === 'play' && !game.inventoryScreen.isOpen, { atOnce, mode: game.mode });
+  } else check('the kid\'s chest can be stood at', false, { chest: c });
 }
 
 // 5. place a sign and write on it (real right click, real editor)
-game.authority.setSlot(p.id, 1, 'sign'); game.authority.selectSlot(p.id, 1); await sleep(300);
+toHand('sign'); await sleep(300);
 // an open patch of ground at the player's level, 2-3 blocks away (the world is random per run), with the
 // crosshair on its top face: on a slope the ray can meet another block first, so wait for the real target
 async function groundNearby() {
@@ -157,10 +212,30 @@ check('the words are on the sign', W.notes.has(signPos.x + ',' + signPos.y + ','
 replay(); await sleep(400); aim(signPos.x + 0.5, signPos.y + 1.2, signPos.z + 0.5); await sleep(500);
 await shot('e2e-05-sign');
 
+// 5b. holding a block, a left click puts it down (and breaks nothing); holding a tool, a right click places nothing
+{
+  toHand('oak_planks'); await sleep(250);
+  const spot = await groundNearby();
+  if (spot) {
+    const y = W.topY(spot.x, spot.z), under = W.get(spot.x, y, spot.z);
+    game.input.buttons.left = true; await sleep(120); game.input.buttons.left = false; await sleep(400);
+    check('holding a block, a left click puts it down, and the block under it is not broken', blockKey(W.get(spot.x, y + 1, spot.z)) === 'oak_planks' && W.get(spot.x, y, spot.z) === under,
+      { placed: blockKey(W.get(spot.x, y + 1, spot.z)), under: blockKey(W.get(spot.x, y, spot.z)) });
+    toHand('wood_pickaxe'); await sleep(250);
+    aim(spot.x + 0.5, y + 1.5, spot.z + 0.5); await sleep(250);
+    const before = W.edits.size;
+    game.input.buttons.right = true; await sleep(150); game.input.buttons.right = false; await sleep(300);
+    check('holding a tool, a right click places nothing', W.edits.size === before, { edits: W.edits.size - before });
+    const r = await holdBreak({ x: spot.x, y: y + 1, z: spot.z }, 4000);
+    check('and a held left click with the tool breaks the block again', r.broke, r);
+  } else check('open ground to put a block down on', false);
+}
+
 // 6. night falls
 game.time.t = 0.74; await sleep(7000);
-const hostile = game.entities.list.filter(e => e.type === 'zombie' || e.type === 'skeleton').length;
-check('night monsters spawned', hostile > 0, { hostile, total: game.entities.list.length });
+const NIGHT = ['zombie', 'skeleton', 'spider', 'blot'];
+const hostile = game.entities.list.filter(e => NIGHT.includes(e.type)).length;
+check('night monsters spawned', hostile > 0, { hostile, kinds: [...new Set(game.entities.list.filter(e => NIGHT.includes(e.type)).map(e => e.type))], total: game.entities.list.length });
 await shot('e2e-06-night');
 
 // 7. losing the thread keeps the satchel
@@ -173,12 +248,22 @@ check('woke up with full health and the same satchel', p.health === p.maxHealth 
 
 // 8. dawn: monsters dissolve
 game.time.t = 0.995; await sleep(6000);
-const left = game.entities.list.filter(e => e.type === 'zombie' || e.type === 'skeleton').length;
+const left = game.entities.list.filter(e => NIGHT.includes(e.type)).length;
 check('monsters gone after dawn', left === 0, { left });
 
 // 9. save round trip
 check('save writes', game.save.write(game));
 const loaded = game.save.load();
 check('save loads with edits, unlocks and the sign', !!loaded && loaded.edits.idx.length > 0 && loaded.player.unlocked.includes('torch') && loaded.notes.length > 0, loaded && { edits: loaded.edits.idx.length, notes: loaded.notes.length });
+// the story's save is the third one: its own key, the story at v 3, and the chests with it (the torch taken stays taken)
+{
+  const key = game.config.save.key, raw = localStorage.getItem(key);
+  let saved = null; try { saved = JSON.parse(raw); } catch (e) { saved = null; }
+  const c = game.places.house && game.places.house.chest;
+  check('the save is written under memory-game-save-v4, with the story at v 3 and the chests', key === 'memory-game-save-v4' && !!saved && !!saved.story && saved.story.v === 3 && saved.story.done === true && !!saved.chests
+    && ['memory-game-save-v2', 'memory-game-save-v1'].every(k => localStorage.getItem(k) === null),
+    { key, story: saved && saved.story && { v: saved.story.v, done: saved.story.done }, chests: saved && JSON.stringify(saved.chests).slice(0, 160), houseChest: c });
+  check('the saved chests no longer hold the kid\'s torch', !!saved && !!saved.chests && !/torch/.test(JSON.stringify(saved.chests)), { chests: saved && JSON.stringify(saved.chests).slice(0, 160) });
+}
 
 return log;

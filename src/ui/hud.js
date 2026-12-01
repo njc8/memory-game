@@ -1,14 +1,18 @@
 // The heads-up display: crosshair, hotbar, hearts, the always-visible controls panel and its context line,
-// toasts, first-minute guidance, the damage wash and the time dial. Lane U, extended by lane D for phase 3:
-// in the story's office (game.layer 'office') it shows only the office controls panel, and it steps out of the
-// way while the desktop covers the game (game.desktop.covering). styles/office.css holds those rules.
+// toasts, first-minute guidance, the damage wash and the time dial. Lane U, extended by lane D for the story's
+// office (game.layer 'office'): there it shows only the office controls panel, which says what the keys do
+// while you sit and what they do once you stand (game.walker.posture), and while you stand the crosshair,
+// which opens a little over a thing you can use (game.walker.target), with what a click there does under it
+// (phase 5: "Collect the printout", "Sit down", or the thing's name). It steps out of the way while the
+// desktop covers the game (game.desktop.covering). styles/hud.css holds those rules ("the HUD in the office").
 //
 // Cost: update(dt) does no DOM work unless something changed (hotbar keys, health, context text, the dial
 // every quarter second, toast lifetimes), so a normal frame is a handful of property reads.
 import { SUNSET } from '../core/time.js';
 import { h, uiRoot, drawIcon } from './hud-dom.js';
 import { CROSS_SVG, HEART_SVG, DIAL_SVG, DIAL_R, DIAL_CX, DIAL_CY, paintWash } from './hud-art.js';
-import { controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName, OFFICE_CONTROLS } from './hud-words.js';
+import { controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName, officeControls, officeUseLabel } from './hud-words.js';
+import { clearSpot } from '../office/desktop-fit.js';
 
 const SHOW = new Set(['play', 'inventory', 'note', 'name', 'resuming']);
 const TOAST_LIFE = 3, TOAST_OUT = 0.45, TOAST_MAX = 3, TOAST_HURRY = 1.5, BURST = 0.15, NAME_LIFE = 1.5;
@@ -25,6 +29,8 @@ export function createHud(game) {
   // ---------------------------------------------------------------- DOM
   const wash = h('canvas.lh-wash', { 'aria-hidden': 'true' });
   const cross = h('div.lh-cross', { html: CROSS_SVG, 'aria-hidden': 'true' });
+  // in the office, on your feet: under the crosshair, what a click on the thing there does (hud-words.js)
+  const useLabel = h('div.lh-use', { 'aria-live': 'polite', hidden: true });
 
   const keyCell = row => {
     const cell = h('span.lh-keycell');
@@ -41,9 +47,8 @@ export function createHud(game) {
     h('h2.lh-panel-title', null, 'How to play'),
     h('ul.lh-keys', null, controlsFor({ creative }).map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action)))),
     context);
-  const officePanel = h('aside.lh-panel.lh-panel--office', { 'aria-label': 'How to play' },
-    h('h2.lh-panel-title', null, 'How to play'),
-    h('ul.lh-keys', null, OFFICE_CONTROLS.map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action)))));
+  const officeKeys = h('ul.lh-keys');
+  const officePanel = h('aside.lh-panel.lh-panel--office', { 'aria-label': 'How to play' }, h('h2.lh-panel-title', null, 'How to play'), officeKeys);
 
   const dialBody = (() => { const d = document.createElement('div'); d.innerHTML = DIAL_SVG; return d.firstChild; })();
   const dayLabel = h('div.lh-day', null, 'Day 1');
@@ -64,7 +69,7 @@ export function createHud(game) {
   }
   const bottom = h('div.lh-bottom', null, held, hearts, hotbar);
 
-  const root = h('div.lh-hud', { hidden: true }, wash, cross, panel, dial, bottom, officePanel);
+  const root = h('div.lh-hud', { hidden: true }, wash, cross, useLabel, panel, dial, bottom, officePanel);
   const stack = h('div.lh-toast-stack', { 'aria-live': 'polite', 'aria-atomic': 'false' });
   const goal = h('div.lh-goal', { hidden: true }, h('span.lh-goal-dot', { 'aria-hidden': 'true' }), h('span.lh-goal-text'));
   const goalTextEl = goal.lastChild;
@@ -77,7 +82,10 @@ export function createHud(game) {
   let health = -1, washLevel = 0, washTarget = 0, washRising = 0, washShown = -1;
   let ctxText = null, dialTimer = 0, dialDay = -1, dialT = -1;
   let goalNow = null, goalHush = null;
-  let layerShown = null, coverShown = null, movingShown = null;
+  let layerShown = null, coverShown = null, movingShown = null, postureShown = null, aimShown = null, rowsShown = null, spotShown = null, useShown = '';
+  const view = { w: window.innerWidth, h: window.innerHeight }, panelSize = { w: 0, h: 0 };
+  window.addEventListener('resize', () => { view.w = window.innerWidth; view.h = window.innerHeight; panelSize.h = 0; });
+  let postureHeard = 'seated', aimHeard = false;
   const toasts = [], waiting = [];
   const burst = { keys: [], left: 0 };
   const lastHint = { text: '', at: -99 };
@@ -149,17 +157,48 @@ export function createHud(game) {
     return !!((st && (st.phase === 'prologue' || 'chapter' in st)) || (game.storyUi && game.storyUi.ending));
   }
 
-  // ---------------------------------------------------------------- the office (story v2)
-  // Which world the HUD speaks for: the office desk shows only its own panel; a desktop covering the game
-  // (closing it, the free desktop) hides the HUD; a camera move made for you hides the office panel.
+  // ---------------------------------------------------------------- the office
+  // Which world the HUD speaks for: the office shows only its own panel (and, standing, the crosshair); a
+  // desktop covering the game (closing it, the free desktop) hides the HUD; a camera move made for you hides
+  // the office panel. Sitting or standing comes from lane C's walker, or from the last office:posture where
+  // there is no walker to ask; the same for the thing under the crosshair.
   function tickLayer() {
     const layer = game.layer === 'office' ? 'office' : 'game';
-    const d = game.desktop;
+    const d = game.desktop, w = game.walker;
     const cover = !!(d && d.covering);
     const moving = !!(game.cinema && game.cinema.active);
+    const posture = layer !== 'office' ? 'seated' : (w && typeof w.posture === 'string' ? w.posture : postureHeard) === 'standing' ? 'standing' : 'seated';
+    const aim = posture === 'standing' && (w && 'target' in w ? !!w.target : aimHeard);
+    // getting up is offered only while it would work: there is a walker, the story has not locked the chair,
+    // and the camera is not being moved for you
+    const canStand = !!w && !w.isStub && !w.locked && !moving;
+    const rows = posture === 'standing' ? 'standing' : canStand ? 'seated' : 'held';
     if (layer !== layerShown) { layerShown = layer; root.dataset.layer = top.dataset.layer = layer; }
     if (cover !== coverShown) { coverShown = cover; root.dataset.cover = top.dataset.cover = String(cover); }
     if (moving !== movingShown) { movingShown = moving; root.dataset.moving = String(moving); }
+    if (posture !== postureShown) { postureShown = posture; root.dataset.posture = posture; }
+    if (rows !== rowsShown) {
+      rowsShown = rows;
+      officeKeys.replaceChildren(...officeControls(posture, canStand).map(r => h('li', null, keyCell(r), h('span.lh-act', null, r.action))));
+      panelSize.h = 0;                // a different number of rows: measured again when it is next needed
+    }
+    if (aim !== aimShown) { aimShown = aim; root.dataset.aim = String(aim); }
+    // what a click there does: the chair sits you down, an errand says its action (src/office/errand.js
+    // label()), anything else is named
+    const thing = aim && w ? w.target : null, errand = game.office && game.office.errand;
+    const use = thing ? officeUseLabel(thing, errand && typeof errand.label === 'function' ? errand.label(thing) : '') : '';
+    if (use !== useShown) { useShown = use; useLabel.textContent = use; useLabel.hidden = !use; }
+    // The office panel never lies over the computer's screen: where the monitor is in the view over the
+    // panel's place (you are standing beside the desk, or the window is small) the panel moves to a spot that
+    // is clear, and comes back when its own is (desktop-fit.js clearSpot; the rules for each spot are in
+    // hud.css). On your feet the page is not drawn, but the screen is still there in the room: monitorRect.
+    const page = layer === 'office' && d && !cover ? (d.monitorRect || d.rect) : null;
+    let spot = 'left';
+    if (page) {
+      if (!panelSize.h) { panelSize.w = officePanel.offsetWidth; panelSize.h = officePanel.offsetHeight; }
+      if (panelSize.h) spot = clearSpot(panelSize, view, page, spotShown || 'left');
+    }
+    if (spot !== spotShown) { spotShown = spot; root.dataset.dock = spot || 'none'; }
   }
   function refreshGoal() {
     const p = me();
@@ -303,6 +342,8 @@ export function createHud(game) {
   bus.on('player:damaged', e => { if (mine(e.id)) hurt(); });
   bus.on('player:healed', e => { if (mine(e.id)) healed(); });
   bus.on('player:respawned', e => { if (mine(e.id)) { washLevel = 0; washRising = 0; } });
+  bus.on('office:posture', e => { if (e && e.posture) postureHeard = e.posture; });
+  bus.on('office:target', e => { aimHeard = !!(e && e.id != null); });
 
   setMode(mode);
 

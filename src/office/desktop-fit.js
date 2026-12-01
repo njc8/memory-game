@@ -25,9 +25,10 @@ export function monitorCorners(m, eye) {
   return [at(-hw, hh), at(hw, hh), at(hw, -hh), at(-hw, -hh)];
 }
 
-// A world point -> screen pixels {x, y, visible} through a camera's view and projection matrices (three.js
+// A world point -> screen pixels {x, y, w, visible} through a camera's view and projection matrices (three.js
 // Matrix4 elements, column-major), for a vw x vh viewport. The same as renderer.project, without reading the
-// canvas size (that read forces a layout when the page has changed this frame).
+// canvas size (that read forces a layout when the page has changed this frame). `w` is how far in front of
+// the eye's own plane the point is, in world units (a perspective camera); it is not the distance to the eye.
 export function projectPoint(view, proj, p, vw, vh) {
   const v = view, q = proj;
   const x = v[0] * p.x + v[4] * p.y + v[8] * p.z + v[12];
@@ -37,10 +38,13 @@ export function projectPoint(view, proj, p, vw, vh) {
   const cy = q[1] * x + q[5] * y + q[9] * z + q[13];
   const cz = q[2] * x + q[6] * y + q[10] * z + q[14];
   const cw = q[3] * x + q[7] * y + q[11] * z + q[15];
-  if (!(cw > 1e-6)) return { x: 0, y: 0, visible: false };
+  if (!(cw > 1e-6)) return { x: 0, y: 0, w: cw, visible: false };
   const nz = cz / cw;
-  return { x: (cx / cw * 0.5 + 0.5) * vw, y: (-cy / cw * 0.5 + 0.5) * vh, visible: nz > -1 && nz < 1 };
+  return { x: (cx / cw * 0.5 + 0.5) * vw, y: (-cy / cw * 0.5 + 0.5) * vh, w: cw, visible: nz > -1 && nz < 1 };
 }
+// A corner this close to the plane of the eye is as good as behind it: its projection runs off toward
+// infinity, and the page fitted to it is thousands of pixels wide (world units, metres in the office).
+export const NEAR_EYE = 0.1;
 
 // The page (0,0)-(W,H) onto the quad q = [tl, tr, br, bl] (screen points {x, y}). Heckbert's square-to-quad.
 export function homography(W, H, q) {
@@ -87,7 +91,17 @@ export function cssMatrix(m) {
 }
 
 // A quad is worth drawing when it is convex, faces the viewer (clockwise on screen, y down) and is not tiny.
-export function usable(q) {
+// Given the view it is drawn in ({w, h} in pixels, and the page's own `aspect`, width over height), it must
+// also really be in view:
+//   on screen     some of it inside the viewport;
+//   not flung out no corner further than FLUNG viewports beyond an edge. With the head turned nearly square to
+//                 the monitor's own plane, the far corners sit a few centimetres in front of the eye's plane
+//                 and project many thousands of pixels away; a page fitted to that is drawn as smears, when
+//                 it is drawn at all;
+//   not edge-on   neither pair of opposite sides all but closed up.
+// A page that fails any of these is hidden, whatever it was in the middle of showing.
+export const FLUNG = 2.5, EDGE_ON = 0.12;
+export function usable(q, view) {
   let sign = 0;
   for (let i = 0; i < 4; i++) {
     const a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4];
@@ -97,13 +111,55 @@ export function usable(q) {
     if (sign && s !== sign) return false;
     sign = s;
   }
-  return sign > 0 && area(q) > 400;
+  if (!(sign > 0 && area(q) > 400)) return false;
+  if (!view) return true;
+  const { x0, y0, x1, y1 } = bounds(q);
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return false;
+  if (x1 <= 0 || y1 <= 0 || x0 >= view.w || y0 >= view.h) return false;
+  if (x0 < -FLUNG * view.w || x1 > (1 + FLUNG) * view.w || y0 < -FLUNG * view.h || y1 > (1 + FLUNG) * view.h) return false;
+  const side = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const wide = (side(q[0], q[1]) + side(q[3], q[2])) / 2, tall = (side(q[0], q[3]) + side(q[1], q[2])) / 2;
+  const squeeze = wide / tall / (view.aspect || 1.6);      // 1 seen square on
+  return squeeze > EDGE_ON && squeeze < 1 / EDGE_ON;
+}
+
+// The box round a quad, in the same pixels: {x0, y0, x1, y1}.
+export function bounds(q) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of q) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
+  return { x0, y0, x1, y1 };
 }
 
 export function area(q) {
   let s = 0;
   for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; s += a.x * b.y - b.x * a.y; }
   return Math.abs(s) / 2;
+}
+
+// ---------------------------------------------------------------- keeping a panel clear of the page
+// The office controls panel (src/ui/hud.js) must never lie over the fitted page. It lives on the left of the
+// view, half way down; when the page is there (you are standing beside the desk, or the window is small) it
+// moves to the first of these spots that is clear.
+export const PANEL_SPOTS = ['left', 'left-top', 'left-bottom', 'right', 'right-top', 'right-bottom'];
+// Where a panel of `size` {w, h} sits in a `view` {w, h} at `spot`, `margin` pixels in from the edges.
+export function spotBox(spot, size, view, margin = 14) {
+  const [side, edge] = String(spot).split('-');
+  const x0 = side === 'right' ? view.w - margin - size.w : margin;
+  const y0 = edge === 'top' ? margin : edge === 'bottom' ? view.h - margin - size.h : (view.h - size.h) / 2;
+  return { x0, y0, x1: x0 + size.w, y1: y0 + size.h };
+}
+export const overlaps = (a, b, pad = 0) => a.x0 < b.x1 + pad && a.x1 > b.x0 - pad && a.y0 < b.y1 + pad && a.y1 > b.y0 - pad;
+// The spot for the panel given the box to `avoid` (null: nothing to avoid): home ('left') whenever home is
+// clear, else where it already is if that is still clear, else the first clear spot; null when the page
+// leaves no room at all (the panel yields). It takes a wider gap to come home than to stay away, so a page
+// that hovers at the edge of the panel does not make it hop.
+export function clearSpot(size, view, avoid, current = 'left', pad = 10) {
+  if (!avoid) return 'left';
+  const clear = (spot, gap) => !overlaps(spotBox(spot, size, view), avoid, gap);
+  if (clear('left', current === 'left' ? pad : pad * 3)) return 'left';
+  if (current && current !== 'left' && PANEL_SPOTS.includes(current) && clear(current, pad / 2)) return current;
+  for (const spot of PANEL_SPOTS) if (spot !== 'left' && clear(spot, pad)) return spot;
+  return null;
 }
 
 // The largest change of any corner between two quads, in screen pixels (to skip needless style writes).

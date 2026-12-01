@@ -7,7 +7,11 @@ import { BLOCK } from '../src/world/blocks.js';
 import {
   sheltered, placedLights, createDawnWatch, rememberedLog, holdsPickaxe, foundShine, RULES,
 } from '../src/story/triggers.js';
-import { CHAPTERS, NUDGES, LAST_CHAPTER, FREE } from '../src/story/chapters.js';
+import * as TABLE from '../src/story/chapters.js';
+import { STEPS } from '../src/story/steps.js';
+import { FIGHT } from '../src/story/fight.js';
+import { createTime } from '../src/core/time.js';
+const { CHAPTERS, LAST_CHAPTER, FREE, STORY } = TABLE;
 
 const G = 20;                                   // the grass is at y 20, feet stand at 21
 const ID = k => BLOCK[k].id;
@@ -177,20 +181,93 @@ test('the chapter table matches docs/STORY.md, in plain words', () => {
   assert.equal(LAST_CHAPTER, 5);
   assert.equal(FREE, 6);
   assert.deepEqual(CHAPTERS.slice(1).map(c => c.goal), [
-    'Punch a tree.', 'Make planks, then a wooden pickaxe.', 'Build a little shelter before dark, and light it.',
+    'Punch a tree.', 'Make planks, then a wooden pickaxe.', 'Build a little house of your own before dark, and light it.',
     'Make it through the night.', 'Go down into the cave and find something that shines.',
   ]);
   assert.deepEqual(CHAPTERS.slice(1).map(c => c.thought), ['...huh.', 'I used to be good at this.', 'Mine.', 'I wasn\'t scared of this before.', '']);
-  assert.deepEqual(CHAPTERS.slice(1).map(c => c.window), ['first', 'blinds', 'spreadsheet', 'drips', 'final']);
+  assert.deepEqual(CHAPTERS.slice(1).map(c => c.window), ['first', 'pages', 'spreadsheet', 'drips', 'final']);
   const words = [];
   for (const c of CHAPTERS.slice(1)) words.push(c.goal, c.thought);
-  for (const ch in NUDGES) for (const k in NUDGES[ch]) words.push(NUDGES[ch][k].text);
+  assert.equal(TABLE.NUDGES, undefined, 'the nudges are gone: the step line (src/story/steps.js) is always there instead');
   for (const s of words) {
-    assert.ok(!s.includes('—'), 'no em dash: ' + s);
+    assert.ok(!s.includes('\u2014'), 'no em dash: ' + s);
     assert.ok(s.length <= 60, 'one short line: ' + s);
   }
-  // office stretches of 30 to 60 s; the first one is "halfway through the inbox" (its first task), and the
-  // one after the night is the window coming back by itself
-  for (const c of CHAPTERS.slice(1)) assert.ok(c.office.min < c.office.max && c.office.max <= 60, 'office ' + c.n);
-  for (const c of CHAPTERS.slice(2, 5)) assert.ok(c.office.min >= 30, 'office ' + c.n);
+});
+
+test('the office waits on the work, never on a clock: every stretch asks for tasks and has no longest time', () => {
+  // docs/PHASE5.md "Lane pace": 3, 2, 3, 3 and 2 tasks before each arrival
+  assert.deepEqual(CHAPTERS.slice(1).map(c => c.office.work), [3, 2, 3, 3, 2]);
+  const TIMEOUTS = ['max', 'seated', 'wait', 'wantAt', 'wantFrom', 'errandBy', 'errandFrom', 'breakAt', 'offerAt', 'min'];
+  const KNOWN = ['work', 'first', 'then', 'reach', 'into', 'beat'];
+  for (const c of CHAPTERS.slice(1)) {
+    for (const k of TIMEOUTS) assert.equal(c.office[k], undefined, 'office ' + c.n + ' has no ' + k + ': nothing starts an arrival without the work');
+    for (const k of Object.keys(c.office)) assert.ok(KNOWN.includes(k), 'office ' + c.n + ': a field the director reads (' + k + ')');
+    assert.ok(Number.isInteger(c.office.work) && c.office.work >= 2 && c.office.work <= 3, 'two or three tasks');
+    // exactly one way for the arrival to start
+    assert.equal([c.office.reach, c.office.into, c.office.beat].filter(v => v != null).length, 1, 'office ' + c.n);
+  }
+  // stretch 1: the movement break, then the cooler
+  assert.deepEqual(CHAPTERS[1].office, { work: 3, then: 'break', reach: 'cooler' });
+  assert.equal(STORY.reach, 2, 'within 2 m of the cooler');
+  // the staged task is asked for a moment after the last task, before lane D's own next one (1.3 s)
+  assert.ok(STORY.wantAfter > 0 && STORY.wantAfter < 1.3);
+  assert.equal(STORY.workPulse, 25, 'the work line breathes after 25 s without a finished task');
+});
+
+test('stretch 2 is two tasks, then "Print the report.": the printer starts when you get there', () => {
+  assert.deepEqual(CHAPTERS[2].office, { work: 2, then: 'print', reach: 'printer' });
+  assert.equal(STORY.printer.pages, 8);
+});
+
+test('nothing waits long: Play pulls you in after 15 s, the last close button blooms by itself after 10', () => {
+  assert.equal(STORY.autoPlay, 15);
+  assert.equal(STORY.refuseWait, 10);
+  assert.equal(STORY.dolly, 1.2, 'the dive is fast');
+  assert.ok(STORY.autoPlayAlone < STORY.autoPlay);
+});
+
+test('stretches 3 to 5: print and shred first, then the spreadsheet; three tasks, then Sync; two, then the morning', () => {
+  assert.deepEqual(CHAPTERS[3].office, { first: 'print', work: 3, then: 'sheet', into: 4 });
+  assert.deepEqual(CHAPTERS[4].office, { work: 3, then: 'sync', into: 3 });
+  assert.deepEqual(CHAPTERS[5].office, { work: 2, beat: 1.5 });
+  // the staged tasks are asked for by name (they are not in lane D's round any more)
+  for (const n of [3, 4]) assert.ok(['sheet', 'sync'].includes(CHAPTERS[n].office.then));
+  assert.ok(CHAPTERS[3].office.into > CHAPTERS[4].office.into, 'the cells take a moment longer than the bar');
+  assert.ok(CHAPTERS[5].office.beat < 3, 'the morning comes a short beat after the last task');
+});
+
+test('a step may drag on for 25 s before its line breathes, longer for the steps that are long by nature', () => {
+  const A = STORY.stepAllow;
+  assert.equal(A.default, 25);
+  for (const key of Object.keys(A)) {
+    if (key === 'default') continue;
+    const [ch, id] = key.split(':');
+    assert.ok(STEPS[ch] && STEPS[ch].some(st => st.id === id), key + ' names a step of src/story/steps.js');
+    assert.ok(A[key] > A.default && A[key] <= 90, key);
+  }
+  assert.ok(STORY.treeNear < STORY.treeFar, 'slack at the tree, so the line does not flicker');
+});
+
+test('the fight\'s night: dusk falls to deep night, holds with the moon near its height, and dawn comes in about 12 s', () => {
+  const c = CHAPTERS[4].time, T = createTime({ length: 450, start: c.t });
+  assert.equal(T.phase(c.t), 'dusk', 'it starts just before sunset');
+  assert.equal(T.phase(c.hold), 'night');
+  assert.ok(T.nightAmount(c.hold) === 1 && T.isNight(c.hold), 'deep night where it holds');
+  assert.ok(T.sunDirection({}, c.hold).y > 0.9 * T.sunDirection({}, 5 / 6).y, 'the moon near the top of its arc');
+  assert.equal(T.phase(c.dawn), 'dawn');
+  assert.ok(c.t < c.hold && c.hold < c.dawn);
+  assert.ok(c.fall >= 15 && c.fall <= 40, 'time to make the sword before it is dark');
+  assert.equal(c.rise, 12);
+  assert.equal(STORY.fightLate, 25, 'the horde comes after 25 s, sword or no sword');
+  assert.ok(STORY.fightLate >= c.fall, 'never before it is dark');
+  assert.equal(STORY.houseCall, 24);
+  assert.ok(STORY.houseCall > FIGHT.ring[1], 'the path back shows only beyond where the horde appears');
+});
+
+test('your house and the mine: the small numbers of chapters 3 and 5', () => {
+  assert.equal(STORY.placeRing, 0.6);
+  assert.ok(STORY.mineNear > STORY.chestNear && STORY.mineLevel > 0 && STORY.mineLevel < STORY.mineNear);
+  // chapter 3 still holds at golden hour, and chapter 5 is the next morning
+  assert.ok(CHAPTERS[3].time.holdAt < 0.62 && CHAPTERS[5].time.nextDay === true && CHAPTERS[5].time.t < 0.2);
 });

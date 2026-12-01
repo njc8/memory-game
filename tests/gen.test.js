@@ -1,4 +1,4 @@
-// World generation (lane G): determinism, speed, water, caves, ores, the cabin, the yard and the plants.
+// World generation (lane G): determinism, speed, water, caves, ores, the yard and its old chest, the plants.
 // Run with `node --test 'tests/*.test.js'`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,6 +8,8 @@ import { BLOCKS, BLOCK, AIR, WATER } from '../src/world/blocks.js';
 import { generate } from '../src/world/gen.js';
 
 const SEED = 12345;
+// Twelve islands for what story mode leans on: the same world every time, and the first view of the yard.
+const SEEDS = [SEED, 777, 31337, 1, 42, 321, 463, 5481, 5740, 7516, 9000, 20260];
 const cache = new Map();
 function gen(seed = SEED) {
   if (!cache.has(seed)) {
@@ -30,6 +32,17 @@ test('the same seed gives the same bytes, a different seed a different island', 
   generate(b, SEED);
   assert.equal(fnv(a.data), fnv(b.data));
   assert.notEqual(fnv(gen(777).world.data), fnv(a.data));
+});
+
+test('twelve islands: the same seed gives the same bytes, the same old chest, chests and rubble', () => {
+  for (const seed of SEEDS) {
+    const a = gen(seed), b = new World(CONFIG.world, seed), rb = generate(b, seed);
+    assert.equal(fnv(b.data), fnv(a.world.data), 'seed ' + seed);
+    assert.deepEqual(rb.oldChest, a.res.oldChest, 'seed ' + seed + ': the old chest');
+    assert.deepEqual(rb.chests, a.res.chests, 'seed ' + seed + ': the chests');
+    assert.deepEqual(rb.mine, a.res.mine, 'seed ' + seed + ': the mine and its rubble');
+    assert.equal(rb.mine.rubble.length, 2);
+  }
 });
 
 test('generation fits the 2.5 s budget', () => {
@@ -183,63 +196,60 @@ test('at least ten diamond veins show in cave walls', () => {
 });
 
 // The yard point: the island's spawn, where story mode first puts you (tests/gen-story.test.js).
-test('the yard point is standable and looks straight at the cabin', () => {
-  for (const seed of [SEED, 777, 31337]) {
+test('the yard point is standable and looks straight over the yard at the old chest', () => {
+  for (const seed of SEEDS) {
     const { world, res } = gen(seed);
     const s = res.yard, x = Math.floor(s.x), y = Math.floor(s.y), z = Math.floor(s.z);
     assert.ok(solid(world, x, y - 1, z), 'solid ground under the yard point');
     assert.equal(world.get(x, y, z), AIR);
     assert.equal(world.get(x, y + 1, z), AIR);
-    const c = res.info.cabin;
+    const c = res.oldChest;
     const dx = c.x + 0.5 - s.x, dz = c.z + 0.5 - s.z, d = Math.hypot(dx, dz);
-    assert.ok(d >= 8 && d <= 11, 'yard point ' + d + ' from the cabin');
-    assert.ok(-Math.sin(s.yaw) * dx / d - Math.cos(s.yaw) * dz / d > 0.97, 'yaw faces the cabin');
-    // line of sight from the eye to the cabin's middle: the first solid block belongs to the cabin
-    const ex = s.x, ey = s.y + 1.62, ez = s.z, tx = c.x + 0.5, ty = c.y + 2.5, tz = c.z + 0.5;
+    assert.ok(d >= 5 && d <= 10, 'yard point ' + d + ' from the old chest');
+    assert.ok(-Math.sin(s.yaw) * dx / d - Math.cos(s.yaw) * dz / d > 0.999, 'yaw faces the chest');
+    // line of sight from the eye to the chest: nothing solid on the way, the chest is the first thing hit
+    const ex = s.x, ey = s.y + 1.62, ez = s.z, tx = c.x + 0.5, ty = c.y + 0.5, tz = c.z + 0.5;
     let hit = null;
     for (let t = 0; t <= 1 && !hit; t += 0.005) {
       const px = Math.floor(ex + (tx - ex) * t), py = Math.floor(ey + (ty - ey) * t), pz = Math.floor(ez + (tz - ez) * t);
       if (solid(world, px, py, pz)) hit = { px, py, pz };
     }
-    assert.ok(hit, 'the ray reaches the cabin');
-    assert.ok(Math.abs(hit.px - c.x) <= 2 && Math.abs(hit.pz - c.z) <= 2, 'first thing seen is the cabin: ' + JSON.stringify(hit));
+    assert.deepEqual(hit, { px: c.x, py: c.y, pz: c.z }, 'seed ' + seed + ': the first thing seen is the chest');
   }
 });
 
-test('the cabin holds a torch, a crafting table and a chest under a stepped brick roof', () => {
-  const { world, res } = gen();
-  const c = res.info.cabin;
-  const inside = key => {
-    for (let y = c.y + 1; y <= c.y + 3; y++) for (let z = c.z - 1; z <= c.z + 1; z++) for (let x = c.x - 1; x <= c.x + 1; x++) {
-      if (world.get(x, y, z) === BLOCK[key].id) return true;
+// There is no house on the island any more (docs/STORY.md "Your own house"): the yard is open grass.
+test('the yard is open grass with no house on it: no walls, no roof, no furniture, no torch, only the garden', () => {
+  for (const seed of [SEED, 777, 31337]) {
+    const { world, res } = gen(seed);
+    const c = res.info.cabin;
+    const HOUSE = new Set(['oak_planks', 'oak_log', 'bricks', 'crafting_table', 'torch', 'oak_leaves'].map(k => BLOCK[k].id));
+    let hay = 0, chests = 0;
+    for (let y = c.y; y <= c.y + 9; y++) for (let z = c.z - 6; z <= c.z + 6; z++) for (let x = c.x - 6; x <= c.x + 6; x++) {
+      const id = world.get(x, y, z);
+      assert.ok(!HOUSE.has(id), 'seed ' + seed + ': a ' + BLOCKS[id].key + ' in the yard at ' + [x, y, z]);
+      if (id === BLOCK.hay_bale.id) hay++;
+      if (id === BLOCK.chest.id) chests++;
+      if (y >= c.y + 3 && Math.abs(x - c.x) <= 5 && Math.abs(z - c.z) <= 5) assert.equal(id, AIR, 'nothing stands above the yard');
     }
-    return false;
-  };
-  assert.ok(inside('torch') && inside('crafting_table') && inside('chest'));
-  for (let k = 0; k < 4; k++) assert.equal(world.get(c.x + 3 - k, c.y + 4 + k, c.z), BLOCK.bricks.id);
-  assert.equal(world.get(c.x + 2, c.y + 1, c.z), AIR, 'door gap');
-  assert.equal(world.get(c.x + 2, c.y + 2, c.z), AIR, 'door gap');
-  assert.equal(world.get(c.x + 2, c.y + 1, c.z + 2), BLOCK.oak_log.id, 'log corner');
-  // a torch on a single oak log by the door
-  const t = c.doorTorch;
-  assert.ok(Math.hypot(t.x - c.door.x, t.z - c.door.z) <= 4, 'door torch near the door');
-  assert.equal(world.get(t.x, t.y, t.z), BLOCK.torch.id);
-  assert.equal(world.get(t.x, t.y - 1, t.z), BLOCK.oak_log.id);
-  assert.ok(BLOCKS[world.get(t.x, t.y - 2, t.z)].solid && world.get(t.x, t.y - 2, t.z) !== BLOCK.oak_log.id, 'a single log');
-  let hay = 0;
-  for (let y = c.y + 1; y <= c.y + 3; y++) for (let z = c.z - 6; z <= c.z + 6; z++) for (let x = c.x - 6; x <= c.x + 6; x++) if (world.get(x, y, z) === BLOCK.hay_bale.id) hay++;
-  assert.ok(hay >= 2 && hay <= 3, 'hay bales ' + hay);
+    assert.equal(hay, 3, 'the hay bales stand where they did');
+    assert.equal(chests, 1, 'the kid\'s old chest, and nothing else of the house');
+    // the middle of the yard, where the kid's cabin stood: level grass under open sky
+    for (let z = c.z - 2; z <= c.z + 2; z++) for (let x = c.x - 2; x <= c.x + 2; x++) {
+      assert.equal(world.get(x, c.y, z), BLOCK.grass.id);
+      assert.equal(world.topY(x, z), c.y, 'open sky over ' + [x, z]);
+    }
+  }
 });
 
-test('a worn path leads from the door to the lake shore', () => {
+test('a worn path leads from the yard to the lake shore', () => {
   for (const seed of [SEED, 777, 31337]) {
     const { world, res } = gen(seed);
     const c = res.info.cabin, paths = [];
     for (let z = c.z - 40; z <= c.z + 10; z++) for (let x = c.x - 5; x <= c.x + 50; x++) {
       if (world.get(x, world.topY(x, z), z) === BLOCK.path.id) paths.push([x, z]);
     }
-    // the first step sits under the roof's eave, so look at yard height there
-    assert.equal(world.get(c.door.x + 1, c.y, c.door.z), BLOCK.path.id, 'the path starts at the door');
+    assert.equal(world.get(c.x + 3, c.y, c.z), BLOCK.path.id, 'the path starts at the yard, where the kid\'s door was');
     const byWater = paths.some(([x, z]) => {
       for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) if (world.get(x + dx, world.sea, z + dz) === WATER) return true;
       return false;
@@ -280,10 +290,10 @@ test('stone outcrops near spawn show coal and iron to the sky', () => {
   }
 });
 
-test('trees grow by region, on soil, clear of the cabin and spawn', () => {
+test('trees grow by region, on soil, clear of the yard and spawn', () => {
   for (const seed of [SEED, 777]) {
     const { world, res } = gen(seed);
-    const c = res.info.cabin, s = res.spawn, t = c.doorTorch;
+    const c = res.info.cabin, s = res.spawn;
     const LOGS = new Set([BLOCK.oak_log.id, BLOCK.birch_log.id, BLOCK.pine_log.id]);
     const LEAVES = new Set([BLOCK.oak_leaves.id, BLOCK.birch_leaves.id, BLOCK.pine_leaves.id]);
     const fromCabin = (x, z) => Math.max(Math.abs(x - c.x) - 2, Math.abs(z - c.z) - 2, 0);
@@ -291,9 +301,8 @@ test('trees grow by region, on soil, clear of the cabin and spawn', () => {
     for (let z = 0; z < world.sz; z++) for (let x = 0; x < world.sx; x++) {
       for (let y = world.sea; y < world.sy; y++) {
         const id = world.get(x, y, z);
-        if (LEAVES.has(id)) assert.ok(fromCabin(x, z) >= 8, 'leaves ' + fromCabin(x, z) + ' from the cabin');
+        if (LEAVES.has(id)) assert.ok(fromCabin(x, z) >= 8, 'leaves ' + fromCabin(x, z) + ' from the yard');
         if (!LOGS.has(id) || LOGS.has(world.get(x, y - 1, z))) continue;
-        if (fromCabin(x, z) === 0 || (x === t.x && z === t.z)) continue;   // cabin corners and the door torch's log
         const below = world.get(x, y - 1, z);
         assert.ok(below === BLOCK.grass.id || below === BLOCK.dirt.id, 'trunk on ' + BLOCKS[below].key);
         assert.ok(fromCabin(x, z) >= 8 && Math.hypot(x + 0.5 - s.x, z + 0.5 - s.z) >= 4, 'tree too close at ' + x + ',' + z);

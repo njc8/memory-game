@@ -4,6 +4,8 @@
 // uneven ceiling where they over-dug, a dead end where they changed their mind, torches stuck in notches
 // in the walls in a wobbly line, iron showing in the walls on the way, and at the end a little room: a
 // chest, a sign that says DONT TELL ANYONE, and one diamond in the wall that needs an iron pickaxe.
+// Eleven years on its doorway has fallen in: two blocks of cobblestone fill it (mine.rubble), which the
+// wooden pickaxe from chapter 2 breaks. The way in (mine.route) still runs through them.
 //
 // Runs after the ores (the tunnel cuts through their veins, and its one diamond stays the only one in
 // view) and before the plants. The whole mine is planned first and checked, then dug: it hangs off a
@@ -33,6 +35,9 @@ const DOOR_ROOM = 20;
 const MIN_TUNNEL = 22, MIN_TORCHES = 4;
 // Torches stand at most this many cells apart, the first within two of the doorway.
 const TORCH_GAP = 7;
+// Nothing burns near the old house (docs/STORY.md): no torch of the mine within this many blocks of its
+// walls, from this far under its yard up.
+const HOUSE_DARK = 8;
 
 // Headings +x, +z, -x, -z: turning is one step around the list, so left and right never need trig.
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -355,9 +360,12 @@ function planMine(ctx, door, rand) {
 // wrapped in rock: its 26
 // neighbours (strict) or its 6 faces, wherever they are not dug themselves, are solid. The doorway's two
 // cells are vetted by doorways() instead (floor, lintel and jambs are rock; its back is the cave).
-// The diamond and the iron go into rock that stays rock.
+// The diamond and the iron go into rock that stays rock. No torch comes near the old house.
 function fits(ctx, plan, strict) {
-  const { sx, sz, sy, plane, data, H, maxCarve } = ctx, carve = plan.carve, dr = plan.door;
+  const { sx, sz, sy, plane, data, H, maxCarve } = ctx, carve = plan.carve, dr = plan.door, c = ctx.info.cabin;
+  for (const t of plan.torches) {
+    if (Math.abs(t.x - c.x) <= 2 + HOUSE_DARK && Math.abs(t.z - c.z) <= 2 + HOUSE_DARK && t.y >= c.y - HOUSE_DARK) return false;
+  }
   const doorA = dr.y * plane + dr.z * sx + dr.x, doorB = doorA + plane;
   const around = strict ? N26 : N6;
   for (const k of carve) {
@@ -386,6 +394,9 @@ function dig(ctx, plan, m, walk) {
   data[at(plan.diamond)] = B.diamond_ore;
   data[at(plan.chest)] = B.chest;
   data[at(plan.sign)] = B.sign;
+  // the doorway has fallen in: its two cells (the doorway is level, one wide and two high) hold rubble
+  const door = plan.cells[0], rubble = [{ x: door.x, y: door.y, z: door.z }, { x: door.x, y: door.y + 1, z: door.z }];
+  for (const o of rubble) data[at(o)] = B.cobblestone;
   // one diamond, and only one, shows in the mine: any other the veins left in its walls goes back to stone
   const mineDiamond = at(plan.diamond);
   for (const k of plan.carve) for (const [dx, dy, dz] of N6) {
@@ -410,6 +421,7 @@ function dig(ctx, plan, m, walk) {
   return {
     mouth: { x: m.x, y: m.y, z: m.z },
     entrance: xyz(plan.cells[0]),
+    rubble,
     chest: xyz(plan.chest),
     sign: xyz(plan.sign),
     diamond: xyz(plan.diamond),

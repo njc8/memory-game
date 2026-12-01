@@ -186,18 +186,21 @@ await each('look', async () => {
     turned && held === 'grabbing' && drift < 0.005 && canvas.style.cursor === 'grab',
     { turned, held, drift: +drift.toFixed(3), cursor: canvas.style.cursor });
 });
-// last: it moves the story on. Chapter 1's interruption brings the inbox back for its email with no subject.
+// last: it moves the story on. Story v3's first arrival takes the screen away from the task: the lights die
+// first, and about five seconds in the computer shows nothing but its one dot (lane D's dot), with the file
+// still held.
 await each('story', async () => {
   const t = await filesTask();
   await hold(t.finals[1], beside(t.archive));
   S.debug.hurry(1);
   S.debug.office();
-  await until(() => taskName() === 'inbox', 5000);
+  const taken = await until(() => D.screenMode === 'dot' || (D.dark && D.dark !== 'off'), 14000);
   await sleep(300);
   await shot('drag-2-story-interrupts-while-held');
   const seen = clean();
   await input('up');
-  check("the story's chapter 1 window replacing the task mid-drag: the ghost goes", taskName() === 'inbox' && isClean(seen) && isClean(clean()), { next: taskName(), whileHeld: seen, afterRelease: clean() });
+  check("the story's first arrival taking the screen mid-drag (the dot): the ghost goes, and nothing is filed", taken && isClean(seen) && isClean(clean()) && t.task.filed === 0,
+    { step: S.state.step, screen: D.screenMode, dark: D.dark, whileHeld: seen, afterRelease: clean(), filed: t.task.filed });
 });
 
 const fails = log.filter(l => l.startsWith('FAIL')).length;

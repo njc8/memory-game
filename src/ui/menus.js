@@ -3,19 +3,25 @@
 // Every button calls a game.* mode function (start, resume, wake, forgetWorld), game.setSetting, or
 // navigates to another launch mode; nothing here changes shared state directly.
 //
-// The title has two faces. In story mode it is the mode picker: Story, or Multiplayer, then Host a world
-// or Join a world (room code and name). Modes are chosen by URL (docs/PHASE2.md), so those buttons load
-// ?mode=host or ?mode=join&room=ABCD&name=Sam. A page launched that way shows its own first card instead:
-// "Hosting room ABCD" with the code large enough to read across a room, or "Joining room ABCD as Sam",
-// and a Begin button. In a hosted game the pause card shows the room code too, and the host's switch for
-// whether players can hurt each other (setting 'pvp', applied by main.js).
+// The title is the mode picker: Story, Multiplayer or Parkour. Modes are chosen by URL (src/config.js), so
+// those buttons load ?mode=multiplayer or ?mode=parkour. Multiplayer asks only for your name (kept in this
+// browser) and then opens the shared world: one world for everybody who chooses Multiplayer, kept on the
+// server. A ?mode=multiplayer page shows its own cards: "Waking the shared world..." while the server wakes
+// (showWaking), your name if this browser has none yet (askName), then "The shared world" with Begin. Its
+// pause card keeps what a player in a shared world can change: the sound, the mouse, and the way back.
+// Parkour (?mode=parkour) has its own first card (the climb, your best time, Begin) and its own pause card
+// (Resume, Restart the climb, the sound, Back to the title). game.parkour runs it.
 import { h, uiRoot, play } from './hud-dom.js';
+import { formatTime } from '../parkour/run.js';
 import { EMBLEM_SVG } from './hud-art.js';
-import { cleanRoom, cleanName, modeHref, readLaunch, shareAddress, ROOM_MAX, NAME_MAX } from './story-words.js';
+import { cleanName, modeHref, NAME_MAX } from './story-words.js';
 
 const NAME_KEY = 'memory-game-name';
-const remembered = () => { try { return cleanName(localStorage.getItem(NAME_KEY) || ''); } catch (e) { return ''; } };
-const remember = name => { try { localStorage.setItem(NAME_KEY, name); } catch (e) { /* a convenience only */ } };
+// The name this browser plays the shared world under ('' when it has none yet). main.js reads it too.
+export const rememberedName = () => { try { return cleanName(localStorage.getItem(NAME_KEY) || ''); } catch (e) { return ''; } };
+export const rememberName = name => { try { localStorage.setItem(NAME_KEY, cleanName(name)); } catch (e) { /* a convenience only */ } };
+const remembered = rememberedName;
+const remember = rememberName;
 
 export function createMenus(game) {
   const root = h('section.lh-menu', { hidden: true, role: 'dialog', 'aria-modal': 'true' });
@@ -24,34 +30,8 @@ export function createMenus(game) {
   const api = {};
   const go = url => api.navigate(url);
   const titleUrl = () => modeHref(location.href, { mode: 'story' });
-  // The room this page hosts or joined: the live net's code first, then what the URL asked for.
-  const launchMode = () => (game.launch && game.launch.mode) || readLaunch(location.search).mode;
-  const roomCode = fallback => cleanRoom((game.net && game.net.room) || fallback || (game.launch && game.launch.room) || '');
-
-  // Where friends open the game (the host's cards), asked once of relay/server.js: on the host's own
-  // computer the page is localhost, which means nothing to anyone else. null until known, '' for none.
-  let shareAt = null, asking = null;
-  function askShare() {
-    if (!asking) {
-      asking = (async () => {
-        let lan = [];
-        if (!(game.launch && game.launch.relay) && typeof fetch === 'function') {
-          try { const r = await fetch('/relay/health', { cache: 'no-store' }); if (r.ok) lan = (await r.json()).lan || []; } catch (e) { /* no relay here */ }
-        }
-        shareAt = shareAddress(location, lan);
-        return shareAt;
-      })();
-    }
-    return asking;
-  }
-  // A line that names the address once it is known: say(at) with at '' or the address.
-  function withShare(say) {
-    const el = h('p.lh-fine');
-    const fill = at => el.replaceChildren(...say(at ? h('strong.lh-share', null, at) : null));
-    fill(shareAt);
-    if (shareAt == null) askShare().then(at => { if (el.isConnected || current) fill(at); });
-    return el;
-  }
+  const launchMode = () => (game.launch && game.launch.mode) || 'story';
+  const sharedUrl = () => modeHref(location.href, { mode: 'multiplayer' });
 
   // Clicks inside the menu never fall through to the canvas.
   root.addEventListener('mousedown', e => e.stopPropagation());
@@ -83,16 +63,18 @@ export function createMenus(game) {
 
   // ---------------------------------------------------------------- title
   function showTitle({ canContinue = false, launch = null } = {}) {
-    if (launch && (launch.mode === 'host' || launch.mode === 'join')) { showLaunch(launch); return; }
+    if (launch && launch.mode === 'multiplayer') { showShared(launch); return; }
+    if (launch && launch.mode === 'parkour') { showParkour(); return; }
     const actions = h('div.lh-actions');
     const note = h('p.lh-fine', null, 'Best with headphones. Click to begin, Esc to pause.');
     const say = text => { note.textContent = text; };
 
-    // Story or Multiplayer.
+    // Story, Multiplayer or Parkour.
     const pick = () => {
       const story = button('lh-go', 'Story', () => (canContinue ? storyChoice() : game.start({ fresh: true })));
-      const multi = button('lh-ghost.lh-ghost--wide', 'Multiplayer', () => multiChoice().focus({ preventScroll: true }));
-      actions.replaceChildren(h('div.lh-stack', null, story, multi));
+      const multi = button('lh-ghost.lh-ghost--wide', 'Multiplayer', () => sharedForm().focus({ preventScroll: true }));
+      const parkour = button('lh-ghost.lh-ghost--wide.lh-parkour', 'Parkour', () => go(modeHref(location.href, { mode: 'parkour' })));
+      actions.replaceChildren(h('div.lh-stack', null, story, multi, parkour));
       say('Best with headphones. Click to begin, Esc to pause.');
       return story;
     };
@@ -112,54 +94,12 @@ export function createMenus(game) {
       return cont;
     };
 
-    // Host a world on this computer, or join someone else's.
-    const multiChoice = () => {
-      const host = button('lh-go', 'Host a world', () => go(modeHref(location.href, { mode: 'host' })));
-      const join = button('lh-ghost.lh-ghost--wide', 'Join a world', () => joinForm().focus({ preventScroll: true }));
-      actions.replaceChildren(h('div.lh-stack', null, host, join, h('div.lh-back', null, back(pick))));
-      say('Hosting opens a world on this computer. Friends join it with a short room code.');
-      return host;
-    };
-
-    // Room code and name, then off to ?mode=join.
-    const joinForm = () => {
-      const asked = readLaunch(location.search);
-      const room = h('input.lh-input.lh-input--code', {
-        type: 'text', id: 'lh-room', name: 'room', maxlength: String(ROOM_MAX), placeholder: 'ABCD',
-        autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-describedby': 'lh-joinform-msg',
-      });
-      const name = h('input.lh-input', {
-        type: 'text', id: 'lh-name', name: 'name', maxlength: String(NAME_MAX), placeholder: 'Sam',
-        autocomplete: 'nickname', spellcheck: 'false', 'aria-describedby': 'lh-joinform-msg',
-      });
-      room.value = asked.room;
-      name.value = asked.name || remembered();
-      room.addEventListener('input', () => { const v = cleanRoom(room.value); if (v !== room.value) room.value = v; });
-      const msg = h('p.lh-joinform-msg', { id: 'lh-joinform-msg', role: 'alert' });
-      const submit = h('button.lh-go', { type: 'submit' }, 'Join');
-      const form = h('form.lh-joinform', { novalidate: true, autocomplete: 'off' },
-        h('label.lh-joinform-field', { for: 'lh-room' }, h('span.lh-label-text', null, 'Room code'), room),
-        h('label.lh-joinform-field', { for: 'lh-name' }, h('span.lh-label-text', null, 'Your name'), name),
-        msg, submit, h('div.lh-back', null, back(multiChoice)));
-      form.addEventListener('submit', e => {
-        e.preventDefault();
-        e.stopPropagation();
-        const r = cleanRoom(room.value), n = cleanName(name.value);
-        const miss = !r ? room : !n ? name : null;
-        room.classList.toggle('is-wrong', !r);
-        name.classList.toggle('is-wrong', !!r && !n);
-        if (miss) {
-          msg.textContent = !r ? 'Type the room code from the host\'s screen.' : 'Write a name so the others know it is you.';
-          miss.focus({ preventScroll: true });
-          return;
-        }
-        play(game, 'ui:click');
-        remember(n);
-        go(modeHref(location.href, { mode: 'join', room: r, name: n }));
-      });
+    // Multiplayer: your name, then off to the shared world.
+    const sharedForm = () => {
+      const { form, field } = nameForm({ submitText: 'Enter the shared world', back: back(pick), onName: () => go(sharedUrl()) });
       actions.replaceChildren(form);
-      say('Ask the host for the room code on their screen.');
-      return room.value && !name.value ? name : room;
+      say('Everyone who chooses Multiplayer plays in this same world, and it is kept for next time.');
+      return field;
     };
 
     const card = h('div.lh-card.lh-card--title', null,
@@ -168,35 +108,116 @@ export function createMenus(game) {
       h('p.lh-lede', null, 'a memory you can play'),
       actions,
       note);
-    // A shared link (?mode=join&room=ABCD with no name) opens straight onto the join form.
-    const asked = readLaunch(location.search);
-    const first = asked.mode === 'join' ? joinForm() : pick();
+    pick();
     // No autofocus on the first screen: a focus ring before anyone has pressed a key reads as noise.
     // Tab still reaches the buttons, and every later step moves focus itself.
-    show('title', card, 'Memory Game', asked.mode === 'join' ? first : null);
+    show('title', card, 'Memory Game', null);
   }
 
-  // The first card of a page launched as ?mode=host or ?mode=join: which room, then Begin.
-  function showLaunch(launch) {
-    const hosting = launch.mode === 'host';
+  // A name for the shared world: a field filled with the one this browser remembers, and a button. A good
+  // name is remembered and handed to onName(name); an empty one asks again in words.
+  function nameForm({ submitText, back = null, onName }) {
+    const field = h('input.lh-input', {
+      type: 'text', id: 'lh-name', name: 'name', maxlength: String(NAME_MAX), placeholder: 'Sam',
+      autocomplete: 'nickname', spellcheck: 'false', 'aria-describedby': 'lh-joinform-msg',
+    });
+    field.value = remembered();
+    const msg = h('p.lh-joinform-msg', { id: 'lh-joinform-msg', role: 'alert' });
+    const submit = h('button.lh-go', { type: 'submit' }, submitText);
+    const form = h('form.lh-joinform', { novalidate: true, autocomplete: 'off' },
+      h('label.lh-joinform-field', { for: 'lh-name' }, h('span.lh-label-text', null, 'Your name'), field),
+      msg, submit, back ? h('div.lh-back', null, back) : null);
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const n = cleanName(field.value);
+      field.classList.toggle('is-wrong', !n);
+      if (!n) {
+        msg.textContent = 'Write a name so the others know it is you.';
+        field.focus({ preventScroll: true });
+        return;
+      }
+      play(game, 'ui:click');
+      remember(n);
+      onName(n);
+    });
+    return { form, field };
+  }
+
+  // The first card of the shared world (?mode=multiplayer), once the page is in: who you are, who is here, Begin.
+  function showShared(launch) {
     const begin = button('lh-go', 'Begin', () => game.start());
     const leave = button('lh-quiet', 'Back to the title', () => go(titleUrl()));
-    const code = h('strong.lh-room-code', null, roomCode(launch.room) || '....');
-    const name = cleanName(launch.name) || (game.localPlayer && game.localPlayer.name) || '';
-    const body = hosting
-      ? [h('p.lh-lede', null, 'Hosting room'), h('div.lh-room', { 'aria-live': 'polite' }, code),
-        withShare(at => (at ? ['Friends open ', at, ', choose Multiplayer, then Join a world, and type this code.']
-          : ['Friends open the game, choose Multiplayer, then Join a world, and type this code.']))]
-      : [h('p.lh-lede.lh-joining', null, 'Joining room ', code, name ? [' as ', h('span.lh-who', null, name)] : null)];
-    const card = h('div.lh-card.lh-card--title.lh-card--launch', { dataset: { launch: launch.mode } },
+    const name = cleanName((game.net && game.net.name) || launch.name || remembered());
+    const who = h('p.lh-fine.lh-shared-who', { 'aria-live': 'polite' });
+    const others = () => ((game.net && game.net.players) || []).filter(p => !p.me).length;
+    const paintWho = () => {
+      const n = others();
+      const text = n === 0 ? 'Nobody else is here right now.' : n === 1 ? 'One other person is here now.' : n + ' other people are here now.';
+      if (who.textContent !== text) who.textContent = text;
+    };
+    paintWho();
+    const stack = h('div.lh-stack', null, begin);
+    const rename = button('lh-quiet', 'Change name', () => {
+      const { form, field } = nameForm({ submitText: 'Use this name', onName: () => go(sharedUrl()) });
+      stack.replaceChildren(form);
+      field.focus({ preventScroll: true });
+      field.select();
+    });
+    const card = h('div.lh-card.lh-card--title.lh-card--launch', { dataset: { launch: 'multiplayer' } },
       h('h1.lh-title', { id: 'lh-title' }, 'Memory Game'),
-      ...body,
-      h('div.lh-stack', null, begin),
-      h('p.lh-fine', null, 'Best with headphones. Esc to pause.'),
+      h('p.lh-lede', null, 'The shared world'),
+      h('p.lh-lede.lh-joining', null, 'You are ', h('span.lh-who', null, name), '.'),
+      who,
+      stack,
+      h('p.lh-fine', null, 'What anyone builds here stays for everyone. Best with headphones. Esc to pause.'),
+      h('div.lh-back', { style: 'display:flex;gap:22px;justify-content:center;flex-wrap:wrap' }, rename, leave));
+    show('title', card, 'The shared world', null);
+    roomTimer = setInterval(paintWho, 500);
+  }
+
+  // While the shared world's server wakes (it sleeps when nobody plays): calm words, and the page keeps trying.
+  function showWaking() {
+    const leave = button('lh-quiet', 'Back to the title', () => go(titleUrl()));
+    const lede = h('p.lh-lede.lh-waking', { style: 'animation: breathe 2.4s ease-in-out infinite' }, 'Waking the shared world...');
+    const card = h('div.lh-card.lh-card--title.lh-card--launch', { dataset: { launch: 'waking' } },
+      h('h1.lh-title', { id: 'lh-title' }, 'Memory Game'),
+      lede,
+      h('p.lh-fine', null, 'It sleeps while nobody is playing and takes up to a minute to wake. This page keeps trying by itself.'),
       h('div.lh-back', null, leave));
-    show('title', card, hosting ? 'Hosting a world' : 'Joining a world', null);
-    // The host's code can arrive a moment after the card (the net opens the room); keep it current.
-    if (hosting) roomTimer = setInterval(() => { const c = roomCode(launch.room); if (c && code.textContent !== c) code.textContent = c; }, 300);
+    show('waking', card, 'Waking the shared world', null);
+  }
+
+  // A ?mode=multiplayer page that has no name yet (a link from someone else): ask once, here.
+  // Resolves the name, already remembered.
+  function askName() {
+    return new Promise(resolve => {
+      const leave = button('lh-quiet', 'Back to the title', () => go(titleUrl()));
+      const { form, field } = nameForm({ submitText: 'Enter the shared world', onName: n => { hideAll(); resolve(n); } });
+      const card = h('div.lh-card.lh-card--title.lh-card--launch', { dataset: { launch: 'name' } },
+        h('h1.lh-title', { id: 'lh-title' }, 'Memory Game'),
+        h('p.lh-lede', null, 'The shared world'),
+        h('div.lh-stack', null, form),
+        h('p.lh-fine', null, 'Everyone who chooses Multiplayer plays in this same world. Your name is how they know you.'),
+        h('div.lh-back', null, leave));
+      show('name', card, 'Your name', field);
+    });
+  }
+
+  // The first card of a ?mode=parkour page: what the climb is, your best, Begin.
+  function showParkour() {
+    const begin = button('lh-go', 'Begin the climb', () => game.start());
+    const leave = button('lh-quiet', 'Back to the title', () => go(titleUrl()));
+    const best = game.parkour && game.parkour.run ? game.parkour.run.best : null;
+    const card = h('div.lh-card.lh-card--title.lh-card--launch.lh-card--parkour', { dataset: { launch: 'parkour' } },
+      h('h1.lh-title', { id: 'lh-title' }, 'Memory Game'),
+      h('p.lh-lede', null, 'Parkour'),
+      h('p.lh-parkour-what', null, 'A timed climb to the top of a painted island: seven checkpoints, and a prize at the top.'),
+      best != null ? h('p.lh-parkour-best', null, 'Your best: ', h('strong', null, formatTime(best))) : null,
+      h('div.lh-stack', null, begin),
+      h('p.lh-fine', null, 'The clock starts when you step off the start. R restarts, Esc pauses.'),
+      h('div.lh-back', null, leave));
+    show('title', card, 'Parkour', null);
   }
 
   // ---------------------------------------------------------------- pause
@@ -244,35 +265,26 @@ export function createMenus(game) {
     });
 
     const mode = launchMode();
-    const hosting = mode === 'host' || (game.net && game.net.role === 'host');
-    const joined = !hosting && (mode === 'join' || (game.net && game.net.role === 'client'));
-    const code = hosting ? roomCode() : '';
-    // The host decides whether players can hurt each other (nothing is ever lost either way).
-    const fight = h('button.lh-toggle', { type: 'button', title: 'Players can hurt each other. Nothing is ever lost.' });
-    const paintFight = on => { fight.setAttribute('aria-pressed', String(on)); fight.textContent = on ? 'Fighting on' : 'Fighting off'; };
-    fight.addEventListener('click', e => {
-      e.stopPropagation();
-      const on = fight.getAttribute('aria-pressed') !== 'true';
-      set('pvp', on); paintFight(on);
-      play(game, 'ui:click');
-    });
-    paintFight(!(game.config && game.config.creative && game.config.creative.pvp === false));
-    const roomBlock = hosting
-      ? h('div.lh-room-pause', null,
-        h('div.lh-row', null, h('span.lh-label-text', null, 'Room code'), h('strong.lh-room-code.lh-room-code--small', null, code || '....')),
-        withShare(at => (at ? ['Friends open ', at, ' and join with this code.'] : ['Friends join with this code.'])),
-        h('div.lh-row', null, h('span.lh-label-text', null, 'Fighting'), fight))
-      : null;
-
-    const forgetSlot = h('div.lh-forget');
-    const fillLeave = () => {
-      const btn = button('lh-quiet', 'Back to the title', () => {
-        if (!hosting) { go(titleUrl()); return; }
-        const { row, focus } = confirmRow('Leave? The world closes for everyone in it.', 'Leave', 'Stay',
-          () => go(titleUrl()), () => fillLeave().focus({ preventScroll: true }));
-        forgetSlot.replaceChildren(row);
-        focus.focus({ preventScroll: true });
+    if (mode === 'parkour') {
+      const restart = button('lh-ghost.lh-ghost--wide', 'Restart the climb', () => {
+        if (game.parkour && game.parkour.restart) game.parkour.restart();
+        game.resume();
       });
+      const leave = button('lh-quiet', 'Back to the title', () => go(titleUrl()));
+      const card = h('div.lh-card.lh-card--pause.lh-card--parkour-pause', null,
+        h('h2.lh-heading', null, 'Paused'),
+        h('div.lh-stack', null, resume, restart),
+        h('div.lh-settings', null, h('div.lh-row', null, h('span.lh-label-text', null, 'Sound'), sound), volume.el, sens.el),
+        h('p.lh-fine', null, 'The clock waits while you are paused.'),
+        h('div.lh-forget', null, leave));
+      show('pause', card, 'Paused', resume);
+      return;
+    }
+    const shared = mode === 'multiplayer' || !!game.net;
+    const forgetSlot = h('div.lh-forget');
+    // The shared world lives on the server, so leaving it forgets nothing and closes nothing.
+    const fillLeave = () => {
+      const btn = button('lh-quiet', 'Back to the title', () => go(titleUrl()));
       forgetSlot.replaceChildren(btn);
       return btn;
     };
@@ -286,15 +298,13 @@ export function createMenus(game) {
       forgetSlot.replaceChildren(btn);
       return btn;
     };
-    // A joined world lives on the host's computer, so there is nothing here to forget, only to leave.
-    if (mode === 'story' && !game.net) fillForget(); else fillLeave();
+    if (shared) fillLeave(); else fillForget();
 
     const card = h('div.lh-card.lh-card--pause', null,
       h('h2.lh-heading', null, 'Paused'),
       resume,
-      roomBlock,
       h('div.lh-settings', null, h('div.lh-row', null, h('span.lh-label-text', null, 'Sound'), sound), volume.el, sens.el),
-      h('p.lh-fine', null, joined ? 'This world lives on the host\'s computer.' : 'Your memory is saved as you play.'),
+      h('p.lh-fine', null, shared ? 'The shared world goes on while you are paused. It is kept on the server for everyone.' : 'Your memory is saved as you play.'),
       forgetSlot);
     show('pause', card, 'Paused', resume);
   }
@@ -326,9 +336,30 @@ export function createMenus(game) {
     delete root.dataset.kind;
   }
 
+  // ---------------------------------------------------------------- the connection, while playing
+  // A small note at the top while the shared world is out of reach for more than a moment (building waits
+  // until it is back), and the net's own words if it ends for good (a newer version, another tab).
+  const netNote = h('p.lh-net-note', {
+    role: 'status', hidden: true,
+    style: 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:40;margin:0;padding:7px 14px;'
+      + 'max-width:min(30em,calc(100vw - 32px));text-align:center;font:600 13px/1.4 var(--font-body);color:var(--ink);'
+      + 'background:rgba(var(--paper-rgb),0.94);border:1.5px solid rgba(var(--ink-rgb),0.35);border-radius:var(--radius-sketch);pointer-events:none',
+  });
+  uiRoot().appendChild(netNote);
+  let noteTimer = 0;
+  if (game.bus && typeof game.bus.on === 'function') {
+    game.bus.on('net:status', ({ status, message }) => {
+      clearTimeout(noteTimer);
+      if (status === 'open' || status === 'connecting' || status === 'joining') { netNote.hidden = true; return; }
+      if (status === 'reconnecting') {
+        noteTimer = setTimeout(() => { netNote.textContent = 'Lost the shared world for a moment. Finding it again...'; netNote.hidden = false; }, 1500);
+      } else if (message) { netNote.textContent = message; netNote.hidden = false; }
+    });
+  }
+
   // navigate(url) loads another launch mode; tests replace it to catch the URL instead of leaving.
   Object.assign(api, {
-    showTitle, showPause, showDeath, showResume, hideAll,
+    showTitle, showPause, showDeath, showResume, hideAll, showWaking, askName,
     navigate(url) { location.assign(url); },
   });
   Object.defineProperty(api, 'current', { get: () => current });

@@ -1,0 +1,211 @@
+/* The new chores, set A (phase 5, lane chores-a): src/office/chores-a.js. Lane chores-a owns this file.
+   Use office.css's variables and the dk- classes it already styles (.dk-win, .dk-btn, .dk-status ...); give
+   every new class a dk-a- prefix so set A and set B never collide. Grey only: no colour anywhere.
+   Every window fits the desktop's app area (510 x 476 on the 800 x 500 page, .dk-apps in office.css), as
+   the other task windows do: 500 wide at most. No type below 11px (the page is drawn at about 0.77). */
+
+/* ---------------------------------------------------------------- stamp: the stack, the stamp, the pile */
+.dk-a-stamp { width: 500px; height: 384px; }
+.dk-a-count { flex: none; min-width: 52px; font-size: 15px; font-weight: 650; color: var(--dk-strong); font-variant-numeric: tabular-nums; }
+.dk-a-desk {
+  position: relative; flex: 1; min-height: 0; overflow: hidden;
+  background: linear-gradient(180deg, #e3e5e8, #d9dce0);
+}
+/* the Approved tray: an open tray with its name under the pile */
+.dk-a-tray {
+  position: absolute; left: 270px; top: 12px; width: 206px; bottom: 12px;
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 1px; padding-bottom: 7px;
+  border: 1.5px dashed rgba(30, 34, 40, 0.22); border-radius: 8px; background: rgba(255, 255, 255, 0.22);
+}
+.dk-a-tray-name { font-size: 13px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-tray-count { font-size: 12px; color: var(--dk-quiet); font-variant-numeric: tabular-nums; }
+.dk-a-tray.is-bump { animation: dk-a-tray 0.32s ease-out; }
+@keyframes dk-a-tray { 30% { background: rgba(255, 255, 255, 0.5); } }
+
+/* one invoice: a sheet of paper */
+.dk-a-inv {
+  position: absolute; left: 30px; top: 18px; width: 176px; height: 208px; padding: 11px 12px 10px;
+  display: flex; flex-direction: column; gap: 3px;
+  background: #fbfbfc; border: 1px solid rgba(30, 34, 40, 0.16); border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(10, 12, 16, 0.14);
+  transform: translate(var(--x, 0), var(--y, 0)) rotate(var(--rot, 0deg));
+  transition: transform 0.42s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.2s;
+  font-size: 11.5px; line-height: 1.3; color: var(--dk-text); user-select: none;
+}
+.dk-a-inv:not(.is-stamped):hover { box-shadow: 0 4px 12px rgba(10, 12, 16, 0.2); }
+.dk-a-inv.is-stamped { pointer-events: none; }
+.dk-a-inv.is-filed { box-shadow: 0 1px 3px rgba(10, 12, 16, 0.16); }
+.dk-a-inv-head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 5px; margin-bottom: 3px; border-bottom: 1px solid var(--dk-line); }
+.dk-a-inv-head b { font-size: 12px; letter-spacing: 0.12em; color: var(--dk-strong); }
+.dk-a-inv-head span { font-size: 11px; color: var(--dk-quiet); font-variant-numeric: tabular-nums; }
+.dk-a-inv-from { font-size: 12.5px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-inv-item { color: var(--dk-quiet); }
+.dk-a-inv-rows { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
+.dk-a-inv-rows dt { color: var(--dk-quiet); }
+.dk-a-inv-rows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--dk-text); }
+.dk-a-inv-rows .dk-a-inv-amount { font-weight: 650; color: var(--dk-strong); }
+/* the small print at the foot of every invoice, as grey lines */
+.dk-a-inv-lines {
+  flex: 1; margin-top: 8px;
+  background: repeating-linear-gradient(180deg, rgba(30, 34, 40, 0.09) 0 2px, transparent 2px 9px);
+  -webkit-mask-image: linear-gradient(90deg, #000 70%, transparent 100%); mask-image: linear-gradient(90deg, #000 70%, transparent 100%);
+}
+/* the stamp: grey ink, a frame and the word, pressed in at its own angle */
+.dk-a-mark {
+  position: absolute; left: 50%; top: 52%; z-index: 1; padding: 4px 10px 3px;
+  font: 800 23px/1.05 var(--dk-font); letter-spacing: 0.08em; color: rgba(52, 56, 62, 0.8);
+  border: 2.5px solid currentColor; border-radius: 4px; box-shadow: inset 0 0 0 1.5px rgba(251, 251, 252, 0.9), inset 0 0 0 3px currentColor;
+  transform: translate(-50%, -50%) translate(var(--mx, 0), var(--my, 0)) rotate(var(--a, -8deg));
+  mix-blend-mode: multiply; pointer-events: none;
+  /* uneven ink: a little lighter in patches, as a real stamp leaves it */
+  -webkit-mask-image: radial-gradient(circle at 30% 40%, #000 0 55%, rgba(0, 0, 0, 0.72) 80%), radial-gradient(circle at 80% 70%, #000 0 40%, rgba(0, 0, 0, 0.8) 75%);
+  mask-image: radial-gradient(circle at 30% 40%, #000 0 55%, rgba(0, 0, 0, 0.72) 80%), radial-gradient(circle at 80% 70%, #000 0 40%, rgba(0, 0, 0, 0.8) 75%);
+  animation: dk-a-thud 0.16s cubic-bezier(0.5, 0, 0.75, 0) both;
+}
+@keyframes dk-a-thud {
+  from { opacity: 0; transform: translate(-50%, -50%) translate(var(--mx, 0), var(--my, 0)) rotate(var(--a, -8deg)) scale(1.55); }
+  to { opacity: 1; transform: translate(-50%, -50%) translate(var(--mx, 0), var(--my, 0)) rotate(var(--a, -8deg)) scale(1); }
+}
+/* the sheet takes the blow: pressed down a fraction as the stamp lands */
+.dk-a-inv.is-stamped:not(.is-filed) { animation: dk-a-press 0.22s ease-out 0.12s; }
+@keyframes dk-a-press { 40% { transform: translate(var(--x, 0), var(--y, 0)) rotate(var(--rot, 0deg)) scale(0.975); } }
+
+/* ---------------------------------------------------------------- calendar: the invitations and the week */
+.dk-a-cal { width: 500px; height: 388px; }
+.dk-a-cal-head { flex: none; font-size: 15px; font-weight: 650; color: var(--dk-strong); font-variant-numeric: tabular-nums; }
+.dk-a-cal-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 214px 1fr; }
+.dk-a-invites { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: 1fr; min-height: 0; overflow: hidden; border-right: 1px solid var(--dk-line); background: rgba(255, 255, 255, 0.5); }
+.dk-a-invite {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center;
+  padding: 0 8px 0 10px; border-bottom: 1px solid var(--dk-line); transition: background-color 0.15s;
+}
+.dk-a-invite:last-child { border-bottom: 0; }
+.dk-a-invite:hover { background: var(--dk-sel); }
+.dk-a-invite-words { display: grid; min-width: 0; line-height: 1.25; }
+.dk-a-invite-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-a-invite-words strong { font-size: 12.5px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-invite-words span { font-size: 11.5px; color: var(--dk-text); font-variant-numeric: tabular-nums; }
+.dk-a-invite-words .dk-a-invite-note { font-size: 11px; color: var(--dk-quiet); }
+.dk-a-accept { padding: 5px 8px; font-size: 12px; }
+.dk-a-invite.is-accepted .dk-a-invite-words { grid-column: 1 / -1; }
+.dk-a-invite.is-accepted .dk-a-invite-words strong { color: var(--dk-quiet); }
+.dk-a-invite.is-accepted .dk-a-invite-words span { color: var(--dk-quiet); }
+.dk-a-invite.is-clash .dk-a-invite-words .dk-a-invite-note { color: var(--dk-strong); font-weight: 600; }
+
+/* the week: 24px of hours, five 51px days, 30px an hour under a 22px row of day names */
+.dk-a-week { --gut: 24px; --col: 51px; --row: 30px; --top: 22px; position: relative; background: #fff; overflow: hidden; }
+.dk-a-week::before {
+  content: ""; position: absolute; left: var(--gut); top: var(--top); width: calc(var(--col) * 5); height: calc(var(--row) * 8);
+  background:
+    repeating-linear-gradient(90deg, rgba(30, 34, 40, 0.1) 0 1px, transparent 1px var(--col)),
+    repeating-linear-gradient(180deg, rgba(30, 34, 40, 0.1) 0 1px, transparent 1px var(--row));
+  border-right: 1px solid rgba(30, 34, 40, 0.1); border-bottom: 1px solid rgba(30, 34, 40, 0.1);
+}
+.dk-a-day { position: absolute; top: 0; left: calc(var(--gut) + var(--d) * var(--col)); width: var(--col); line-height: var(--top); text-align: center; font-size: 11px; font-weight: 600; color: var(--dk-text); white-space: nowrap; }
+.dk-a-hour { position: absolute; left: 0; width: calc(var(--gut) - 5px); top: calc(var(--top) + var(--f) * var(--row) + 1px); text-align: right; font-size: 11px; line-height: 1; color: var(--dk-quiet); font-variant-numeric: tabular-nums; }
+.dk-a-block {
+  position: absolute; overflow: hidden; border-radius: 3px; padding: 2px 3px;
+  left: calc(var(--gut) + var(--d) * var(--col) + 2px); width: calc(var(--col) - 3px);
+  top: calc(var(--top) + var(--f) * var(--row) + 1px); height: calc((var(--t) - var(--f)) * var(--row) - 1px);
+  font-size: 11px; line-height: 1.12; color: var(--dk-strong);
+}
+/* a name wraps only between words; a word wider than the day fades out at its edge, as calendars do */
+.dk-a-block > span {
+  position: relative; z-index: 1; display: block; overflow: hidden; max-height: 100%;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 7px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 7px), transparent);
+}
+/* a half hour, and the meeting squeezed in beside another: one line, cut short */
+.dk-a-block.is-short { padding-top: 0; padding-bottom: 0; }
+.dk-a-block.is-short > span, .dk-a-block.is-over > span { white-space: nowrap; }
+.dk-a-block.is-short > span { line-height: 13px; }
+.dk-a-block.is-over { left: calc(var(--gut) + var(--d) * var(--col) + var(--col) * 0.3 + 1px); width: calc(var(--col) * 0.7 - 2px); z-index: 2; box-shadow: -1px 0 0 #fff; }
+/* already in the week, and what you accept: the same flat grey */
+.dk-a-block.is-booked, .dk-a-block::after { background: #c6c9ce; }
+.dk-a-block.is-booked { border: 1px solid rgba(30, 34, 40, 0.14); }
+/* waiting: a dashed outline, faintly hatched, the name in quiet type */
+.dk-a-block.is-invite {
+  border: 1px dashed rgba(30, 34, 40, 0.5); color: var(--dk-quiet);
+  background: repeating-linear-gradient(135deg, rgba(77, 83, 91, 0.08) 0 3px, transparent 3px 7px), #fff;
+  transition: border-color 0.15s, color 0.2s;
+}
+.dk-a-block.is-invite.is-hot { border-style: solid; border-color: var(--dk-accent); color: var(--dk-strong); }
+/* accepted: the grey runs down the block from the top */
+.dk-a-block::after { content: ""; position: absolute; inset: 0; transform-origin: 50% 0; transform: scaleY(0); }
+.dk-a-block.is-booked::after { display: none; }
+.dk-a-block.is-invite.is-accepted { border-style: solid; border-color: rgba(30, 34, 40, 0.14); color: var(--dk-strong); }
+.dk-a-block.is-invite.is-accepted::after { transform: scaleY(1); transition: transform 0.34s cubic-bezier(0.3, 0.7, 0.3, 1); }
+
+/* ---------------------------------------------------------------- policy: the pane, its scrollbar, the tick */
+.dk-a-policy { width: 470px; height: 420px; }
+.dk-a-policy-name { flex: none; font-size: 14px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-read { flex: none; min-width: 64px; text-align: right; font-size: 12.5px; font-weight: 600; color: var(--dk-text); font-variant-numeric: tabular-nums; }
+.dk-a-doc-wrap { position: relative; flex: 1; min-height: 0; background: #fff; }
+.dk-a-doc {
+  position: absolute; inset: 0 18px 0 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 14px 16px 18px 20px; scrollbar-width: none;
+  font-size: 12.5px; line-height: 1.42; color: var(--dk-text);
+}
+.dk-a-doc::-webkit-scrollbar { display: none; }
+.dk-a-doc-title { margin: 0; font-size: 15px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-doc-version { margin: 2px 0 12px; font-size: 12px; color: var(--dk-quiet); }
+.dk-a-clauses { margin: 0; padding: 0 0 0 26px; display: grid; gap: 9px; }
+.dk-a-clauses li { padding-left: 4px; text-wrap: pretty; }
+.dk-a-clauses li::marker { color: var(--dk-quiet); font-variant-numeric: tabular-nums; }
+.dk-a-doc-end { margin: 16px 0 0; font-size: 12px; color: var(--dk-quiet); }
+/* the grey scrollbar, always there */
+.dk-a-track { position: absolute; top: 4px; right: 4px; bottom: 4px; width: 10px; border-radius: 99px; background: #e6e8eb; }
+.dk-a-thumb { position: absolute; left: 1px; right: 1px; top: 0; min-height: 30px; border-radius: 99px; background: #9fa4ab; transition: background-color 0.15s; touch-action: none; }
+.dk-a-thumb:hover, .dk-a-thumb.is-held { background: #7d828a; }
+/* the tick box and Accept */
+.dk-a-policy-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-top: 1px solid var(--dk-line); }
+.dk-a-tick {
+  -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; margin: 0; padding: 4px 6px 4px 2px;
+  display: flex; align-items: center; gap: 8px; border: 0; border-radius: 4px; background: none; text-align: left;
+  font: 500 13px/1.25 var(--dk-font); color: var(--dk-strong);
+}
+.dk-a-tick:hover { background: var(--dk-sel); }
+.dk-a-box { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border: 1.5px solid var(--dk-accent); border-radius: 3.5px; background: #fff; color: #fff; transition: background-color 0.12s; }
+.dk-a-box svg { width: 12px; height: 12px; }
+.dk-a-tick[aria-checked="true"] .dk-a-box { background: var(--dk-accent); }
+.dk-a-tick.is-off { color: var(--dk-faint); }
+.dk-a-tick.is-off:hover { background: none; }
+.dk-a-tick.is-off .dk-a-box { border-color: var(--dk-faint); background: #f1f2f4; }
+.dk-a-policy-accept { min-width: 72px; }
+.dk-a-tick.is-done { pointer-events: none; }
+
+/* ---------------------------------------------------------------- timesheet: the week, the totals, Submit */
+.dk-a-ts { width: 500px; }
+.dk-a-ts-week { flex: none; font-size: 13.5px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-ts .dk-hint { font-size: 12.5px; text-align: right; }
+.dk-a-ts-grid {
+  display: grid; grid-template-columns: 142px repeat(5, 1fr) 62px; grid-auto-rows: 40px;
+  margin: 12px 12px 4px; border-top: 1px solid var(--dk-line); border-left: 1px solid var(--dk-line); background: #fff;
+}
+.dk-a-ts-grid > * { border-right: 1px solid var(--dk-line); border-bottom: 1px solid var(--dk-line); }
+.dk-a-ts-h { display: grid; place-items: center; height: 28px; align-self: start; font-size: 11.5px; font-weight: 600; color: var(--dk-text); background: #e9ebee; white-space: nowrap; }
+.dk-a-ts-grid { grid-template-rows: 28px; }
+.dk-a-ts-h.is-code { justify-items: start; padding-left: 9px; }
+.dk-a-ts-h.is-total, .dk-a-ts-grid > .dk-a-ts-code.is-total { background: #e9ebee; }
+.dk-a-ts-code { display: grid; align-content: center; padding: 0 9px; line-height: 1.2; min-width: 0; }
+.dk-a-ts-code b { font-size: 12px; font-weight: 650; color: var(--dk-strong); font-variant-numeric: tabular-nums; }
+.dk-a-ts-code span { font-size: 11.5px; color: var(--dk-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* an empty cell shows a faint 4.0 under the pointer; a click makes it so */
+.dk-a-ts-cell {
+  -webkit-appearance: none; appearance: none; margin: 0; padding: 0; border-top: 0; border-left: 0; border-radius: 0;
+  font: 500 13px/1 var(--dk-font); color: var(--dk-strong); font-variant-numeric: tabular-nums;
+  background: #fff; transition: background-color 0.18s;
+}
+.dk-a-ts-cell:not(.is-filled):hover { background: var(--dk-sel); }
+.dk-a-ts-cell:not(.is-filled):hover::after { content: "4.0"; color: var(--dk-faint); }
+.dk-a-ts-cell.is-filled { background: #e3e5e8; font-weight: 650; animation: dk-a-pop 0.24s cubic-bezier(0.3, 1.5, 0.5, 1); }
+@keyframes dk-a-pop { from { transform: scale(0.82); background: #fff; } }
+.dk-a-ts-sum { display: grid; place-items: center; font-size: 12.5px; color: var(--dk-text); font-variant-numeric: tabular-nums; background: #f6f7f8; }
+.dk-a-ts-sum.is-day { background: #e9ebee; font-weight: 600; }
+.dk-a-ts-sum.is-bump { animation: dk-a-sum 0.3s ease-out; }
+@keyframes dk-a-sum { 30% { color: var(--dk-strong); transform: scale(1.12); } }
+.dk-a-ts-grand { display: grid; place-items: center; font-size: 15px; font-weight: 700; color: var(--dk-strong); font-variant-numeric: tabular-nums; background: #dcdfe3; }
+.dk-a-ts-grid.is-full .dk-a-ts-grand { background: #cfd2d7; }
+.dk-a-ts-grid.is-sent .dk-a-ts-cell { pointer-events: none; }
+.dk-a-ts-foot { display: flex; align-items: center; gap: 10px; padding: 8px 12px 12px; }
+.dk-a-ts-need { flex: 1; font-size: 12.5px; color: var(--dk-quiet); font-variant-numeric: tabular-nums; }
+.dk-a-ts-submit { min-width: 76px; }

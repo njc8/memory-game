@@ -4,9 +4,12 @@ import assert from 'node:assert/strict';
 import { World } from '../src/world/world.js';
 import { BLOCK, AIR, WATER } from '../src/world/blocks.js';
 import { makeBody } from '../src/player/physics.js';
+import { CONFIG } from '../src/config.js';
+import { generate } from '../src/world/gen.js';
 import {
-  ITEM_IDS, itemForKey, itemsForHarvest, houseCluster, prettyRow, onTower, onMountain, naturalSurface, dugDown,
+  ITEM_IDS, itemForKey, itemsForHarvest, houseCluster, houseClusterBox, emptyCells, insideBox, prettyRow, onTower, onMountain, naturalSurface, dugDown,
   farFrom, createSunsetWatch, createNightWatch, createDiveWatch, isPlaced,
+  placedLights, sheltered,
 } from '../src/story/triggers.js';
 
 // 48 x 80 x 48, stone up to y 20 (so the surface is 20 and you stand at 21).
@@ -65,6 +68,25 @@ test('bad_house: 15 placed blocks inside one 7 x 7 x 7 box', () => {
   }
   place(w, 12, 23, 12, 'oak_planks');
   assert.equal(houseCluster(w, 12, 23, 12), true, 'the 15th block');
+});
+
+test('houseClusterBox: the fullest 7 x 7 x 7 box round a cell', () => {
+  const w = flatWorld();
+  // walls round a 3 x 3 floor (outer 5 x 5, x and z 10..14), two high, and a roof over them at y 23
+  for (let y = 21; y <= 22; y++) for (let z = 10; z <= 14; z++) for (let x = 10; x <= 14; x++) {
+    if (x === 10 || x === 14 || z === 10 || z === 14) place(w, x, y, z, 'oak_planks');
+  }
+  assert.equal(houseClusterBox(w, 10, 21, 10).n, 32, 'the walls alone: 32 blocks');
+  for (let z = 10; z <= 14; z++) for (let x = 10; x <= 14; x++) place(w, x, 23, z, 'oak_planks');
+  const box = houseClusterBox(w, 12, 21, 14);
+  assert.equal(box.n, 57, 'walls and roof, all of it in one box');
+  assert.deepEqual([box.x1 - box.x0, box.y1 - box.y0, box.z1 - box.z0], [6, 6, 6]);
+  assert.ok(box.x0 <= 10 && box.x1 >= 14 && box.z0 <= 10 && box.z1 >= 14 && box.y0 <= 21 && box.y1 >= 23, JSON.stringify(box));
+  assert.ok(box.x0 <= 12 && box.x1 >= 12 && box.y0 <= 21 && box.y1 >= 21 && box.z0 <= 14 && box.z1 >= 14, 'it holds the cell asked about');
+  assert.equal(houseCluster(w, 12, 21, 14), true, 'the same answer as bad_house');
+  // too few, or too far
+  assert.equal(houseClusterBox(flatWorld(), 12, 21, 12), null);
+  assert.equal(houseClusterBox(w, 30, 21, 30), null, 'nowhere near it');
 });
 
 test('bad_house: 15 blocks strung out in a long line do not make a house', () => {
@@ -269,4 +291,33 @@ test('high_dive: swimming about and climbing out does not count', () => {
   for (let i = 0; i < 20; i++) assert.equal(w.step(b), false);
   b.inWater = false; b.pos.y = 25.6; w.step(b);
   b.inWater = true; b.pos.y = 25; assert.equal(w.step(b), false);
+});
+
+// ---------------------------------------------------------------- your own house (chapter 3)
+
+// The plan the island really has (gen.js places.housePlan): every outline empty and no light anyone placed;
+// filled in click by click, and the torch in its room.
+test('the generated plan: the outlines left to fill, and a torch of yours in the room', () => {
+  const world = new World(CONFIG.world, 12345);
+  const { housePlan: plan } = generate(world, 12345, { mode: 'story' });
+  assert.equal(placedLights(world).length, 0, 'no torch you placed');
+  assert.deepEqual(emptyCells(world, plan.cells), plan.cells, 'every outline is empty');
+  // filled one by one, any block counts
+  world.set(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z, plan.cells[0].id, { by: 'local' });
+  world.set(plan.cells[5].x, plan.cells[5].y, plan.cells[5].z, BLOCK.cobblestone.id, { by: 'local' });
+  assert.equal(emptyCells(world, plan.cells).length, 36);
+  assert.ok(!emptyCells(world, plan.cells).includes(plan.cells[0]), 'in the plan\'s order, without the filled ones');
+  for (const c of plan.cells) world.set(c.x, c.y, c.z, c.id, { by: 'local' });
+  assert.deepEqual(emptyCells(world, plan.cells), []);
+  // a torch on the floor of the room is in it; one at the doorway or out on the grass is not
+  const b = plan.inside;
+  assert.ok(insideBox({ x: b.x0, y: b.y0, z: b.z1 }, b));
+  assert.ok(insideBox({ x: b.x1 + 0.9, y: b.y1 + 0.5, z: b.z0 + 0.2 }, b), 'a point in metres');
+  assert.ok(!insideBox(plan.door, b), 'the doorway is not the room');
+  assert.ok(!insideBox({ x: b.x0, y: b.y0 - 1, z: b.z0 }, b), 'nor the ground under it');
+  assert.ok(!insideBox({ x: b.x0, y: b.y1 + 1, z: b.z0 }, b), 'nor the roof');
+  assert.ok(!insideBox(null, b) && !insideBox({ x: 1, y: 1, z: 1 }, null));
+  world.set(b.x0, b.y0, b.z0, BLOCK.torch.id, { by: 'local' });
+  assert.deepEqual(placedLights(world).filter(L => insideBox(L, b)), [{ x: b.x0, y: b.y0, z: b.z0 }]);
+  assert.deepEqual(emptyCells(world, null), []);
 });

@@ -1,13 +1,14 @@
-// The first-person mitten and the little models it holds. Everything is soft, rounded and outlined in
-// ink like the prototype's mitten; every material goes through displayOut (see src/render/shared.js).
+// The first-person arm and the little models it holds. The arm is squared off: a forearm and a blocky fist
+// made of boxes with the slightest bevel. What it holds is soft and rounded, as in the prototype. Everything
+// is outlined in ink, and every material goes through displayOut (see src/render/shared.js).
 //
-// buildMitten() -> THREE.Group
+// buildArm() -> { group, forearm }: the fist (and thumb) and, inside the group, the forearm on its wrist.
 // buildHeld(game, key) -> { group, pose: { pos: [x,y,z], rot: [x,y,z] }, light? } or null for an empty hand.
 // Held models are built in "item space": the grip (or resting point) is the origin.
 import * as THREE from 'three';
 import { displayOut, makeOutlineMaterial } from '../render/shared.js';
 import { BLOCKS } from '../world/blocks.js';
-import { blockFaceCanvas } from './hand-blocktex.js';
+import { blockFaceCanvas, armSkinCanvas, ARM_TILES } from './hand-blocktex.js';
 
 export const TIER_COLORS = { wood: '#b88a58', stone: '#9d9e98', iron: '#dcdad4', gold: '#e8c24a', diamond: '#7fe3e6' };
 const HANDLE = '#8d6a4a';
@@ -28,22 +29,6 @@ export function roundedBox(w, h, d, r, s = 4) {
     p.setXYZ(i, v.x, v.y, v.z);
   }
   return g;
-}
-
-// Knit stitches (ported from the prototype): v stitches on the mitten, ribbing on the cuff.
-function knitTexture(base, stripe, cuff) {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = base; g.fillRect(0, 0, 128, 128);
-  if (stripe) { g.fillStyle = stripe; g.fillRect(0, 78, 128, 16); }
-  g.lineWidth = 2; g.lineCap = 'round';
-  for (let y = 0; y < 128; y += 8) for (let x = 0; x < 128; x += 8) {
-    g.strokeStyle = (x / 8 + y / 8) % 2 ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.16)';
-    g.beginPath();
-    if (cuff) { g.moveTo(x + 4, y); g.lineTo(x + 4, y + 8); } else { g.moveTo(x + 1, y + 1); g.lineTo(x + 4, y + 7); g.lineTo(x + 7, y + 1); }
-    g.stroke();
-  }
-  return canvasTexture(c, true);
 }
 
 function canvasTexture(canvas, repeat) {
@@ -104,15 +89,109 @@ function part(parent, geo, mat, pos = [0, 0, 0], rot = [0, 0, 0], how = 'hull') 
   return ink(m, how);
 }
 
-// ---------------------------------------------------------------- the mitten
-export function buildMitten() {
-  const g = new THREE.Group();
-  const knit = displayOut(new THREE.MeshStandardMaterial({ map: knitTexture('#c4574a', '#efe3cf', false), roughness: 1 }), true);
-  const cuff = displayOut(new THREE.MeshStandardMaterial({ map: knitTexture('#efe3cf', null, true), roughness: 1 }), true);
-  part(g, roundedBox(0.15, 0.17, 0.08, 0.036, 5), knit);
-  part(g, roundedBox(0.05, 0.09, 0.05, 0.022, 4), knit, [-0.078, 0.045, -0.012], [0, 0, 0.6]);
-  part(g, roundedBox(0.16, 0.065, 0.095, 0.028, 4), cuff, [0, -0.11, 0.004]);
+// ---------------------------------------------------------------- the arm
+// The six faces of a box: n the outward normal, u and v the face's own axes (u x v = n). On the top face v
+// runs away from the eye, so a drawing's lower edge is the edge nearest the player.
+const FACES = [
+  { name: 'right', n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
+  { name: 'left', n: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
+  { name: 'top', n: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1] },
+  { name: 'bottom', n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] },
+  { name: 'front', n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
+  { name: 'back', n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
+];
+const axisOf = a => (a[0] ? 0 : a[1] ? 1 : 2);
+
+// A box with flat faces, straight edges and a bevel of `bevel` along every edge, as plain arrays (no
+// three.js, so node can test it). Every face is a 3 x 3 grid whose outer ring folds over the edge; the
+// normals there lean out over the edge, so a hull pushed along them is an even ink line all the way round.
+// `tiles` gives each face its rectangle of the texture ({ u0, v0, u1, v1 } by face name, or `all`).
+// `at` is the box's centre.
+export function bevelBoxArrays(w, h, d, bevel, tiles = {}, at = [0, 0, 0]) {
+  const half = [w / 2, h / 2, d / 2];
+  const b = Math.max(1e-5, Math.min(bevel, half[0] / 2, half[1] / 2, half[2] / 2));
+  const position = [], normal = [], uv = [], index = [];
+  const p = [0, 0, 0], c = [0, 0, 0];
+  for (const f of FACES) {
+    const ni = axisOf(f.n), ui = axisOf(f.u), vi = axisOf(f.v), hu = half[ui], hv = half[vi];
+    const t = tiles[f.name] || tiles.all || { u0: 0, v0: 0, u1: 1, v1: 1 };
+    const base = position.length / 3;
+    for (const sv of [-hv, -hv + b, hv - b, hv]) for (const su of [-hu, -hu + b, hu - b, hu]) {
+      // the point on the sharp box, pulled back onto the box that is smaller by the bevel, then pushed out again
+      for (let a = 0; a < 3; a++) { p[a] = f.n[a] * half[ni] + f.u[a] * su + f.v[a] * sv; c[a] = clamp(p[a], b - half[a], half[a] - b); }
+      const dx = p[0] - c[0], dy = p[1] - c[1], dz = p[2] - c[2], len = Math.hypot(dx, dy, dz);
+      normal.push(dx / len, dy / len, dz / len);
+      position.push(c[0] + dx / len * b + at[0], c[1] + dy / len * b + at[1], c[2] + dz / len * b + at[2]);
+      uv.push(t.u0 + (su + hu) / (2 * hu) * (t.u1 - t.u0), t.v0 + (sv + hv) / (2 * hv) * (t.v1 - t.v0));
+    }
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { const a = base + j * 4 + i; index.push(a, a + 1, a + 5, a, a + 5, a + 4); }
+  }
+  return { position, normal, uv, index };
+}
+
+// Several sets of arrays as one (one mesh, one draw call).
+export function joinArrays(parts) {
+  const out = { position: [], normal: [], uv: [], index: [] };
+  for (const a of parts) {
+    const base = out.position.length / 3;
+    out.position.push(...a.position); out.normal.push(...a.normal); out.uv.push(...a.uv);
+    for (const i of a.index) out.index.push(base + i);
+  }
+  return out;
+}
+
+function arraysGeometry(a) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(a.position, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(a.normal, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(a.uv, 2));
+  g.setIndex(a.index);
   return g;
+}
+
+// The arm's measurements, in the hand's own space (the origin is where the hand turns when it swings).
+// The fist and thumb turn with the hand. The forearm hangs from `wrist`, low inside the fist, in a space
+// of its own: it rests at `lean` (its far end down, right and towards the eye, where an elbow would be)
+// and takes only `follow` of the hand's turn (bendForearm), so the wrist bends in a swing and the elbow
+// stays off screen. The fist overhangs the forearm on every side, which gives the wrist its ink line, and
+// the forearm's upper end stays buried in the fist however far the wrist bends (tests/hand-arm.test.js).
+export const ARM = {
+  bevel: 0.006,
+  fist: { size: [0.13, 0.105, 0.095], at: [0, 0.016, -0.006] },
+  thumb: { size: [0.034, 0.066, 0.048], at: [-0.078, 0.006, 0.008] },
+  wrist: [0, -0.022, -0.006],
+  forearm: { size: [0.094, 0.34, 0.072], at: [0, -0.158, 0] },
+  lean: [-0.22, 0, 0.2],
+  follow: 0.4,
+};
+
+// The forearm's turn in the hand's space, written into `out`. `rig` is the hand's turn and `part` is the
+// turn of a hand that took only ARM.follow of the swing (both quaternions, in the camera's space). The
+// forearm bends at the wrist without twisting: its long axis goes where that slower hand's forearm would
+// point, and nothing else about it moves. A twist would swing the corners of its square end out through
+// the fist's faces.
+const LEAN_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...ARM.lean));
+const LEAN_AXIS = new THREE.Vector3(0, -1, 0).applyQuaternion(LEAN_Q);
+const bendQ = new THREE.Quaternion(), bendV = new THREE.Vector3();
+export function bendForearm(out, rig, part) {
+  bendV.copy(LEAN_AXIS).applyQuaternion(part).applyQuaternion(bendQ.copy(rig).invert());
+  return out.setFromUnitVectors(LEAN_AXIS, bendV).multiply(LEAN_Q);
+}
+
+let skinMap = null;
+export function buildArm() {
+  if (!skinMap) skinMap = canvasTexture(armSkinCanvas(), false);
+  const skin = paint('#ffffff', { map: skinMap });
+  const T = ARM_TILES, group = new THREE.Group(), forearm = new THREE.Group();
+  part(group, arraysGeometry(joinArrays([
+    bevelBoxArrays(...ARM.fist.size, ARM.bevel, { all: T.skin, top: T.knuckles, front: T.back }, ARM.fist.at),
+    bevelBoxArrays(...ARM.thumb.size, ARM.bevel, { all: T.skin }, ARM.thumb.at),
+  ])), skin);
+  part(forearm, arraysGeometry(bevelBoxArrays(...ARM.forearm.size, ARM.bevel, { all: T.forearm }, ARM.forearm.at)), skin);
+  forearm.position.set(...ARM.wrist);
+  forearm.rotation.set(...ARM.lean);
+  group.add(forearm);
+  return { group, forearm };
 }
 
 // ---------------------------------------------------------------- blocks
@@ -129,7 +208,7 @@ function cube(block) {
   const side = faceMaterial(block, 'side', opacity);
   const box = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.105, 0.105), [side, side, faceMaterial(block, 'top', opacity), faceMaterial(block, 'bottom', opacity), side, side]);
   g.add(ink(box, 1.08));
-  return { group: g, pose: { pos: [0.004, 0.112, -0.03], rot: [0.12, 0.62, 0] } };
+  return { group: g, pose: { pos: [0.004, 0.108, -0.052], rot: [0.12, 0.62, 0] } };
 }
 
 function bakeScale(geo, x, y, z) { geo.scale(x, y, z); return geo; }
@@ -148,7 +227,7 @@ function flower(block) {
   }
   const heart = block.key === 'flower_yellow' ? '#b8742f' : '#f2c94c';
   part(bloom, new THREE.SphereGeometry(0.01, 10, 8), paint(heart), [0, 0.006, 0]);
-  return { group: g, pose: { pos: [0.0, 0.07, -0.02], rot: [0.05, 0.5, -0.1] } };
+  return { group: g, pose: { pos: [0.0, 0.048, -0.034], rot: [0.05, 0.5, -0.1] } };
 }
 
 function tallGrass(block) {
@@ -164,7 +243,7 @@ function tallGrass(block) {
     const a = (i / 6) * Math.PI * 2;
     part(g, geo, paint('#' + c.getHexString()), [Math.cos(a) * 0.012, 0, Math.sin(a) * 0.012], [Math.sin(a) * 0.35, -a, Math.cos(a) * 0.35], 1.12);
   }
-  return { group: g, pose: { pos: [0.0, 0.07, -0.02], rot: [0.05, 0.5, -0.1] } };
+  return { group: g, pose: { pos: [0.0, 0.048, -0.034], rot: [0.05, 0.5, -0.1] } };
 }
 
 function torch(block) {
@@ -172,7 +251,7 @@ function torch(block) {
   part(g, roundedBox(0.022, 0.15, 0.022, 0.008, 3), paint(block.colors.side), [0, 0.04, 0]);
   part(g, roundedBox(0.03, 0.03, 0.03, 0.01, 3), paint(block.accent, { glow: 1.1 }), [0, 0.125, 0]);
   part(g, bakeScale(new THREE.SphereGeometry(0.013, 10, 8), 1, 1.6, 1), paint('#fff4c4', { glow: 2.2, glowColor: '#ffe08a' }), [0, 0.155, 0], [0, 0, 0], null);
-  return { group: g, pose: { pos: [0.0, 0.06, -0.02], rot: [-0.35, 0.3, 0.25] }, light: { color: '#ffc46b', at: [0, 0.16, 0], power: 1 } };
+  return { group: g, pose: { pos: [0.0, 0.058, -0.034], rot: [-0.35, 0.3, 0.25] }, light: { color: '#ffc46b', at: [0, 0.16, 0], power: 1 } };
 }
 
 function lantern(block) {
@@ -184,7 +263,7 @@ function lantern(block) {
   part(g, roundedBox(0.066, 0.014, 0.066, 0.005, 2), frame, [0, 0.083, 0]);
   part(g, roundedBox(0.028, 0.012, 0.028, 0.005, 2), frame, [0, 0.095, 0]);
   part(g, new THREE.TorusGeometry(0.017, 0.0035, 6, 18, Math.PI), frame, [0, 0.1, 0]);
-  return { group: g, pose: { pos: [0.004, 0.09, -0.03], rot: [0.08, 0.55, 0] }, light: { color: '#ffcf7a', at: [0, 0.045, 0], power: 1.3 } };
+  return { group: g, pose: { pos: [0.004, 0.064, -0.03], rot: [0.08, 0.55, 0] }, light: { color: '#ffcf7a', at: [0, 0.045, 0], power: 1.3 } };
 }
 
 // A little sign: a plank board on a post, painted with the sign's own plank pattern.
@@ -192,7 +271,7 @@ function sign(block) {
   const g = new THREE.Group();
   part(g, roundedBox(0.016, 0.085, 0.016, 0.006, 3), paint(block.accent || '#8c6a4c'), [0, 0.04, 0]);
   part(g, roundedBox(0.115, 0.072, 0.014, 0.006, 3), faceMaterial(block, 'side', 1), [0, 0.11, 0]);
-  return { group: g, pose: { pos: [0.0, 0.06, -0.02], rot: [-0.08, 0.45, -0.06] } };
+  return { group: g, pose: { pos: [0.0, 0.046, -0.034], rot: [-0.08, 0.45, -0.06] } };
 }
 
 function blockModel(block) {
@@ -220,7 +299,7 @@ function tool(type, material) {
     part(g, roundedBox(0.007, 0.17, 0.0135, 0.003, 2), dark, [0, 0.155, 0], [0, 0, 0], null);
     return { group: g, grip: 0 };
   }
-  part(g, roundedBox(0.024, 0.31, 0.024, 0.01, 3), wood, [0, 0.07, 0]);
+  part(g, roundedBox(0.024, 0.245, 0.024, 0.01, 3), wood, [0, 0.1025, 0]);
   if (type === 'pickaxe') {
     part(g, roundedBox(0.046, 0.046, 0.036, 0.012, 3), head, [0, 0.205, 0]);
     for (const s of [-1, 1]) {
@@ -270,12 +349,12 @@ function material(key) {
     case 'stick':
       part(g, roundedBox(0.018, 0.2, 0.018, 0.007, 3), paint(HANDLE), [0, 0.06, 0], [0, 0, 0.2]);
       part(g, roundedBox(0.011, 0.05, 0.011, 0.005, 2), paint(HANDLE), [0.012, 0.08, 0], [0, 0, -0.6]);
-      return { group: g, pose: { pos: [0.0, 0.05, -0.02], rot: [-0.3, 0.3, 0.25] } };
+      return { group: g, pose: { pos: [0.0, 0.05, -0.034], rot: [-0.3, 0.3, 0.25] } };
     case 'diamond': {
       const pts = [[0, -0.034], [0.04, 0.004], [0.028, 0.02], [0, 0.02]].map(([x, y]) => new THREE.Vector2(x, y));
       const geo = new THREE.LatheGeometry(pts, 8);
       geo.computeVertexNormals();
-      add(new THREE.Mesh(geo, paint('#7fe3e6', { rough: 0.3, glow: 0.25, flat: true })), [0, 0.045, 0], [0.5, 0.4, 0.2], 1.09);
+      add(new THREE.Mesh(geo, paint('#7fe3e6', { rough: 0.3, glow: 0.25, flat: true })), [0, 0.034, 0], [0.5, 0.4, 0.2], 1.09);
       break;
     }
     case 'leather': {
@@ -290,14 +369,14 @@ function material(key) {
         if (v.x > 0) { const a = Math.min(1, v.x / 0.05) * 0.7; p.setXYZ(i, v.x * Math.cos(a), v.y, v.z + v.x * Math.sin(a)); }
       }
       geo.computeVertexNormals(); geo.center();
-      add(new THREE.Mesh(geo, paint('#a86b42')), [0, 0.04, 0], [-1.1, 0.2, 0.1], 1.06);
+      add(new THREE.Mesh(geo, paint('#a86b42')), [0, 0.024, 0], [-1.1, 0.2, 0.1], 1.06);
       break;
     }
     default:
       return null;
   }
   g.scale.setScalar(1.25);
-  return { group: g, pose: { pos: [0.004, 0.075, -0.03], rot: [0.12, 0.62, 0] } };
+  return { group: g, pose: { pos: [0.004, 0.06, -0.03], rot: [0.12, 0.62, 0] } };
 }
 
 // Anything else (a new item no model knows yet): its satchel icon on a little card.
@@ -310,11 +389,15 @@ function iconCard(game, key) {
   const mat = displayOut(new THREE.MeshBasicMaterial({ map: canvasTexture(canvas, false), transparent: true, side: THREE.DoubleSide, depthWrite: false }), false);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.12), mat);
   g.add(m);
-  return { group: g, pose: { pos: [0.0, 0.11, -0.03], rot: [0, 0.3, 0] } };
+  return { group: g, pose: { pos: [0.0, 0.1, -0.034], rot: [0, 0.3, 0] } };
 }
 
-// Handle up, left and away from the eye, the broad side of the head turned towards the camera.
+// Handle up, left and away from the eye, the broad side of the head turned towards the camera. The fist
+// closes round the handle, which comes out behind its knuckles.
 const TOOL_POSE = { pos: [0, -0.02, -0.012], rot: [-0.42, -0.08, 0.52] };
+// A sword is held higher, so its guard rests on the fist instead of hiding inside it, and leans further
+// away, so its point is no nearer the middle of the view than it ever was.
+const SWORD_POSE = { pos: [-0.015, 0.04, -0.035], rot: [-0.85, -0.1, 0.45] };
 
 export function buildHeld(game, key) {
   if (!key) return null;
@@ -324,6 +407,6 @@ export function buildHeld(game, key) {
   const it = items && items.get ? items.get(key) : null;
   const m = TOOL_RE.exec(key);
   const t = it && it.tool ? { type: it.tool.type, material: it.tool.material } : m ? { type: m[2], material: m[1] } : null;
-  if (t && TIER_COLORS[t.material]) return { group: tool(t.type, t.material).group, pose: TOOL_POSE, tool: t.type };
+  if (t && TIER_COLORS[t.material]) return { group: tool(t.type, t.material).group, pose: t.type === 'sword' ? SWORD_POSE : TOOL_POSE, tool: t.type };
   return material(key) || iconCard(game, key);
 }

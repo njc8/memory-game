@@ -1,0 +1,50 @@
+# Publishes the game to GitHub Pages from main. The game has no build step: this copies its static files
+# (index.html, src/, styles/, vendor/ and anything else the page loads) and leaves out what is not part of the
+# page: the tests, the docs, the prototypes, the agents' notes, and the server's code (relay/, server/), which
+# runs on Render (render.yaml).
+# Needs Settings > Pages > Build and deployment > Source: "GitHub Actions" (once).
+name: Deploy the game to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gather the page's files
+        run: |
+          mkdir -p _site
+          rsync -a ./ _site/ \
+            --exclude '.*' --exclude '_site' --exclude 'node_modules' \
+            --exclude 'tests' --exclude 'docs' --exclude 'prototypes' --exclude 'relay' --exclude 'server' \
+            --exclude 'package.json' --exclude 'package-lock.json' --exclude 'render.yaml' --exclude '*.md'
+          test -f _site/index.html
+          test -f _site/src/main.js
+          test -f _site/vendor/three.module.js
+          find _site -maxdepth 1 | sort
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

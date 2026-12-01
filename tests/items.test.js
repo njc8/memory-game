@@ -96,8 +96,11 @@ test('an oak log then oak planks remembers the whole woodworking group', () => {
   assert.ok(sources.includes('oak_log:block'));
   assert.ok(sources.includes('oak_planks:craft'));
   assert.ok(sources.includes('wood_pickaxe:group'));
-  // Group items are remembered, not packed: only the log and the planks are in the satchel.
-  assert.deepEqual(player.inventory.slots.filter(Boolean), ['oak_log', 'oak_planks']);
+  // Group items are remembered, not packed: only the log and the planks are in the satchel. The gathered
+  // log passed over the empty hand; the planks you made came to it.
+  assert.deepEqual(player.inventory.slots.slice(0, 3), ['oak_planks', 'oak_log', null]);
+  assert.equal(player.inventory.held(), 'oak_planks', 'what you make is in your hand');
+  assert.ok(events.some(([t]) => t === 'inventory:changed'));
   // Crafting something already remembered does nothing.
   assert.equal(memories.craft(player, 'oak_planks'), false);
 });
@@ -143,12 +146,13 @@ test('collect adds new memories to the satchel once, and leaves let-go slots emp
   const { player, memories, events } = setup();
   const learned = memories.collect(player, BLOCK.stone.drops, { source: 'block' });
   assert.deepEqual(learned.slice(0, 2), ['stone', 'cobblestone']);
-  assert.deepEqual(player.inventory.slots.slice(0, 3), ['stone', 'cobblestone', null]);
+  assert.deepEqual(player.inventory.slots.slice(0, 4), [null, 'stone', 'cobblestone', null], 'gathered things pass over the empty hand');
+  assert.equal(player.inventory.held(), null);
   assert.equal(memories.state(player, 'stone_pickaxe'), 'unlocked', 'cobblestone brings back stoneworking');
   assert.equal(events.filter(([t]) => t === 'inventory:changed').length, 1, 'one inventory:changed per collect');
   memories.collect(player, BLOCK.stone.drops);
   assert.deepEqual(player.inventory.slots.filter(Boolean), ['stone', 'cobblestone'], 'no duplicates');
-  player.inventory.remove(0);                       // let the stone go
+  player.inventory.remove(1);                       // let the stone go
   const before = events.length;
   memories.collect(player, BLOCK.stone.drops);
   assert.equal(player.inventory.has('stone'), false, 'a let-go item does not come back by itself');
@@ -267,13 +271,15 @@ test('a bookshelf needs oak planks and leather', () => {
   assert.equal(memories.state(player, 'bookshelf'), 'craftable');
 });
 
-test('inventory add fills the hotbar first, then the satchel, then reports full', () => {
+test('inventory add fills the hotbar first, then the satchel, never an empty hand, then reports full', () => {
   const inv = createInventory();
   assert.equal(inv.slots.length, 36);
   assert.equal(inv.held(), null);
   const all = keys();
-  for (let i = 0; i < 36; i++) assert.equal(inv.add(all[i]), i);
-  assert.equal(inv.add(all[3]), 3, 'already carried: its slot, no duplicate');
+  for (let i = 0; i < 35; i++) assert.equal(inv.add(all[i]), i + 1, 'the empty hand (slot 0) is passed over');
+  assert.equal(inv.held(), null, 'the hand that punched the first tree can punch the next');
+  assert.equal(inv.add(all[35]), 0, 'the hand takes it only when nothing else is free');
+  assert.equal(inv.add(all[3]), 4, 'already carried: its slot, no duplicate');
   assert.equal(inv.add(all[40]), -1, 'full');
   inv.remove(4);
   assert.equal(inv.add(all[40]), 4);
@@ -281,6 +287,46 @@ test('inventory add fills the hotbar first, then the satchel, then reports full'
   inv.remove(2);
   assert.equal(inv.add(all[41]), 2, 'hotbar gap before satchel gap');
   assert.equal(inv.add(all[42]), 20);
+  // the hand is whichever slot is selected, and only while it is empty
+  const b = createInventory();
+  b.selected = 2;
+  assert.deepEqual([b.add(all[0]), b.add(all[1]), b.add(all[2])], [0, 1, 3]);
+  b.set(2, all[3]);
+  b.remove(1);
+  assert.equal(b.add(all[4]), 1, 'a hand that holds something is no reason to skip anything');
+});
+
+test('toHand brings a thing to hand: selected where it is, else into the hand, else beside it', () => {
+  const all = keys();
+  const inv = createInventory();
+  assert.equal(inv.toHand(all[0]), 0, 'an empty hand takes it');
+  assert.equal(inv.held(), all[0]);
+  assert.equal(inv.toHand(all[1]), 1, 'a full hand: the next free hotbar slot, and that is selected');
+  assert.equal(inv.selected, 1);
+  assert.equal(inv.toHand(all[0]), 0, 'already in the hotbar: just selected');
+  assert.equal(inv.selected, 0);
+  inv.set(20, all[2]);
+  inv.selected = 4;
+  assert.equal(inv.toHand(all[2]), 4, 'from the satchel into the empty hand');
+  assert.equal(inv.get(20), null);
+  // a full hotbar: the hand's own thing moves to the satchel
+  const full = createInventory();
+  for (let i = 0; i < 9; i++) full.set(i, all[i]);
+  full.selected = 3;
+  assert.equal(full.toHand(all[10]), 3);
+  assert.equal(full.held(), all[10]);
+  assert.equal(full.get(9), all[3], 'what the hand held is in the first free satchel slot');
+  // ... and a thing from the satchel changes places with it
+  full.set(30, all[11]);
+  assert.equal(full.toHand(all[11]), 3);
+  assert.equal(full.get(30), all[10]);
+  // nothing free at all and not carried: no change
+  const packed = createInventory();
+  for (let i = 0; i < 36; i++) packed.set(i, all[i]);
+  const before = packed.slots.join('|');
+  assert.equal(packed.toHand(all[40]), -1);
+  assert.equal(packed.slots.join('|'), before);
+  assert.equal(inv.toHand(null), -1);
 });
 
 test('inventory set moves or swaps, never duplicates', () => {
@@ -302,7 +348,7 @@ test('inventory set moves or swaps, never duplicates', () => {
 
 test('inventory round-trips through JSON and repairs damaged saves', () => {
   const inv = createInventory();
-  inv.add('oak_log'); inv.add('torch'); inv.selected = 1;
+  inv.add('oak_log'); inv.add('torch'); inv.selected = 2;
   const copy = createInventory();
   copy.fromJSON(JSON.parse(JSON.stringify(inv.toJSON())));
   assert.deepEqual(copy.toJSON(), inv.toJSON());

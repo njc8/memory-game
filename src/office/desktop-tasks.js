@@ -1,58 +1,33 @@
-// The six useless tasks on the grey computer. Lane D.
+// The useless tasks on the grey computer. Lane D.
 //
 // Each factory makes one round of one task: makeTask(name, ctx) -> { name, el, update(dt), key(e), cancel(), destroy() }
 // plus the hooks an interruption needs (inbox.arrive(), sheet.paint() and sheet.gridRect(), sync.rewind()).
 // cancel() lets go of whatever the pointer holds (a file mid-drag): the desktop calls it when input stops
 // reaching the tasks, and before destroy() when the task goes away.
-// ctx: { round, stage, play(name), done(message), toLocal(clientX, clientY), screen, inputOK() }.
+// ctx: { round, stage, play(name), done(message), toLocal(clientX, clientY), screen, inputOK(), tell(event, payload) }
+// (tell emits on game.bus: the print dialog's Print button says desktop:print).
 // A task calls ctx.done(message) once when it is finished; the desktop then brings the next one.
-// Every task is a real interaction that takes 10 to 20 seconds and asks nothing clever of you.
+// Every task is a real interaction that takes 10 to 20 seconds and asks nothing clever of you, except the
+// two errands ('print', 'shred'): print has one button (Print) and both end when the desktop is told the
+// errand was done in the room (finished(), which the desktop calls from finishTask).
+// No task takes the keys W, A, S, D or Space: at the desk those stand you up (lane C's walker).
 import { h } from '../ui/hud-dom.js';
 import * as T from './desktop-words.js';
-import { CHROME_SVG, CHECK_SVG, ICON_SVG, TILE_SVG, fileSvg, pixelColour } from './desktop-art.js';
+import { CHECK_SVG, ICON_SVG, TILE_SVG, fileSvg, pixelColour } from './desktop-art.js';
+import { breakable, wait, osWindow, chrome, shake, statusLine, localRect } from './desktop-kit.js';
 import { trackPress } from '../ui/press.js';
+import { CHORES_A } from './chores-a.js';
+import { CHORES_B } from './chores-b.js';
 
-// A file name that may wrap only after an underscore or before its extension (never mid-word).
-export function breakable(name) {
-  const f = document.createDocumentFragment();
-  String(name).split(/(?<=_)|(?=\.[a-z]+$)/i).forEach((part, i) => { if (i) f.append(document.createElement('wbr')); f.append(part); });
-  return f;
-}
-
-const wait = s => new Promise(r => setTimeout(r, s * 1000));
-
-// An ordinary window of the grey OS: a title bar (with buttons that do nothing) and a body. Sizes live in
-// office.css (one place for the page's layout); w and hgt are optional overrides.
-export function osWindow(cls, title, w, hgt) {
-  const body = h('div.dk-win-body');
-  const el = h('section.dk-win.' + cls, { role: 'dialog', 'aria-label': title },
-    h('header.dk-win-bar', null, h('span.dk-win-title', null, title), chrome()), body);
-  if (w) el.style.width = w + 'px';
-  if (hgt) el.style.height = hgt + 'px';
-  return { el, body };
-}
-export function chrome(closeEl) {
-  return h('span.dk-chrome', { 'aria-hidden': closeEl ? null : 'true' },
-    h('i.dk-cb', { html: CHROME_SVG.min }), h('i.dk-cb', { html: CHROME_SVG.max }), closeEl || h('i.dk-cb', { html: CHROME_SVG.close }));
-}
-const shake = el => { try { el.animate([{ transform: 'none' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(-2px)' }, { transform: 'none' }], { duration: 320, easing: 'ease-out' }); } catch (e) { /* no shake */ } };
-// A status line at the foot of a window that says one thing at a time.
-function statusLine() {
-  const el = h('div.dk-status', { role: 'status', 'aria-live': 'polite' });
-  let timer = 0;
-  return {
-    el,
-    say(text, { keep = false, kind = '' } = {}) {
-      clearTimeout(timer);
-      el.textContent = text; el.dataset.kind = kind;
-      if (!keep && text) timer = setTimeout(() => { el.textContent = ''; el.dataset.kind = ''; }, 2600);
-    },
-    stop() { clearTimeout(timer); },
-  };
-}
+// The grey OS's building blocks live in desktop-kit.js; desktop.js still reads these from here.
+export { breakable, osWindow, chrome, localRect };
 
 export function makeTask(name, ctx) {
-  const make = { inbox: makeInbox, sheet: makeSheet, files: makeFiles, approve: makeApprove, sync: makeSync, captcha: makeCaptcha }[name];
+  const make = {
+    ...CHORES_A, ...CHORES_B,
+    inbox: makeInbox, sheet: makeSheet, files: makeFiles, restore: c => makeFiles(c, true), approve: makeApprove, sync: makeSync, captcha: makeCaptcha,
+    print: c => makeErrand(c, T.PRINT, 'printer'), shred: c => makeErrand(c, T.SHRED, 'shredder'),
+  }[name];
   if (!make) throw new Error('no task ' + name);
   const t = make(ctx);
   t.name = name;
@@ -166,7 +141,8 @@ function makeSheet(ctx) {
     key(e) {
       if (painting) return false;
       const k = e.key;
-      if (k.length === 1 && /[0-9a-z.,\-+=%]/i.test(k) && !e.metaKey && !e.ctrlKey) { type(k, true); return true; }
+      // digits and signs only: the letters are not the spreadsheet's (W A S D stand you up)
+      if (k.length === 1 && /[0-9.,\-+=%]/.test(k) && !e.metaKey && !e.ctrlKey) { type(k, true); return true; }
       if (k === 'Backspace' || k === 'Delete') { cells[sel.r][sel.c].textContent = ''; formula.textContent = ''; return true; }
       if (k === 'Enter' || k === 'ArrowDown') { select(sel.r + 1, sel.c); return true; }
       if (k === 'ArrowUp') { select(sel.r - 1, sel.c); return true; }
@@ -206,15 +182,19 @@ function makeSheet(ctx) {
 }
 
 // ---------------------------------------------------------------- 3. drag the FINAL files into Archive
-function makeFiles(ctx) {
-  const { el, body } = osWindow('dk-files', T.FILES_TITLE);
-  const { finals, others } = T.filesRound(ctx.round);
+// ... and 3b, `restore`: an email asks for them back, so the same three files are dragged out of Archive
+// into the folder they came from. The same window, the other way round.
+function makeFiles(ctx, restore = false) {
+  const { el, body } = osWindow(restore ? 'dk-files.dk-restore' : 'dk-files', T.FILES_TITLE);
+  const words = restore ? T.RESTORE : T.FILES;
+  const { finals, others } = restore ? T.restoreRound(ctx.round) : T.filesRound(ctx.round);
   const count = h('span.dk-arch-count');
-  const archive = h('div.dk-archive', { role: 'button', 'aria-label': T.FILES_ARCHIVE },
-    h('i.dk-arch-icon', { html: ICON_SVG.folder }), h('span.dk-arch-name', null, T.FILES_ARCHIVE), count);
+  const archive = h('div.dk-archive', { role: 'button', 'aria-label': words.target },
+    h('i.dk-arch-icon', { html: ICON_SVG.folder }), h('span.dk-arch-name', null, words.target), count);
   const area = h('div.dk-file-area');
   const status = statusLine();
-  body.append(h('div.dk-tools', null, h('span.dk-path', null, T.FILES_PATH), h('span.dk-hint', null, T.FILES_HINT)),
+  if (restore) body.append(h('div.dk-ask', null, h('i.dk-ask-icon', { html: ICON_SVG.mail }), h('strong.dk-ask-from', null, words.from), h('span.dk-ask-text', null, words.ask)));
+  body.append(h('div.dk-tools', null, h('span.dk-path', null, words.path), h('span.dk-hint', null, words.hint)),
     h('div.dk-file-main', null, area, archive), status.el);
   let filed = 0, finished = false, picked = null;
   const setCount = () => { count.textContent = filed ? filed + (filed === 1 ? ' item' : ' items') : 'Empty'; };
@@ -230,13 +210,13 @@ function makeFiles(ctx) {
   });
   const isFinal = f => finals.includes(f.dataset.name);
   function fileIt(f) {
-    if (!isFinal(f)) { status.say(T.FILES_WRONG); shake(archive); ctx.play('office:click'); return false; }
+    if (!isFinal(f)) { status.say(words.wrong); shake(archive); ctx.play('office:click'); return false; }
     f.classList.add('is-filed');
     f.classList.remove('is-picked');
     filed++; setCount();
     archive.classList.remove('is-bump'); void archive.offsetWidth; archive.classList.add('is-bump');
     ctx.play('office:click');
-    if (filed >= finals.length && !finished) { finished = true; status.say(T.FILES_DONE, { keep: true }); ctx.done(T.FILES_DONE); }
+    if (filed >= finals.length && !finished) { finished = true; status.say(words.done, { keep: true }); ctx.done(words.done); }
     return true;
   }
   // Drag with the pointer; a click without moving picks the file up, and a click on Archive files it.
@@ -299,6 +279,42 @@ function makeFiles(ctx) {
   };
 }
 
+// ---------------------------------------------------------------- the errands: print the report, shred the report
+// 'print' is a print dialog: the document, the printer, Copies 1 and a Print button. Print (only from the
+// chair, ctx.inputOK) says where the job went and tells the room (ctx.tell('desktop:print'): the errand
+// module puts the job at the printer); `sent` says it has been. 'shred' has nothing to click: it says where
+// to take the printout. Both end only in the room: finished() is what the desktop calls from finishTask once
+// the errand module has collected or shredded the page.
+function makeErrand(ctx, words, icon) {
+  const { el, body } = osWindow('dk-errand', words.title);
+  const status = h('dd.dk-errand-status', { role: 'status', 'aria-live': 'polite' }, words.status);
+  const rows = [h('dt', null, words.whereLabel), h('dd', null, words.where)];
+  if (words.copies) rows.push(h('dt', null, words.copiesLabel), h('dd', null, words.copies));
+  rows.push(h('dt', null, T.ERRAND_STATUS), status);
+  body.append(
+    h('div.dk-sync-top', null, h('i.dk-sync-icon', { html: ICON_SVG[icon] }), h('div.dk-sync-words', null, h('strong', null, words.head), h('span.dk-sync-text', null, words.file))),
+    h('dl.dk-errand-rows', null, ...rows));
+  let sent = false;
+  if (words.button) {
+    const go = h('button.dk-btn.is-main.dk-errand-go', { type: 'button' }, words.button);
+    go.addEventListener('click', () => {
+      if (!ctx.inputOK() || sent) return;
+      ctx.play('office:click');
+      sent = true;
+      status.textContent = words.sent;
+      go.disabled = true;
+      el.classList.add('is-sent');
+      if (typeof ctx.tell === 'function') ctx.tell('desktop:print', { file: T.REPORT });
+    });
+    body.append(h('div.dk-errand-end', null, h('p.dk-errand-foot', null, words.foot), go));
+  } else body.append(h('p.dk-errand-foot', null, words.foot));
+  return {
+    el, errand: true, message: words.done,
+    get sent() { return sent; },
+    finished() { status.textContent = words.done; el.classList.add('is-done'); },
+  };
+}
+
 // ---------------------------------------------------------------- 4. approve a request to approve a request
 function makeApprove(ctx) {
   const data = T.approveRound(ctx.round);
@@ -349,12 +365,14 @@ function makeSync(ctx) {
     h('p.dk-sync-wait', null, T.SYNC_WAIT));
   let t = 0, p = 0, shown = -1, finished = false, rewinding = null, cancelTimer = 0;
   const bar = body.querySelector('.dk-progress');
+  // Below zero the fill grows the other way, out of the start of its track and out of the window.
   function draw(v, words) {
     if (Math.abs(v - shown) > 0.0015) {
+      if (v < 0 && shown >= 0) el.classList.add('is-below');
       shown = v;
       fill.style.transform = 'scaleX(' + v.toFixed(4) + ')';
       pct.textContent = T.syncPercent(v);
-      bar.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+      bar.setAttribute('aria-valuenow', String(Math.max(0, Math.round(v * 100))));
     }
     if (text.textContent !== words) text.textContent = words;
   }
@@ -370,12 +388,15 @@ function makeSync(ctx) {
     el,
     update(dt) {
       if (rewinding) {
-        // The bar runs backwards to zero, slowly at first, and the words go quiet.
+        // The bar runs backwards to zero, slowly at first, and the words go quiet. Asked to, it does not
+        // stop there: it keeps going below zero for as long as the window is up.
         rewinding.t += dt;
         const k = Math.min(1, rewinding.t / rewinding.d), e = k * k * (3 - 2 * k);
         p = rewinding.from * (1 - e);
+        if (k >= 1 && rewinding.below) p = Math.max(-0.99, -T.SYNC_BELOW_RATE * (rewinding.t - rewinding.d));
         draw(p, '');
-        if (k >= 1) { const done = rewinding.resolve; rewinding = null; done(); }
+        if (k >= 1 && rewinding.resolve) { const done = rewinding.resolve; rewinding.resolve = null; done(); }
+        if (k >= 1 && !rewinding.below) rewinding = null;
         return;
       }
       if (finished) return;
@@ -385,15 +406,17 @@ function makeSync(ctx) {
       draw(p, s.text);
       if (s.done) { finished = true; cancel.disabled = true; ctx.done(T.SYNC_DONE); }
     },
-    rewind(seconds = 3.2) {
+    // Resolves when the bar reaches zero. With {below: true} it carries on down from there.
+    rewind(seconds = 3.2, { below = false } = {}) {
       finished = true; cancel.disabled = true;
       // a bar that has barely started fills a little first, so there is something to lose
       const from = Math.max(p, 0.86);
       draw(from, '');
-      return new Promise(resolve => { rewinding = { t: 0, d: seconds, from, resolve }; });
+      if (rewinding && rewinding.resolve) rewinding.resolve();
+      return new Promise(resolve => { rewinding = { t: 0, d: seconds, from, resolve, below }; });
     },
     get progress() { return p; },
-    destroy() { clearTimeout(cancelTimer); if (rewinding) { const r = rewinding.resolve; rewinding = null; r(); } },
+    destroy() { clearTimeout(cancelTimer); if (rewinding) { const r = rewinding.resolve; rewinding = null; if (r) r(); } },
   };
 }
 
@@ -431,11 +454,4 @@ function makeCaptcha(ctx) {
     deal();
   });
   return { el, get tiles() { return tiles; }, destroy() { status.stop(); } };
-}
-
-// The layout rectangle of `el` in page coordinates of `screen` (offsets ignore the fit transform).
-export function localRect(el, screen) {
-  let x = 0, y = 0, n = el;
-  while (n && n !== screen) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
-  return { x, y, w: el.offsetWidth, h: el.offsetHeight };
 }

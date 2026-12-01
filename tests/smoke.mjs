@@ -60,6 +60,9 @@ try {
     args: ['--ignore-gpu-blocklist', '--enable-webgl', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
   });
   const page = await browser.newPage();
+  // A smoke page never takes the pointer lock: a hidden Chrome that is granted one grabs the real cursor of
+  // whoever is using this Mac. Without the method the game plays in drag-look (src/player/input.js).
+  await page.evaluateOnNewDocument(() => { delete Element.prototype.requestPointerLock; });
   const logs = [];
   page.on('console', m => { const t = m.type(); if (t === 'error' || t === 'warning') logs.push(t + ': ' + m.text().slice(0, 800)); });
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
@@ -80,6 +83,7 @@ try {
     await page.exposeFunction('__shot', async name => { if (out) await page.screenshot({ path: path.join(out, String(name) + '.png') }); return true; });
     // Trusted input (real CDP events: they take pointer capture, unlike a PointerEvent built in the page):
     //   await __input('move', x, y, steps?)   await __input('down' | 'up', button?)
+    //   await __input('keydown' | 'keyup', code)   a real key, by its code ('KeyW', 'Space', 'Escape')
     //   await __input('blur')                 another tab takes focus (a real window blur)
     //   await __input('focus')                this tab takes it back
     let other = null;
@@ -87,6 +91,8 @@ try {
       if (action === 'move') await page.mouse.move(Number(a), Number(b), { steps: Number(c) || 1 });
       else if (action === 'down') await page.mouse.down({ button: a || 'left' });
       else if (action === 'up') await page.mouse.up({ button: a || 'left' });
+      else if (action === 'keydown') await page.keyboard.down(String(a));
+      else if (action === 'keyup') await page.keyboard.up(String(a));
       else if (action === 'blur') { other = other || await browser.newPage(); await other.bringToFront(); }
       else if (action === 'focus') await page.bringToFront();
       else throw new Error('__input: no action ' + action);

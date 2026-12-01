@@ -1,7 +1,9 @@
 // Creature decisions. Pure JS: reads the world and a list of players, writes plain fields on the entity
 // (moveX/moveZ/moveSpeed, faceYaw, lookAt, state) and returns actions for the manager to carry out
-// ({attack: playerId} or {shoot: playerId}). No pathfinding: steer toward a goal, try a few detour
-// angles when the ground ahead is a wall, a drop of more than 3 or water deeper than 1.
+// ({attack: playerId, dir?}, {shoot: playerId} or {leap: velocity}). No pathfinding: steer toward a goal,
+// try a few detour angles when the ground ahead is a wall, a drop of more than 3 or water deeper than 1.
+// ({burst: true} is a blot going off.) Two numbers here are for the eye (view.js draws them): e.leap, 0..1
+// while a spider crouches and 1 from the jump until it lands, and e.swell, 0..1 as a blot swells.
 import { BLOCKS, WATER } from '../world/blocks.js';
 
 const TAU = Math.PI * 2;
@@ -155,6 +157,13 @@ function thinkZombie(e, T, ctx) {
   return null;
 }
 
+// Sidestep round a target that lies along (dx, dz), swapping sides every few seconds or when the way is shut.
+function circle(e, ctx, dx, dz, speed) {
+  e.strafeT = (e.strafeT || 0) - ctx.dt;
+  if (e.strafeT <= 0 || !e.strafe) { e.strafe = ctx.rand() < 0.5 ? -1 : 1; e.strafeT = between(ctx.rand, 2, 4); }
+  if (!steer(e, ctx.world, -dz * e.strafe, dx * e.strafe, speed, false)) { e.strafe = -e.strafe; e.moveSpeed = 0; }
+}
+
 function thinkSkeleton(e, T, ctx) {
   const p = e.body.pos, { rand, dt } = ctx;
   e.cool = (e.cool == null ? 1.2 : e.cool) - dt;
@@ -172,11 +181,7 @@ function thinkSkeleton(e, T, ctx) {
   const [lo, hi] = T.keep;
   if (d < lo) steer(e, ctx.world, -dx, -dz, T.chase);
   else if (d > hi) steer(e, ctx.world, dx, dz, T.chase);
-  else {
-    e.strafeT = (e.strafeT || 0) - dt;
-    if (e.strafeT <= 0 || !e.strafe) { e.strafe = rand() < 0.5 ? -1 : 1; e.strafeT = between(rand, 2, 4); }
-    if (!steer(e, ctx.world, -dz * e.strafe, dx * e.strafe, 0.9, false)) { e.strafe = -e.strafe; e.moveSpeed = 0; }
-  }
+  else circle(e, ctx, dx, dz, 0.9);
   e.aim = e.cool < 0.7 ? 1 : 0;
   if (e.cool <= 0) {
     if (ctx.los(e, t)) { e.cool = T.shootEvery * between(rand, 0.9, 1.1); return { shoot: t.id }; }
@@ -185,11 +190,142 @@ function thinkSkeleton(e, T, ctx) {
   return null;
 }
 
-// One decision step. ctx: { world, players: [{id, x, y, z, eyeY, dead}], rand, dt, los(e, player) }.
+// ---------------------------------------------------------------- the spider
+const LEAP_CLIMB = 2.5;      // it will not leap at someone more than this far above or below it
+const LEAP_SINK = 4;         // e.leap falls back at this rate once it has landed (a quarter of a second)
+
+// The velocity that carries a body from `from` to `to` (feet positions) in one arc under gravity g, flown
+// at about T.leapSpeed along the ground: never shorter than 0.3 s, so a short hop still has an arc, and a
+// little longer uphill, so it comes down onto a ledge and not into its side. dt is the frame step of the
+// physics that will fly it (it takes gravity off before it moves, which costs half a step of height).
+export function leapVelocity(from, to, T, g, dt = 0) {
+  const dx = to.x - from.x, dz = to.z - from.z, dy = to.y - from.y;
+  const t = Math.max(0.3, Math.hypot(dx, dz) / T.leapSpeed) + 0.1 * Math.max(0, dy);
+  return { x: dx / t, y: dy / t + 0.5 * g * (t + dt), z: dz / t, t };
+}
+
+// Down from a leap: a hit if someone is within reach of where it landed, then a breath before the next one.
+function landSpider(e, T, ctx) {
+  const p = e.body.pos;
+  e.state = 'chase'; e.moveSpeed = 0; e.leapCool = T.leapEvery;
+  const near = nearestPlayer(e, ctx.players, T.reach + 2);
+  if (!near || Math.hypot(near.p.x - p.x, near.p.z - p.z) > T.reach || Math.abs(near.p.y - p.y) >= 1.6) return null;
+  return { attack: near.p.id, dir: { x: e.moveX, z: e.moveZ } };
+}
+
+function thinkSpider(e, T, ctx) {
+  const p = e.body.pos, { dt } = ctx;
+  e.leapCool = Math.max(0, (e.leapCool || 0) - dt);
+  if (e.state === 'leap') {
+    // in the air it only flies: the manager keeps the launch velocity (moveX, moveZ, moveSpeed) until it lands
+    e.leapT += dt;
+    e.leap = 1;
+    return ((e.body.onGround || e.body.inWater) && e.leapT > 0.1) || e.leapT > 2.5 ? landSpider(e, T, ctx) : null;
+  }
+  const near = nearestPlayer(e, ctx.players, T.sense);
+  if (!near) {
+    if (e.state === 'chase' || e.state === 'crouch') setState(e, 'idle', 1);
+    e.leap = Math.max(0, (e.leap || 0) - dt * LEAP_SINK);
+    e.target = null; e.lookAt = null;
+    amble(e, T, ctx, null);
+    return null;
+  }
+  const t = near.p, dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz), dy = t.y - p.y;
+  const [lo, hi] = T.leapFrom;
+  e.target = t.id; e.lookAt = t;
+  e.faceYaw = yawTo(dx, dz);
+  if (e.state === 'crouch') {
+    e.moveSpeed = 0;
+    e.stateT -= dt;
+    e.leap = Math.max(0, Math.min(1, 1 - e.stateT / T.crouch));
+    if (e.stateT > 0) return null;
+    // it springs at where you are standing now, if you are still there to spring at
+    if (d <= hi + 2 && Math.abs(dy) <= LEAP_CLIMB && ctx.los(e, t)) {
+      const v = leapVelocity(p, t, T, ctx.gravity ?? 26, dt), vh = Math.hypot(v.x, v.z);
+      e.state = 'leap'; e.leapT = 0; e.leap = 1;
+      e.moveX = vh > 1e-6 ? v.x / vh : 0; e.moveZ = vh > 1e-6 ? v.z / vh : 0; e.moveSpeed = vh;
+      return { leap: v };
+    }
+  }
+  e.state = 'chase';
+  e.leap = Math.max(0, (e.leap || 0) - dt * LEAP_SINK);
+  const ranged = d >= lo && d <= hi && Math.abs(dy) <= LEAP_CLIMB;
+  if (ranged && e.leapCool <= 0 && e.body.onGround && ctx.los(e, t)) {
+    setState(e, 'crouch', T.crouch);
+    e.moveSpeed = 0;
+    return null;
+  }
+  if (d < lo) { if (!steer(e, ctx.world, -dx, -dz, T.chase)) e.moveSpeed = 0; }     // too close to leap: make room
+  else if (ranged && e.leapCool > 0) circle(e, ctx, dx, dz, T.chase * 0.6);        // getting its breath back
+  else steer(e, ctx.world, dx, dz, T.chase);
+  return null;
+}
+
+// ---------------------------------------------------------------- the blot
+function thinkBlot(e, T, ctx) {
+  const p = e.body.pos, { dt } = ctx;
+  const near = nearestPlayer(e, ctx.players, T.sense);
+  if (!near) {
+    if (e.state === 'chase' || e.state === 'swell') setState(e, 'idle', 1);
+    e.swell = Math.max(0, (e.swell || 0) - dt / T.sinkFor);
+    e.target = null; e.lookAt = null;
+    amble(e, T, ctx, null);
+    return null;
+  }
+  const t = near.p, dx = t.x - p.x, dz = t.z - p.z;
+  e.target = t.id; e.lookAt = t;
+  e.faceYaw = yawTo(dx, dz);
+  // It starts to swell within T.fuse and then stays rooted, still swelling, until you are more than T.calm
+  // away. Either way it needs a clear line to you: behind a wall it cannot start, and one that loses sight of
+  // you sinks back and comes looking (a house with its walls whole is a refuge).
+  if (near.d <= (e.state === 'swell' ? T.calm : T.fuse) && ctx.los(e, t)) {
+    e.state = 'swell';
+    e.moveSpeed = 0;
+    e.swell = Math.min(1, (e.swell || 0) + dt / T.swellFor);
+    return e.swell >= 1 ? { burst: true } : null;
+  }
+  e.state = 'chase';
+  e.swell = Math.max(0, (e.swell || 0) - dt / T.sinkFor);
+  steer(e, ctx.world, dx, dz, T.chase);
+  return null;
+}
+
+// A hit landed on a creature: a swelling blot loses its swell and has to start again.
+export function flinch(e) {
+  if (e.type !== 'blot') return;
+  e.swell = 0;
+  if (e.state === 'swell') e.state = 'chase';
+}
+
+// Who a burst at `at` {x, y, z} reaches -> [{id, amount, dir: {x, z}}]. The blow is T.burst at the centre and
+// falls in a straight line to nothing at T.burstRadius, in whole points (health is counted in whole points
+// everywhere, and the hearts draw them). Distance is to the nearest point of a body's upright middle line, so
+// someone standing beside it is as close as their feet are. dir points away from the burst and is longer
+// than 1 (up to T.burstPush at the centre): the authority's shove grows with its length. `ahead` {x, z} is
+// the way to throw someone who is standing right on it. `clear(player)` says whether the burst has a clear
+// line to that player; someone it has none to is not reached at all, however close (the manager looks along
+// the blocks; with no `clear` nothing is in the way).
+export function burstHits(T, at, players, ahead = { x: 0, z: 0 }, clear = null) {
+  const out = [];
+  for (const pl of players) {
+    if (pl.dead) continue;
+    const dx = pl.x - at.x, dz = pl.z - at.z, dh = Math.hypot(dx, dz);
+    const ny = Math.max(pl.y, Math.min(pl.y + (pl.h || 1.8), at.y));
+    const f = 1 - Math.hypot(dh, ny - at.y) / T.burstRadius, amount = Math.round(T.burst * f);
+    if (!(amount > 0) || (clear && !clear(pl))) continue;
+    const k = 1 + (T.burstPush - 1) * f, away = dh > 1e-3 ? { x: dx / dh, z: dz / dh } : ahead;
+    out.push({ id: pl.id, amount, dir: { x: away.x * k, z: away.z * k } });
+  }
+  return out;
+}
+
+// One decision step. ctx: { world, players: [{id, x, y, z, eyeY, dead}], rand, dt, los(e, player), gravity }.
 export function think(e, T, ctx) {
   if (T.kind === 'animal') return thinkAnimal(e, T, ctx);
   if (e.type === 'zombie') return thinkZombie(e, T, ctx);
   if (e.type === 'skeleton') return thinkSkeleton(e, T, ctx);
+  if (e.type === 'spider') return thinkSpider(e, T, ctx);
+  if (e.type === 'blot') return thinkBlot(e, T, ctx);
   e.moveSpeed = 0;
   return null;
 }

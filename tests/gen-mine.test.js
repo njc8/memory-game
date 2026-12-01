@@ -1,16 +1,19 @@
-// Story mode v2 (lane W, phase 3): the kid's old mine off a cave mouth near the meadow (chapter 5), and
-// the ending's desk spot in the meadow with the lake in view. Run with `node --test 'tests/*.test.js'`.
+// Story mode (lane W, phases 3 and 4): the kid's old mine off a cave mouth near the meadow (chapter 5), its
+// doorway fallen in (two blocks of rubble a wooden pickaxe breaks), and the ending's desk spot in the meadow
+// with the lake in view. Run with `node --test 'tests/*.test.js'`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/config.js';
 import { World } from '../src/world/world.js';
 import { BLOCKS, BLOCK, AIR, breakInfo } from '../src/world/blocks.js';
 import { createLight } from '../src/world/light.js';
+import { raycastVoxels } from '../src/world/raycast.js';
+import { items } from '../src/items/items.js';
 import { generate, LAYOUT } from '../src/world/gen.js';
 import { MINE_NOTE, MINE_REACH } from '../src/world/gen-mine.js';
 import { DESK_PAD } from '../src/world/gen-story.js';
 
-const SEEDS = [12345, 777, 31337];
+const SEEDS = [12345, 777, 31337, 1, 42, 321, 463, 5481, 5740, 7516, 9000, 20260];
 // One test per seed, so a sweep over many seeds lists every seed that fails.
 const eachSeed = (name, fn) => { for (const seed of SEEDS) test(name + ' (seed ' + seed + ')', () => fn(seed)); };
 const cache = new Map();
@@ -21,9 +24,22 @@ function story(seed) {
   }
   return cache.get(seed);
 }
+// The same island once the rubble is out of the mine's doorway (what a pickaxe leaves): the two rubble cells
+// are air and nothing else differs. Everything about walking the mine is tested on this world.
+const open = new Map();
+function opened(seed) {
+  if (!open.has(seed)) {
+    const { world, res } = story(seed), w = new World(CONFIG.world, seed);
+    w.data.set(world.data);
+    for (const r of res.mine.rubble) w.setRaw(r.x, r.y, r.z, AIR);
+    w.recomputeTops();
+    open.set(seed, { world: w, res });
+  }
+  return open.get(seed);
+}
 const lights = new Map();
 function lit(seed) {
-  if (!lights.has(seed)) { const l = createLight(story(seed).world); l.computeAll(); lights.set(seed, l); }
+  if (!lights.has(seed)) { const l = createLight(opened(seed).world); l.computeAll(); lights.set(seed, l); }
   return lights.get(seed);
 }
 const solid = (w, x, y, z) => BLOCKS[w.get(x, y, z)].solid;
@@ -120,7 +136,7 @@ eachSeed('a sign beside the chest says DONT TELL ANYONE, the only words the isla
 });
 
 eachSeed('the mine hangs off a real cave mouth within reach of the meadow, its doorway cut in the cave wall', seed => {
-  const { world, res } = story(seed), m = res.mine, M = LAYOUT.meadow;
+  const { world, res } = opened(seed), m = res.mine, M = LAYOUT.meadow;
   const mouth = res.info.mouths.find(o => o.x === m.mouth.x && o.z === m.mouth.z);
   assert.ok(mouth, 'one of the generated mouths');
   assert.ok(Math.hypot(mouth.x - MID - M.dx, mouth.z - MID - M.dz) <= MINE_REACH, 'near the meadow');
@@ -147,8 +163,8 @@ eachSeed('the mine hangs off a real cave mouth within reach of the meadow, its d
   assert.ok(Math.hypot(e.x - mouth.x, e.z - mouth.z) <= 16, 'close inside the mouth');
 });
 
-eachSeed('a first-time player walks from the yard into the mine and back on foot, no jumping', seed => {
-  const { world, res } = story(seed), m = res.mine, y = res.yard;
+eachSeed('once the rubble is out, a first-time player walks from the yard into the mine and back on foot, no jumping', seed => {
+  const { world, res } = opened(seed), m = res.mine, y = res.yard;
   const yard = { x: Math.floor(y.x), y: Math.floor(y.y), z: Math.floor(y.z) };
   const front = m.route[m.route.length - 1];
   assert.equal(Math.abs(front.x - m.chest.x) + Math.abs(front.z - m.chest.z), 1, 'the route ends in front of the chest');
@@ -165,7 +181,7 @@ eachSeed('a first-time player walks from the yard into the mine and back on foot
 });
 
 eachSeed('the tunnel is cramped and hand dug: one wide, two high, square turns, steps down', seed => {
-  const { world, res } = story(seed), t = tunnelOf(res.mine);
+  const { world, res } = opened(seed), t = tunnelOf(res.mine);
   assert.ok(t.length >= 20 && t.length <= 60, 'length ' + t.length);
   let turns = 0, tall = 0, low = 0, oneWide = 0, straight = 0;
   for (let k = 0; k < t.length; k++) {
@@ -208,7 +224,7 @@ eachSeed('the tunnel is cramped and hand dug: one wide, two high, square turns, 
 });
 
 eachSeed('a wobbly line of torches lights the way in', seed => {
-  const { world, res } = story(seed), t = tunnelOf(res.mine), light = lit(seed);
+  const { world, res } = opened(seed), t = tunnelOf(res.mine), light = lit(seed);
   const along = [];
   for (const o of res.mine.torches) {
     assert.equal(world.get(o.x, o.y, o.z), BLOCK.torch.id);
@@ -236,7 +252,7 @@ eachSeed('iron shows in the walls on the way, and the stone around it makes the 
   const wood = { type: 'pickaxe', tier: 1 }, stone = { type: 'pickaxe', tier: 2 };
   assert.equal(breakInfo(BLOCK.stone, wood).harvest, true, 'the wooden pickaxe from chapter 2 mines stone');
   assert.equal(breakInfo(BLOCK.iron_ore, stone).harvest, true, 'a stone pickaxe mines iron');
-  const { world, res } = story(seed), t = tunnelOf(res.mine), light = lit(seed);
+  const { world, res } = opened(seed), t = tunnelOf(res.mine), light = lit(seed);
   const air = new Set(t.flatMap(c => [c.x + ',' + c.y + ',' + c.z, c.x + ',' + (c.y + 1) + ',' + c.z]));
   let showing = 0, stoneWalls = 0;
   for (const o of res.mine.iron) {
@@ -254,7 +270,7 @@ eachSeed('one diamond in the room at the end, for an iron pickaxe, the only one 
   const stone = { type: 'pickaxe', tier: 2 }, iron = { type: 'pickaxe', tier: 3 };
   assert.equal(breakInfo(BLOCK.diamond_ore, stone).harvest, false);
   assert.equal(breakInfo(BLOCK.diamond_ore, iron).harvest, true);
-  const { world, res } = story(seed), m = res.mine, light = lit(seed), d = m.diamond;
+  const { world, res } = opened(seed), m = res.mine, light = lit(seed), d = m.diamond;
   assert.equal(world.get(d.x, d.y, d.z), BLOCK.diamond_ore.id);
   assert.ok(d.y <= 21, 'diamonds lie below y 22');
   const air = mineAir(world, m), inMine = new Set(air.map(c => c.join()));
@@ -270,6 +286,74 @@ eachSeed('one diamond in the room at the end, for an iron pickaxe, the only one 
   const front = m.route[m.route.length - 1];
   const eye = [front.x + 0.5, front.y + CONFIG.player.eye, front.z + 0.5];
   assert.ok(Math.hypot(d.x + 0.5 - eye[0], d.y + 0.5 - eye[1], d.z + 0.5 - eye[2]) < CONFIG.player.reach, 'in reach');
+});
+
+// ---------------------------------------------------------------- the rubble in the doorway (chapter 5)
+
+test('a wooden pickaxe breaks cobblestone in about a second; a hand takes far longer and remembers nothing', () => {
+  const pick = items.toolOf('wood_pickaxe');
+  assert.ok(pick && pick.type === 'pickaxe', 'the pickaxe from chapter 2');
+  const withPick = breakInfo(BLOCK.cobblestone, pick), byHand = breakInfo(BLOCK.cobblestone, null);
+  assert.equal(withPick.harvest, true);
+  assert.ok(withPick.time <= 1.5, 'time ' + withPick.time);
+  assert.ok(byHand.time >= 3 * withPick.time && !byHand.harvest);
+});
+
+eachSeed('two blocks of cobblestone fill the mine\'s doorway: the doorway cell and the one above', seed => {
+  const { world, res } = story(seed), m = res.mine, e = m.entrance;
+  assert.deepEqual(m.rubble, [{ x: e.x, y: e.y, z: e.z }, { x: e.x, y: e.y + 1, z: e.z }]);
+  for (const r of m.rubble) assert.equal(world.get(r.x, r.y, r.z), BLOCK.cobblestone.id);
+  // the doorway is shut: floor, lintel and both jambs are rock round the rubble, so the cave wall is whole
+  const i = m.route.findIndex(c => same(c, e)), before = m.route[i - 1], after = m.route[i + 1];
+  assert.ok(i > 0, 'the route still runs through the doorway');
+  const fx = e.x - before.x, fz = e.z - before.z;
+  assert.equal(Math.abs(fx) + Math.abs(fz), 1);
+  assert.equal(before.y, e.y, 'level with the cave floor in front of it');
+  assert.ok(solid(world, e.x, e.y - 1, e.z) && solid(world, e.x, e.y + 2, e.z), 'floor and lintel');
+  for (const h of [0, 1]) assert.ok(solid(world, e.x + fz, e.y + h, e.z + fx) && solid(world, e.x - fz, e.y + h, e.z - fx), 'jambs');
+  // nothing else of the mine holds rubble: the tunnel behind it is open
+  assert.ok(!solid(world, after.x, after.y, after.z) && !solid(world, after.x, after.y + 1, after.z), 'the tunnel behind the rubble');
+  let cobble = 0;
+  for (const c of m.route) for (const h of [0, 1]) if (world.get(c.x, c.y + h, c.z) === BLOCK.cobblestone.id) cobble++;
+  assert.equal(cobble, 2, 'two blocks of rubble on the way, no more');
+  // opening it changes those two cells and nothing else
+  const o = opened(seed).world;
+  let diff = 0;
+  for (let k = 0; k < world.data.length; k++) if (world.data[k] !== o.data[k]) diff++;
+  assert.equal(diff, 2);
+});
+
+eachSeed('the rubble shuts the mine: no way in on foot until it is broken, and both blocks are in reach from the cave', seed => {
+  const { world, res } = story(seed), m = res.mine, y = res.yard, e = m.entrance;
+  const yard = { x: Math.floor(y.x), y: Math.floor(y.y), z: Math.floor(y.z) };
+  const i = m.route.findIndex(c => same(c, e)), before = m.route[i - 1], front = m.route[m.route.length - 1];
+  const xs = [yard.x, ...m.route.map(c => c.x)], zs = [yard.z, ...m.route.map(c => c.z)];
+  const box = { x0: Math.min(...xs) - 12, x1: Math.max(...xs) + 12, z0: Math.min(...zs) - 12, z1: Math.max(...zs) + 12 };
+  // you can walk to the cave side of the doorway, and stand there
+  assert.ok(walkable(world, yard, before, box) > 0, 'yard to the rubble');
+  assert.ok(stand(world, before.x, before.y, before.z));
+  for (let k = 1; k < i; k++) assert.ok(canStep(world, m.route[k - 1], m.route[k]), 'the route to the rubble, step ' + k);
+  // not past it
+  assert.equal(walkable(world, yard, front, box), 0, 'seed ' + seed + ': a way round the rubble');
+  assert.ok(!canStep(world, before, e));
+  // standing in front of it and looking at the middle of each block's face, that block is what the pickaxe
+  // meets, well within reach. Where the doorway is in an open pit a tuft of grass or a flower can grow in
+  // the cell you stand in; it is the only thing that may come under the crosshair first (it breaks at a touch).
+  const eye = { x: before.x + 0.5, y: before.y + CONFIG.player.eye, z: before.z + 0.5 };
+  const fx = e.x - before.x, fz = e.z - before.z;
+  for (const r of m.rubble) {
+    const d = { x: r.x + 0.5 - 0.45 * fx - eye.x, y: r.y + 0.5 - eye.y, z: r.z + 0.5 - 0.45 * fz - eye.z };
+    const hit = raycastVoxels(world, eye, d, CONFIG.player.reach, id => BLOCKS[id].solid);
+    assert.ok(hit && hit.x === r.x && hit.y === r.y && hit.z === r.z, 'seed ' + seed + ': the rubble is what you hit');
+    assert.ok(hit.dist < 2, 'close: ' + hit.dist);
+    const first = raycastVoxels(world, eye, d, CONFIG.player.reach);
+    if (first.x !== r.x || first.y !== r.y || first.z !== r.z) {
+      assert.deepEqual([first.x, first.y, first.z], [before.x, before.y, before.z], 'only something growing where you stand');
+      assert.ok(BLOCKS[first.id].render === 'cross' && BLOCKS[first.id].hardness <= 0.05, 'a ' + BLOCKS[first.id].key + ' in the way');
+    }
+  }
+  // with the two blocks gone the same walk goes all the way (the walk itself is tested above)
+  assert.ok(walkable(opened(seed).world, yard, front, box) > 0, 'yard to chest once it is open');
 });
 
 eachSeed('the ending desk stands on a flat pad of meadow grass with the lake in view', seed => {

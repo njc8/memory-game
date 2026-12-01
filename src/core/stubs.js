@@ -168,11 +168,19 @@ export function createMenus(game) {
   };
 }
 export const createHud = () => ({ update() {}, toast() {} });
-export const createInventoryScreen = () => ({ isOpen: false, open() {}, close() {}, toggle() {} });
+// The satchel's card, and the chest it also shows (lane K): no chest opens, nothing is circled.
+export const createInventoryScreen = () => ({
+  isOpen: false, isChestOpen: false, chestAt: null,
+  open() {}, openChest() { return false; }, close() {}, toggle() {}, highlight() {},
+});
 export const createNotes = () => ({ update() {}, openEditor() {}, isOpen: false });
 
 // ---------------------------------------------------------------- entities, audio
-export const createEntities = () => ({ update() {}, raycast() { return null; }, damage() { return false; }, occupies() { return false; }, list: [] });
+// No creatures: the fight's horde (the story asks for it, lane E2) never comes.
+export const createEntities = () => ({
+  update() {}, raycast() { return null; }, damage() { return false; }, occupies() { return false; }, list: [],
+  horde() { return false; },
+});
 export const createAudio = () => ({ unlock() {}, play() {}, update() {}, setEnabled() {}, setVolume() {} });
 
 // ---------------------------------------------------------------- player: input, movement, interaction, hand

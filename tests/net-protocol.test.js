@@ -68,7 +68,12 @@ test('the relay: the URL first, then this server\'s own, then the configured one
   assert.equal(await chooseRelay({ asked: null, fallback: 'wss://vm.example/relay', ownRelay: broken }), 'wss://vm.example/relay');
 });
 
-test('config: no relay is configured for static hosting by default', async () => {
+test('config: a page on static hosting reaches the shared world on Render', async () => {
   const { configFor, parseLaunch } = await import('../src/config.js');
-  assert.equal(configFor(parseLaunch('?mode=host')).net.relay, null);
+  const fs = await import('node:fs');
+  const relay = configFor(parseLaunch('?mode=multiplayer')).net.relay;
+  assert.equal(relay, 'wss://memory-game-world.onrender.com/relay');
+  const name = fs.readFileSync(new URL('../render.yaml', import.meta.url), 'utf8').match(/^\s*name:\s*(\S+)/m)[1];
+  assert.equal(new URL(relay).host, name + '.onrender.com', 'the service render.yaml names');
+  assert.equal(configFor(parseLaunch('?mode=parkour')).net.relay, relay, 'parkour\'s ghosts use it too');
 });

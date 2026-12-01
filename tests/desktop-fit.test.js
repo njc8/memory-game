@@ -63,6 +63,57 @@ test('usable accepts a convex clockwise quad and refuses folded, mirrored or tin
   assert.ok(!usable([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]), 'tiny');
 });
 
+test('given the view, usable also wants the quad on screen, not flung far outside it, and not edge-on', () => {
+  const view = { w: 1280, h: 800, aspect: 1.6 };
+  const rect = (x, y, w, h) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+  assert.ok(usable(rect(330, 170, 620, 390), view), 'the monitor from the chair');
+  assert.ok(usable(rect(0, 0, 1280, 800), view), 'the whole view (the page over the live game)');
+  assert.ok(usable(rect(-300, -200, 1880, 1200), view), 'bigger than the view (the dive into the screen)');
+  assert.ok(usable(rect(1200, 300, 620, 390), view), 'half off the right edge is still in view');
+  assert.ok(!usable(rect(1300, 300, 620, 390), view), 'wholly off the right edge');
+  assert.ok(!usable(rect(300, -500, 620, 390), view), 'wholly above the view');
+  // one side many thousands of pixels away: the monitor is almost in the plane of the eye
+  assert.ok(!usable([{ x: 1100, y: 300 }, { x: 14000, y: -4000 }, { x: 14000, y: 5000 }, { x: 1100, y: 620 }], view), 'flung out');
+  assert.ok(usable([{ x: 900, y: 300 }, { x: 3000, y: -200 }, { x: 3000, y: 1100 }, { x: 900, y: 620 }], view), 'a hard angle, but still drawable');
+  // seen from the side, from across the room: a sliver
+  assert.ok(!usable(rect(600, 300, 12, 200), view), 'edge-on');
+  assert.ok(usable(rect(600, 300, 60, 200), view), 'steep, but readable as a screen');
+  // without a view the old rule holds (tests, and callers that pin the quad themselves)
+  assert.ok(usable(rect(1300, 300, 620, 390)));
+});
+
+test('a head turned as far as the chair allows hides the page before the screen\'s far side runs off to infinity', async () => {
+  const { projectPoint, NEAR_EYE } = await import('../src/office/desktop-fit.js');
+  const vw = 1280, vh = 800, f = 1 / Math.tan((35 * Math.PI) / 180), near = 0.05, far = 200;
+  const proj = [f / (vw / vh), 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0];
+  // the eye at the origin, the monitor 0.75 m straight ahead of the chair; the head turns left by `deg`
+  const monitor = { x: 0, y: 0, z: -0.75, w: 0.96, h: 0.6, normal: { x: 0, y: 0, z: 1 } };
+  const quadAt = deg => {
+    const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    const view = [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1];
+    const pts = monitorCorners(monitor, { x: 0, y: 0, z: 0 }).map(p => projectPoint(view, proj, p, vw, vh));
+    return { pts, ok: pts.every(p => p.visible && p.w >= NEAR_EYE) && usable(pts, { w: vw, h: vh, aspect: 1.6 }) };
+  };
+  const ahead = quadAt(0);
+  assert.ok(ahead.ok, 'straight ahead');
+  assert.ok(Math.abs(ahead.pts[0].w - 0.75) < 1e-9, 'w is the depth in front of the eye');
+  assert.ok(ahead.pts[0].x < 640 && ahead.pts[1].x > 640 && ahead.pts[0].y < 400 && ahead.pts[3].y > 400);
+  assert.ok(quadAt(30).ok, 'a glance aside still shows the page');
+  assert.ok(quadAt(-30).ok);
+  // at 55 degrees (the limit of the seated look) the far corners are about 4 cm in front of the eye's plane
+  const limit = quadAt(55);
+  assert.ok(limit.pts.some(p => p.w > 0 && p.w < NEAR_EYE), 'the far side is all but in the plane of the eye');
+  assert.ok(!limit.ok, 'so the page is hidden');
+  assert.ok(!quadAt(-55).ok);
+  assert.ok(!quadAt(120).ok, 'behind you');
+  // and it never shows on a quad wider than a few views, at any angle on the way round
+  for (let deg = 0; deg <= 180; deg += 1) {
+    const q = quadAt(deg);
+    if (!q.ok) continue;
+    for (const p of q.pts) assert.ok(p.x > -2.5 * vw - 1 && p.x < 3.5 * vw + 1, deg + ' degrees: ' + p.x);
+  }
+});
+
 test('rectQuad fits the page aspect inside the viewport, or stretches over it', () => {
   const q = rectQuad(1280, 800, W, H, { frac: 0.5 });
   assert.ok(near(q[1].x - q[0].x, 640) && near(q[3].y - q[0].y, 400));
@@ -90,4 +141,42 @@ test('projectPoint matches a perspective camera: centre, edge, and behind the ey
   // a camera moved to x = 2 sees the same point left of centre
   const moved = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -2, 0, 0, 1];
   assert.ok(projectPoint(moved, proj, { x: 0, y: 0, z: -4 }, 800, 600).x < 400);
+});
+
+test('the office panel keeps clear of the page: home when home is clear, else the first spot that is', async () => {
+  const { clearSpot, spotBox, overlaps, bounds, PANEL_SPOTS } = await import('../src/office/desktop-fit.js');
+  const view = { w: 1280, h: 800 }, panel = { w: 240, h: 140 };
+  assert.equal(clearSpot(panel, view, null), 'left', 'no page to avoid');
+  // from the chair the monitor is in the middle of the view: the panel stays home
+  assert.equal(clearSpot(panel, view, { x0: 330, y0: 170, x1: 950, y1: 566 }), 'left');
+  // standing beside the desk (lane S's screenshot): the monitor fills the lower left of the view
+  const beside = { x0: 10, y0: 440, x1: 535, y1: 800 };
+  assert.ok(overlaps(spotBox('left', panel, view), beside), 'home lies over the monitor corner');
+  const moved = clearSpot(panel, view, beside);
+  assert.equal(moved, 'left-top');
+  assert.ok(!overlaps(spotBox(moved, panel, view), beside));
+  // the monitor up the left side of the view: over to the right
+  assert.equal(clearSpot(panel, view, { x0: 0, y0: 0, x1: 500, y1: 800 }), 'right');
+  // the page over the whole view: nowhere to go, the panel yields
+  assert.equal(clearSpot(panel, view, { x0: 0, y0: 0, x1: 1280, y1: 800 }), null);
+  // every spot is inside the view, and whatever is chosen never touches the page
+  for (const spot of PANEL_SPOTS) { const b = spotBox(spot, panel, view); assert.ok(b.x0 >= 0 && b.y0 >= 0 && b.x1 <= view.w && b.y1 <= view.h, spot); }
+  for (let x = -200; x < 1300; x += 97) for (let y = -200; y < 900; y += 83) {
+    const page = { x0: x, y0: y, x1: x + 520, y1: y + 330 }, spot = clearSpot(panel, view, page);
+    if (spot) assert.ok(!overlaps(spotBox(spot, panel, view), page), spot + ' over a page at ' + x + ',' + y);
+  }
+  assert.deepEqual(bounds([{ x: 5, y: 9 }, { x: 40, y: 2 }, { x: 44, y: 30 }, { x: 1, y: 28 }]), { x0: 1, y0: 2, x1: 44, y1: 30 });
+});
+
+test('the panel does not hop about: it stays where it moved to until home is well clear', async () => {
+  const { clearSpot } = await import('../src/office/desktop-fit.js');
+  const view = { w: 1280, h: 800 }, panel = { w: 240, h: 140 };
+  const pageAt = top => ({ x0: 10, y0: top, x1: 535, y1: top + 360 });
+  // the page's top edge drifts down past the bottom of the panel's home (470): home is clear at 481 if it is
+  // already there, but coming back from the top wants a wider gap
+  assert.equal(clearSpot(panel, view, pageAt(485), 'left'), 'left');
+  assert.equal(clearSpot(panel, view, pageAt(485), 'left-top'), 'left-top');
+  assert.equal(clearSpot(panel, view, pageAt(520), 'left-top'), 'left');
+  // and it does not leave a spot that is still clear for one earlier in the list
+  assert.equal(clearSpot(panel, view, { x0: 0, y0: 120, x1: 500, y1: 800 }, 'right'), 'right');
 });

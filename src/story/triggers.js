@@ -2,9 +2,11 @@
 // a player or a few numbers, so the story engine (story.js) stays thin and node tests can feed it.
 //
 //   chapters   the five goals of docs/STORY.md: a log remembered, a pickaxe in your hand, a light inside
-//              a roofed space you built (`sheltered`), alive at dawn (`createDawnWatch`), something that
-//              shines remembered
-//   notebook   the twelve things you used to do as a kid ("Things to do" after the ending): the v1 play list
+//              a roofed space you built (`sheltered`; chapter 3 itself now asks the plan, below), alive at
+//              dawn (`createDawnWatch`), something that shines remembered
+//   your house chapter 3: the cells of the house's plan still empty (`emptyCells`), and a light you placed
+//              inside its room (`placedLights`, `insideBox`)
+//   notebook  the twelve things you used to do as a kid ("Things to do" after the ending): the v1 play list
 //
 // "Placed by a player" means the cell is in world.edits with the block that is there now (every gameplay
 // change goes through world.set, which records it). Paper never counts as placed.
@@ -34,8 +36,8 @@ const solidAt = (world, x, y, z) => { const b = BLOCKS[world.get(x, y, z)]; retu
 
 // Chapter 3: "a torch is placed inside a roofed space you built". The light at x,y,z (a torch or lantern
 // you placed) counts when all four hold:
-//   roof    the first solid block straight above it, within `roof` cells, was placed by a player (so the
-//           cabin, a cave or a tree never count: you built the roof)
+//   roof    the first solid block straight above it, within `roof` cells, was placed by a player (so a
+//           cave, an overhang or a tree never counts: you built the roof)
 //   cover   at least `cover` of the 9 columns around it (3 x 3) have a solid block within `roof` cells above
 //           its height: the roof covers a room, not one block over a torch
 //   walls   of 8 rays (4 straight, 4 diagonal) at its height and one above, at least `walls` hit a solid
@@ -86,6 +88,23 @@ export function placedLights(world) {
     out.push({ x: r % world.sx, y, z: Math.floor(r / world.sx) });
   }
   return out;
+}
+
+// ---------------------------------------------------------------- your house (chapter 3)
+// The plan of the house you build (places.housePlan, gen-story.js): which of its cells ([{x, y, z}]) are
+// still air, in the plan's order. A cell holding anything at all counts as built.
+export function emptyCells(world, cells) {
+  if (!Array.isArray(cells)) return [];
+  return cells.filter(c => c && world.get(c.x, c.y, c.z) === AIR);
+}
+
+// Is this place (feet, a point, or a cell) inside the box? A box is whole cells, inclusive at both ends,
+// like every box the generator hands out (places.housePlan.inside): inside while x0 <= floor(x) <= x1, and
+// the same for y and z.
+export function insideBox(pos, box) {
+  if (!pos || !box) return false;
+  const x = Math.floor(pos.x), y = Math.floor(pos.y + 0.01), z = Math.floor(pos.z);
+  return x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1 && z >= box.z0 && z <= box.z1;
 }
 
 // Chapter 4: alive at dawn after the night. Once the night has been seen and the morning comes, the
@@ -175,8 +194,15 @@ export function isPlaced(world, x, y, z) {
 // bad_house: is there a box of `span` cells per side that holds the cell x,y,z and at least `blocks`
 // placed blocks? (Per-axis distance is what "within 6 blocks of each other" means here: a set of blocks
 // is pairwise within 6 on every axis exactly when its bounding box is at most 7 cells wide.)
-// One placement scans a 13 x 13 x 13 neighbourhood with a prefix sum: about 2200 map lookups.
-export function houseCluster(world, x, y, z, { blocks = RULES.house.blocks, span = RULES.house.span } = {}) {
+export function houseCluster(world, x, y, z, opts) {
+  return houseClusterBox(world, x, y, z, opts) !== null;
+}
+
+// The same question, answered with the box: of the span x span x span boxes that hold the cell x,y,z, the
+// one with the most placed blocks, {x0, y0, z0, x1, y1, z1, n} (whole cells, inclusive; n the placed
+// blocks in it), if it holds at least `blocks`; else null.
+// One call scans a 13 x 13 x 13 neighbourhood with a prefix sum: about 2200 map lookups.
+export function houseClusterBox(world, x, y, z, { blocks = RULES.house.blocks, span = RULES.house.span } = {}) {
   const r = span - 1, n = 2 * r + 1, N = n + 1;
   const S = new Uint16Array(N * N * N);
   const at = (a, b, c) => (c * N + b) * N + a;
@@ -187,15 +213,19 @@ export function houseCluster(world, x, y, z, { blocks = RULES.house.blocks, span
     S[at(a, b, c)] = v + S[at(a - 1, b, c)] + S[at(a, b - 1, c)] + S[at(a, b, c - 1)]
       - S[at(a - 1, b - 1, c)] - S[at(a - 1, b, c - 1)] - S[at(a, b - 1, c - 1)] + S[at(a - 1, b - 1, c - 1)];
   }
-  if (total < blocks) return false;
+  if (total < blocks) return null;
   // windows [o, o + r] (1-based prefix coordinates) that contain the centre cell r + 1
+  let best = null;
   for (let oc = 1; oc <= r + 1; oc++) for (let ob = 1; ob <= r + 1; ob++) for (let oa = 1; oa <= r + 1; oa++) {
     const a1 = oa + r, b1 = ob + r, c1 = oc + r, a0 = oa - 1, b0 = ob - 1, c0 = oc - 1;
     const sum = S[at(a1, b1, c1)] - S[at(a0, b1, c1)] - S[at(a1, b0, c1)] - S[at(a1, b1, c0)]
       + S[at(a0, b0, c1)] + S[at(a0, b1, c0)] + S[at(a1, b0, c0)] - S[at(a0, b0, c0)];
-    if (sum >= blocks) return true;
+    if (sum >= blocks && (!best || sum > best.n)) {
+      const x0 = x - r + oa - 1, y0 = y - r + ob - 1, z0 = z - r + oc - 1;
+      best = { x0, y0, z0, x1: x0 + r, y1: y0 + r, z1: z0 + r, n: sum };
+    }
   }
-  return false;
+  return best;
 }
 
 // pretty_thing: `run` placed wool or flower blocks in a line (along x, z or y) through x,y,z, every one
@@ -270,7 +300,7 @@ export function dugDown(world, surface, body, depth = RULES.dig.depth) {
   return e === AIR || e === WATER;
 }
 
-// get_lost: this far (horizontally) from the cabin.
+// get_lost: this far (horizontally) from the yard.
 export function farFrom(pos, centre, distance = RULES.lost.distance) {
   return Math.hypot(pos.x - centre.x, pos.z - centre.z) >= distance;
 }

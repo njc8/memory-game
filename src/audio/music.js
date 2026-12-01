@@ -97,6 +97,12 @@ export function createMusic(E, game, S, amb) {
     get queued() { return q.length; },
     startPiece(name, t0 = ctx.currentTime + 0.1) { startPiece(name, t0); },
     playStory,
+    // The office's hush: whatever is sounding or still to come stops now. The next piece asked for plays.
+    hush(fade) {
+      q.length = 0;
+      st.piece = null; st.pieceEnd = 0; st.story = null; st.storyEnd = 0; st.left = 0;
+      E.stopAll('music', fade);
+    },
 
     update() {
       const now = ctx.currentTime;
