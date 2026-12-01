@@ -40,7 +40,6 @@ import {
 import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell } from './route.js';
 import { ARRIVALS } from './arrivals.js';
 import { OPENING, lineFor } from './office-words.js';
-import { createOfficeUi } from '../ui/office-ui.js';
 
 export { ITEM_IDS } from './triggers.js';
 export { CHAPTERS, STORY } from './chapters.js';
@@ -66,6 +65,7 @@ export function createStory(game, places = game.places) {
   const props = () => (game.office && game.office.props) || null;
   const haunt = () => (game.office && game.office.haunt) || null;
   const walker = () => game.walker || null;
+  const ui = () => game.officeUi || null;       // the office's words on screen (src/ui/office-ui.js)
   const audio = () => game.audio;
 
   const state = {
@@ -216,36 +216,15 @@ export function createStory(game, places = game.places) {
     tellArrival(false);
   }
 
-  // ---------------------------------------------------------------- the office floor: you, and its words
+  // ---------------------------------------------------------------- the office floor: you on it
   // On your feet (lane C's walker), and where; seated, or with no walker at all, there are no feet to find.
   const standing = () => { const w = walker(); return !!w && w.posture === 'standing'; };
   const feet = () => { const w = walker(), p = w && w.pos; return standing() && p && finite(p.x, p.z) ? p : null; };
-  // The office's own words on screen (src/ui/office-ui.js). main.js makes it as game.officeUi; where it has
-  // not, the story makes one for itself and drives it, and lets go of it the moment main.js's is there.
-  let ownUi = null;
-  function dropOwnUi() {
-    const mine = ownUi;
-    ownUi = null;
-    if (mine) { try { mine.dispose(); } catch (e) { warn('could not put away the office words', e); } }
-  }
-  function ui() {
-    if (game.officeUi) { dropOwnUi(); return game.officeUi; }
-    if (ownUi === null && typeof document !== 'undefined') {
-      try { ownUi = createOfficeUi(game); } catch (e) { warn('could not make the office words', e); ownUi = false; }
-    }
-    return ownUi || null;
-  }
-  // Is this thing your own desk? ("Same as mine." is for the other eleven.) Yours is the one your monitor
-  // stands on.
-  function ownDesk(e) {
-    const O = office(), mon = O && O.monitor;
-    const t = O && Array.isArray(O.things) ? O.things.find(q => q && q.id === e.id) : null;
-    return !!t && !!mon && finite(mon.x, mon.z) && mon.x >= t.x0 && mon.x <= t.x1 && mon.z >= t.z0 && mon.z <= t.z1;
-  }
-  // Using a thing gets its one flat line; the two errands end at their machines.
+  // Using a thing gets its one flat line (lane R lists only the eleven other desks as things, so "Same as
+  // mine." is never said of your own); the two errands end at their machines.
   function used(e) {
     if (!e || state.layer !== 'office') return;
-    const text = e.kind === 'desk' && ownDesk(e) ? '' : lineFor(e.kind);
+    const text = lineFor(e.kind);
     if (text) poke(ui, 'say', text, STORY.sayHold);
     if (e.kind === 'printer') poke(desktop, 'finishTask', 'print');
     else if (e.kind === 'shredder') poke(desktop, 'finishTask', 'shred');
@@ -900,7 +879,6 @@ export function createStory(game, places = game.places) {
     get route() { return route ? route.path : null; },
 
     update(dt) {
-      if (ownUi) { if (game.officeUi) dropOwnUi(); else ownUi.update(dt); }
       if (IDLE_MODES.has(game.mode)) return;
       dt *= hurry;
       clock += dt;
@@ -999,7 +977,7 @@ export function createStory(game, places = game.places) {
       get shelter() { return shelterLit || shelter; },
     },
 
-    dispose() { cancel(); dropOwnUi(); for (const off of offs) off(); },
+    dispose() { cancel(); for (const off of offs) off(); },
   };
   return story;
 }

@@ -71,8 +71,7 @@ function setup({ lanes = true, walker = true, haunt = true, ui = true, tasks = f
       seat: { ...SEAT }, blinds: { x: 6, y: 3, z: 10 }, stand: { x: 6, y: 1, z: 7, yaw: 0 },
       monitor: { x: 6, y: 2.2, z: 5 }, spots: SPOTS,
       things: [
-        { id: 'desk-1', kind: 'desk', x0: 5, y0: 1, z0: 4.5, x1: 7, y1: 2, z1: 5.5 },        // yours: the monitor stands on it
-        { id: 'desk-2', kind: 'desk', x0: 9, y0: 1, z0: 4.5, x1: 11, y1: 2, z1: 5.5 },
+        { id: 'desk-2', kind: 'desk', x0: 9, y0: 1, z0: 4.5, x1: 11, y1: 2, z1: 5.5 },        // another desk (yours is not a thing)
         { id: 'cooler', kind: 'cooler', x0: 1, y0: 1, z0: 15, x1: 2, y1: 2.5, z1: 16 },
         { id: 'printer', kind: 'printer', x0: 16, y0: 1, z0: 15, x1: 17, y1: 2, z1: 16 },
         { id: 'shredder', kind: 'shredder', x0: 1, y0: 1, z0: 4, x1: 2, y1: 2, z1: 5 },
@@ -921,12 +920,11 @@ test('using a thing on the floor gets its one flat line, in the office\'s words'
   use(s, 'desk-2');
   assert.deepEqual(calls(s, 'say').pop().slice(1), ['Same as mine.', STORY.sayHold]);
   const said = calls(s, 'say').length;
-  use(s, 'desk-1');
   use(s, 'shredder');
   s.bus.emit('office:use', { id: 'chair', kind: 'chair', x: 6, y: 1, z: 6 });
   s.bus.emit('office:use', { id: 'ghost', kind: 'nothing we know' });
   s.bus.emit('office:use', null);
-  assert.equal(calls(s, 'say').length, said, 'your own desk, the shredder, the chair and anything unknown say nothing');
+  assert.equal(calls(s, 'say').length, said, 'the shredder, the chair and anything unknown say nothing');
   assert.ok(STORY.sayHold > 2 && STORY.sayHold < 3.1, 'about 2.5 s');
 });
 
