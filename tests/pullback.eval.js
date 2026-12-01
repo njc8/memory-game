@@ -153,17 +153,30 @@ async function endChapter(ch) {
     await sleep(4);
   }
   frameShots = null;
-  if (await until(() => game.layer === 'office' && !C.active, 8000, 4)) await take('chair', 'in the chair as the lean back ends');
-  if (await until(() => cls(cursorEl), 8000, 8)) {
-    await sleep(500);
-    // a real W while the window closes: the chair is held, you stay at the computer and see it close
-    await __input('keydown', 'KeyW'); await sleep(90); await __input('keyup', 'KeyW');
-    check('ch' + ch + ': a W while the window closes does not stand you up', game.walker.posture === 'seated' && game.walker.locked === true, { posture: game.walker.posture, locked: game.walker.locked });
-    await sleep(360);
-    await take('cursor', 'the cursor on its way to the close button');
+  // in real time each shot is taken as soon as its moment comes (a screenshot can take a second on a busy
+  // machine: one that is missed, because the next moment is already there, is left out)
+  const moments = [
+    { name: 'chair', what: 'in the chair as the lean back ends', now: () => game.layer === 'office' && !C.active, gone: () => cls(cursorEl) },
+    { name: 'cursor', what: 'the cursor on its way to the close button', now: () => cls(cursorEl) && cursorFor() > 0.4, gone: () => drainEl && !drainEl.hidden },
+    { name: 'drain', what: 'the colour draining', now: () => drainEl && !drainEl.hidden, gone: () => cls(wordEl) },
+    { name: 'back-to-work', what: '"Back to work."', now: () => cls(wordEl), gone: () => st().step !== 'leave' },
+  ];
+  let cursorAt = 0, triedW = null;
+  const cursorFor = () => { if (!cls(cursorEl)) return 0; if (!cursorAt) cursorAt = performance.now(); return (performance.now() - cursorAt) / 1000; };
+  // a real W as the cursor sets off for the close button: the chair is held, you stay at the computer
+  async function tryW() {
+    await __input('keydown', 'KeyW'); await sleep(90); await __input('keyup', 'KeyW'); await sleep(60);
+    triedW = { posture: game.walker.posture, locked: game.walker.locked, step: st().step };
   }
-  if (await until(() => drainEl && !drainEl.hidden, 8000, 8)) { await sleep(380); await take('drain', 'the colour draining'); }
-  if (await until(() => cls(wordEl), 8000, 8)) { await sleep(350); await take('back-to-work', '"Back to work."'); }
+  const tEnd = performance.now() + 20000;
+  while (moments.length && performance.now() < tEnd) {
+    const m = moments[0];
+    if (!triedW && cls(cursorEl)) await tryW();
+    if (m.now()) { await take(m.name, m.what); moments.shift(); }
+    else if (m.gone()) moments.shift();
+    else await sleep(6);
+  }
+  check('ch' + ch + ': a W while the window closes does not stand you up', !!triedW && triedW.step === 'leave' && triedW.posture === 'seated' && triedW.locked === true, triedW);
   out.shots = shots;
   await until(() => st().chapter === ch + 1 && st().step === 'office' && !C.active && D.task, 20000);
   await sleep(300);
@@ -203,7 +216,8 @@ async function endChapter(ch) {
   check('ch' + ch + ': the pull back ends in the chair', !!endPull && endPull.dSeat < 0.02, endPull && { dSeat: r3(endPull.dSeat), dMon: r3(endPull.dMon) });
   check('ch' + ch + ': the pull back has finished before the cursor starts to move', iPull1 >= 0 && iCursor > iPull1, { pullTo: tt.pullTo, cursor: tt.cursor });
   check('ch' + ch + ': the window closes after the cursor', iClosed > iCursor, { cursor: tt.cursor, closed: tt.closed });
-  check('ch' + ch + ': "Back to work." shows after the window has closed', iWord > iClosed && iClosed > 0, { closed: tt.closed, word: tt.word });
+  // (on a busy machine lane D's 0.15 s between the two can fall inside one frame)
+  check('ch' + ch + ': "Back to work." shows once the window has closed, never over it', iWord >= iClosed && iClosed > 0 && F.slice(iWord).every(r => !r.word || r.gw === 'hidden'), { closed: tt.closed, word: tt.word });
   check('ch' + ch + ': the next stretch starts after "Back to work."', iStretch > iWord && iWord > 0, { word: tt.word, stretch: tt.stretch });
   check('ch' + ch + ': no task and no work line before "Back to work."', (iTask < 0 || iTask > iWord) && (iWork < 0 || iWork > iWord), { task: tt.task, workLine: tt.workLine, word: tt.word });
 
