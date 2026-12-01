@@ -374,6 +374,8 @@ export function createStory(game, places = game.places) {
   // A fresh story only: black, the two lines of exposition one after the other, then the strip lights
   // stutter on over the floor, the computer wakes and the first stretch begins. You are held in the chair
   // for it. It is chapter 0: a save from in here starts the story again, any later one skips it.
+  // Under the black the room is dark too (lane R's blackout: the lights are off, and their hum with them),
+  // so when the words have gone there is a dark floor for lightsOn to light, row by row; it ends the blackout.
   function startOpening() {
     cancel();
     state.chapter = 0;
@@ -385,10 +387,13 @@ export function createStory(game, places = game.places) {
     run(async () => {
       poke(walker, 'lock', true);
       hold('chair', () => poke(walker, 'lock', false));
+      poke(props, 'blackout', true);
+      hold('dark', () => poke(props, 'blackout', false));
       hold('opening', () => poke(ui, 'showOpening', []));       // cut off: the black lifts at once
       await cue(ui, 'showOpening', [OPENING], STORY.opening.lines);
       release('opening');
       await cue(props, 'lightsOn', [STORY.opening.lights], STORY.opening.lights);
+      putAway('dark');                                          // (for a room whose lights did not answer)
       await wait(STORY.opening.after);
       begin(1, false);
     }, () => begin(1, false));

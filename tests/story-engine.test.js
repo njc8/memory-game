@@ -226,6 +226,7 @@ test('a fresh story opens on black: the two lines, then the lights stutter on an
   assert.equal(s.story.state.chapter, 0, 'the story has not begun yet');
   assert.deepEqual(calls(s, 'showOpening'), [['showOpening', ['It has been Tuesday for eleven years.', 'I don\'t remember what I was like before.']]]);
   assert.deepEqual(calls(s, 'lock'), [['lock', true]], 'held in the chair');
+  assert.deepEqual(calls(s, 'blackout')[0], ['blackout', true], 'the room is dark under the black: nothing lit, nothing humming');
   assert.ok(!s.names().includes('desktop.open'), 'the computer is still asleep');
   await boot(s);
   assert.equal(s.story.state.chapter, 1);
@@ -234,6 +235,8 @@ test('a fresh story opens on black: the two lines, then the lights stutter on an
   assert.deepEqual(calls(s, 'lock'), [['lock', true], ['lock', false]], 'and let go when it is over');
   const n = s.names(), at = name => n.indexOf(name);
   assert.ok(at('showOpening') > at('lock') && at('lightsOn') > at('showOpening') && at('desktop.open') > at('lightsOn'), n.join(' '));
+  assert.ok(at('blackout') < at('showOpening') && n.lastIndexOf('blackout') > at('lightsOn'), 'dark before the words, and never left dark after the lights');
+  assert.deepEqual(calls(s, 'blackout').pop(), ['blackout', false]);
   assert.ok(n.indexOf('lock', at('lock') + 1) < at('desktop.open'), 'free to stand up by the time the computer is on');
   assert.deepEqual(calls(s, 'setStage')[0], ['setStage', 0, { instant: true }]);
   assert.ok(n.includes('seat'));
@@ -292,6 +295,7 @@ test('the opening waits with the game, and the debug hooks cut it short', async 
   a.story.debug.skip();
   assert.equal(step(a), 'office');
   assert.deepEqual(calls(a, 'showOpening').pop(), ['showOpening', []], 'the black lifts at once');
+  assert.deepEqual(calls(a, 'blackout'), [['blackout', true], ['blackout', false]], 'and the room is lit again');
   assert.deepEqual(calls(a, 'lock').pop(), ['lock', false]);
 
   const b = setup({ never: ['showOpening'] });
@@ -650,11 +654,11 @@ test('chapter 4: two seconds of black, then the night, which lasts about a minut
   const s = setup();
   await boot(s);
   s.story.debug.goto(4);
-  const from = s.rec.calls.length;
+  const from = s.rec.calls.length, b0 = calls(s, 'blackout').length;
   s.story.debug.office();
-  await until(s, () => calls(s, 'blackout').length === 1, 20);
+  await until(s, () => calls(s, 'blackout').length === b0 + 1, 20);
   const t0 = s.story.debug.clock;
-  await until(s, () => calls(s, 'blackout').length === 2, 5);
+  await until(s, () => calls(s, 'blackout').length === b0 + 2, 5);
   assert.ok(Math.abs(s.story.debug.clock - t0 - STORY.dark.black) < 0.15, 'black for ' + (s.story.debug.clock - t0).toFixed(2) + ' s');
   await until(s, () => s.story.debug.arrived, 30);
   const seq = s.rec.calls.slice(from);
@@ -1124,7 +1128,7 @@ test('no walker at all, or no haunt at all: the whole story still plays, with th
   const p = await playThrough(b);
   assert.deepEqual(calls(b, 'show').map(c => c[1]), ['first', 'pages', 'spreadsheet', 'drips', 'final']);
   assert.deepEqual(calls(b, 'lightsOut'), [['lightsOut', 4]]);
-  assert.equal(calls(b, 'blackout').length, 2);
+  assert.deepEqual(calls(b, 'blackout').map(c => c[1]), [true, false, true, false], 'the opening\'s dark, and arrival 4\'s');
   assert.ok(p[2].took < 40, 'with no pages to wait for, the printer part is short: ' + p[2].took.toFixed(1));
   assert.equal(b.story.state.chapter, 6);
 });
