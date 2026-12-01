@@ -27,6 +27,7 @@ import {
   rememberedLog, holdsPickaxe, foundShine, sheltered, placedLights, lightIds,
 } from './triggers.js';
 import { createRouteSearch, nearestBlock, nearestTree, nearestOnRoute, standable, footCell } from './route.js';
+import { ARRIVALS } from './arrivals.js';
 
 export { ITEM_IDS } from './triggers.js';
 export { CHAPTERS, STORY } from './chapters.js';
@@ -327,53 +328,12 @@ export function createStory(game, places = game.places) {
       await enterGame(ch);
     }, () => { stage(ch); enterNow(ch); });
   }
+  // Each one is a function of arrivals.js, given the director's own helpers; then the window has its music
+  // even if it came without its event (no lane D).
+  const ctx = { STORY, state, bus, cue, poke, wait, tween, office, desktop, cinema, props, audio };
   async function interruption(ch) {
-    const variant = CHAPTERS[ch].window, O = office();
-    if (ch === 1) {
-      // the first colour: an email with no subject, the screen dims, a painted window in the corner, and its
-      // tune is the first sound that is not a keyboard (it starts as the window appears: windowAppears)
-      await cue(desktop, 'showGameWindow', [variant], 6);
-    } else if (ch === 2) {
-      // light at the blinds: the glow rises and the birds start, the head turns to look; meanwhile the
-      // window opens on the screen, and it is there when you turn back
-      poke(audio, 'play', 'story:birds');
-      const glow = tween(v => poke(props, 'blindsGlow', v), 0, 1, STORY.blindsRise);
-      if (O && O.blinds) await cue(cinema, 'lookAt', [O.blinds, STORY.look], STORY.look);
-      await glow;
-      poke(desktop, 'showGameWindow', variant);
-      await wait(STORY.blindsLook);
-      const seat = O && O.seat;
-      if (seat && finite(seat.yaw, seat.pitch)) await cue(cinema, 'look', [seat.yaw, seat.pitch, STORY.look], STORY.look);
-    } else if (ch === 3) {
-      // the spreadsheet paints itself into a tree and a sheep; a bleat from under the desk; a flower in the cup
-      const shown = cue(desktop, 'showGameWindow', [variant], 8);
-      await wait(STORY.bleatAfter);
-      const seat = O && O.seat;
-      if (seat && finite(seat.x, seat.y, seat.z)) {
-        const yaw = Number.isFinite(seat.yaw) ? seat.yaw : 0;
-        poke(audio, 'play', 'mob:sheep', { x: seat.x - Math.sin(yaw) * 0.7, y: seat.y + 0.3, z: seat.z - Math.cos(yaw) * 0.7 });
-      } else poke(audio, 'play', 'mob:sheep');
-      await wait(STORY.flowerAfter);
-      poke(props, 'cupFlower', true);
-      await shown;
-    } else if (ch === 4) {
-      // the lamp flickers out, paint drips from the screen, the progress bar runs back to zero
-      let on = false;
-      for (const s of STORY.flicker) { poke(props, 'lamp', on); on = !on; await wait(s); }
-      poke(props, 'lamp', false);
-      const drips = tween(v => poke(props, 'drips', v), 0, 1, STORY.dripRise);
-      await wait(STORY.dripRise * 0.4);
-      await cue(desktop, 'showGameWindow', [variant], 8);
-      await drips;
-    } else {
-      // the morning after the night comes to the office too: light through the blinds again, the birds, and
-      // the window opens by itself once more
-      poke(audio, 'play', 'story:birds');
-      await tween(v => poke(props, 'dawn', v), 0, 1, STORY.dawnRise);
-      await wait(STORY.dawnHold);
-      await cue(desktop, 'showGameWindow', [variant], 8);
-    }
-    windowAppears();      // a window that came without its event (no lane D) still has its music
+    await ARRIVALS[ch](ctx, CHAPTERS[ch].window);
+    windowAppears();
   }
   // Into the monitor, flip, paint in: the chapter starts.
   async function enterGame(ch) {
