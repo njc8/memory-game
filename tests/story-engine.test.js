@@ -1629,6 +1629,7 @@ test('chapter 4, the fight: the sword brings the horde, your own hits fill the t
   assert.equal(s.me.unlocked.has('wood_sword'), true);
   assert.equal(s.story.debug.facts.swordHeld, false);
   assert.equal(st.stepLine.id, currentStep(4, s.story.debug.facts).id);
+  assert.equal(st.satchelRing, 'wood_sword', 'the sword is circled on the satchel\'s card until it has been in your hand');
   assert.deepEqual([st.ring, st.tallies], [null, null]);
   await run(s, 3);
   assert.equal(calls(s, 'horde').length, 0, 'nothing comes before the sword is in your hand');
@@ -1643,6 +1644,13 @@ test('chapter 4, the fight: the sword brings the horde, your own hits fill the t
   assert.equal(st.stepLine.text, 'Hold the sword and left click the monsters.');
   assert.deepEqual([st.ring, st.satchelRing], [null, null], 'no ring during the fight');
   assert.equal(s.story.debug.facts.swordHeld, true);
+  // scrolling away from the sword mid-fight does not bring the ring back
+  s.game.authority.selectSlot('local', 5);
+  await run(s, 0.1);
+  assert.equal(s.story.debug.facts.swordHeld, false);
+  assert.equal(st.satchelRing, null);
+  s.game.authority.selectSlot('local', 0);
+  await run(s, 0.1);
   // only a monster you beat yourself counts
   down(s, 'zombie');
   assert.equal(tallies(s), '1 0 0 0');

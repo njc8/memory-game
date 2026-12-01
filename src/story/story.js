@@ -599,7 +599,7 @@ export function createStory(game, places = game.places) {
   function startPlay(ch) {
     setStep('play');
     playTime = 0; planned = false; forceGoal = false; route = null;
-    stepKey = ''; stepSince = 0; tree = null; nearTree = false;
+    stepKey = ''; stepSince = 0; tree = null; nearTree = false; swordSeen = false;
     lookChests();
     if (ch === 3) { lookHouse(); setSketch(sketchOpen.length > 0); }      // the missing blocks sketch themselves in
     if (ch === 4) dawn.fromJSON(null);
@@ -648,6 +648,7 @@ export function createStory(game, places = game.places) {
   // (state.ring) or on the satchel's card (state.satchelRing).
   let facts = null, stepKey = '', stepSince = 0;
   let tree = null, nearTree = false;                    // chapter 1: the trunk the path leads to
+  let swordSeen = false;                                // chapter 4: a sword has been in your hand
   const remembers = key => { const p = me(); return !!(p && p.unlocked && p.unlocked.has(key)); };
   function gather(ch, p) {
     const inv = p.inventory, held = (inv && typeof inv.held === 'function' && inv.held()) || null;
@@ -746,6 +747,7 @@ export function createStory(game, places = game.places) {
   function hint(ch, p) {
     facts = gather(ch, p);
     const step = currentStep(ch, facts), cur = state.stepLine;
+    if (ch === 4 && facts.swordHeld) swordSeen = true;
     if (!step) {
       // every step is behind you and the chapter is not over yet: the last one stays, ticked
       if (cur && !cur.done) state.stepLine = { ...cur, done: true, pulse: false };
@@ -761,7 +763,10 @@ export function createStory(game, places = game.places) {
       state.stepLine = { ...step, done: false, pulse };
     }
     setRing(ringOf(ch, step, p));
-    const want = satchelRingFor(ch, step, facts);
+    // On the satchel's card: lane J's helper says which thing a step is about. In chapter 4 it is the kid's
+    // sword until it has been in your hand, whatever the sentence: the sword is remembered long before it
+    // is held (planks bring back all of woodworking), so "remembered" cannot stand for "in hand".
+    const want = ch === 4 ? (swordSeen ? null : 'wood_sword') : satchelRingFor(ch, step, facts);
     if (state.satchelRing !== want) state.satchelRing = want;
   }
   // What counts as getting somewhere on a step that has no count of its own: in the fight, another stroke.

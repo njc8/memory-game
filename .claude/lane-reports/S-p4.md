@@ -135,6 +135,7 @@ Decisions carried over from part 1's questions: the shredder says "Nothing to sh
   `pulse` comes when the same step has gone its allowance (`STORY.stepAllow`: 25 s, longer for `3:sketch`, `4:fight`, `5:cave`, `5:torches`) without progress; a new count or a new stroke in the fight is progress.
   `done: true` is used once: in chapter 4, between the last stroke and the dawn, the fight's line stays, ticked.
   Everywhere else the last step and the goal are met in the same frame, and the UI ticks the line off on `goalDone`.
+- **The satchel ring** is lane J's `satchelRingFor` for chapters 2, 3 and 5; in chapter 4 the director decides it itself (`wood_sword` until a sword has been in hand), because the sword is remembered long before it is held.
 - **`facts`** are gathered every frame of play (`debug.facts` shows the last).
   What costs anything is looked at only when a block changes (the house: the empty cells, lane J's `sketchLeft`, `lightInside`).
 - **`nearTree`** has slack: true within 3.5 blocks of the trunk, false beyond 5.
@@ -212,9 +213,10 @@ Decisions carried over from part 1's questions: the shredder says "Nothing to sh
 
 - **Lane J, `src/story/steps.js`, one line: chapter 4's first step never shows in a real game.**
   `STEPS[4][0].met` is `f => !!f.swordHeld || has(f, 'wood_sword') || fightOver(f)`.
-  The sword is remembered from the moment planks are made in chapter 2, so the step is always already met: at dusk the line reads "Hold the sword and left click the monsters." while the torch is in your hand, and nothing circles the sword on the satchel's card (seen in the page, `p2-40-dusk-before-the-sword.png`).
+  The sword is remembered from the moment planks are made in chapter 2, so the step is always already met: at dusk the line reads "Hold the sword and left click the monsters." while the torch is in your hand (seen in the page, `p2-40-dusk-before-the-sword.png`).
   It should be `f => !!f.swordHeld || fightOver(f)`.
-  The director's side is as briefed (the horde comes when a sword is first in hand, or after 25 s) and does not change.
+  The director's side is as briefed and does not change: the horde comes when a sword is first in hand, or after 25 s.
+  The satchel ring in chapter 4 no longer depends on that step: the director circles `wood_sword` until a sword has been in your hand (added after the smoke runs, covered by the engine test, not yet seen in a page).
   If the line should not go back to "Press E ..." when the player scrolls away from the sword mid-fight, I can add a fact for "a sword has been in hand this chapter"; say so.
 - **Nobody draws the sketched cells.**
   docs/STORY.md has the missing blocks "sketch themselves in as pencil outlines"; lane P outlines only the one under the crosshair and lane J rings only the nearest.
