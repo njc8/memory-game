@@ -131,7 +131,7 @@ test('the whole errand: Print, the blinking light, collect, carry, shred, back t
   w.run(0.1);
   assert.equal(w.errand.prompt, '', 'seated: nothing left of it');
   // no em dash in anything the errand says
-  for (const v of Object.values(WORDS)) assert.ok(!v.includes('—'), v);
+  for (const v of Object.values(WORDS)) assert.ok(!v.includes('\u2014'), v);
 });
 
 test('sitting down with the page keeps it: hidden in the chair, the shred task still open, the prompt still asking', () => {
