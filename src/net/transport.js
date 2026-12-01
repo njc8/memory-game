@@ -4,7 +4,8 @@
 //             play together with no server at all
 //
 // connect({ relay, role, room, key }, on) -> { kind, send(to, data), kick(peer, reason), close() }
-//   relay: a ws:// or wss:// URL, or 'loopback'. role: 'host' | 'client' | 'peer'. room: wanted (host), joined
+//   relay: a ws:// or wss:// URL, 'loopback', or an object with this same connect() (relay/server.js's
+//   relay.local: the shared world hosting inside the relay's own process). role: 'host' | 'client' | 'peer'. room: wanted (host), joined
 //   (client), or the peer room's name (peer: docs/MULTIPLAYER.md "Peer rooms", e.g. 'PARKOUR').
 //   key (host): a secret kept by this browser; bringing it back takes the room back under the same code.
 //   data: a string (text frame) or a Uint8Array (binary frame).
@@ -71,6 +72,7 @@ export async function hasOwnRelay(ms = 2000, loc = typeof location !== 'undefine
 }
 
 export function connect({ relay, role, room, key }, on) {
+  if (relay && typeof relay === 'object' && typeof relay.connect === 'function') return relay.connect({ role, room, key }, on);
   if (relay === 'loopback') return role === 'peer' ? loopbackPeer(room, on) : loopback(role, room, key, on);
   return websocket(relay, role, room, key, on);
 }

@@ -217,7 +217,8 @@ export async function session(kind = 'relay') {
       const g = makeGame({ mode: 'host', name: opts.name || 'Ada', player: opts.player !== false });
       if (opts.before) opts.before(g);
       games.push(g);
-      g.net = createNet(g, { role: 'host', room: opts.room, relay: url });
+      // inProcess: hosted inside the relay's own process (relay.local), as the shared world is
+      g.net = createNet(g, { role: 'host', room: opts.room, relay: opts.inProcess && relay ? relay.local : url });
       await g.net.ready;
       return g;
     },

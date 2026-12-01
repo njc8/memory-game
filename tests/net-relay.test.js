@@ -287,3 +287,40 @@ test('peer rooms through transport.connect: the relay and the loopback say the s
   await withRelay(async (relay, base) => { await run(base); });
   await run('loopback');
 });
+
+// ------------------------------------------------------------------------------------------- a host in this process
+test('a host in the relay\'s own process: its room has the exact name, clients route to it and back', () => withRelay(async (relay, base) => {
+  const heard = [];
+  const t = relay.local.connect({ role: 'host', room: 'world', max: 2 }, (type, info) => heard.push([type, info]));
+  await until(() => heard.some(([k]) => k === 'room'));
+  assert.deepEqual(heard[0], ['room', { room: 'WORLD' }]);
+  const a = peer(base + '?role=client&room=WORLD'), b = peer(base + '?role=client&room=world');
+  await until(() => a.notices().length && b.notices().length && heard.filter(([k]) => k === 'open').length === 2);
+  const A = a.notices()[0].peer, B = b.notices()[0].peer;
+  const late = peer(base + '?role=client&room=WORLD');
+  await until(() => late.closed != null);
+  assert.equal(late.closed, CLOSE.full, 'its own cap');
+
+  a.sendText('h', '[{"t":"join"}]');
+  await until(() => heard.some(([k]) => k === 'message'));
+  assert.deepEqual(heard.find(([k]) => k === 'message')[1], { from: A, data: '[{"t":"join"}]' });
+  t.send('*!' + A, '{"to":"not a"}');
+  t.send(A, new Uint8Array([7, 8, 9]));
+  await until(() => a.data().length === 1 && b.data().length === 1);
+  assert.deepEqual([...a.data()[0].body], [7, 8, 9]);
+  assert.deepEqual([b.data()[0].route, b.data()[0].body], ['h', '{"to":"not a"}']);
+
+  // A browser asking to host under that name gets a code of its own; the name is not a code.
+  const h = peer(base + '?role=host&room=WORLD');
+  await until(() => h.notices().length);
+  assert.notEqual(h.notices()[0].room, 'WORLD');
+
+  t.kick(B, 'replaced');
+  await until(() => b.closed != null && heard.some(([k, i]) => k === 'close' && i.peer === B));
+  assert.equal(b.closed, CLOSE.kicked);
+  t.close();
+  await until(() => a.closed != null);
+  assert.equal(a.closed, CLOSE.hostLeft);
+  assert.ok(!relay.rooms.has('WORLD'));
+  assert.ok(!heard.some(([k]) => k === 'closed'), 'close() is never reported back');
+}));

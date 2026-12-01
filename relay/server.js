@@ -25,6 +25,9 @@
 //   to the host     {t:'room', room}  {t:'open', peer}  {t:'close', peer}
 //   to a client     {t:'joined', room, peer}  {t:'error', reason: 'no-room'|'full'|'bad-request'}  {t:'host-left'}
 // Relay commands from the host: {t:'kick', peer, reason?} closes that client (code 4001).
+// A host can also live in this process: relay.local.connect({role: 'host', room: 'WORLD'}, on) opens a room
+// with exactly that name for a host that speaks src/net/transport.js's interface, with no socket (the shared
+// world, server/world.js). Its clients connect and are routed exactly as a browser host's are.
 // Close codes: 4001 kicked (replaced by a newer tab), 4002 the host left, 4003 room full, 4005 a host replaced
 // by the same host on a new connection, 4400 bad request, 4404 no such room.
 //
@@ -148,19 +151,50 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
     ws.send(joinFrame(route, body, binary), { binary });
   }
 
+  // A room's host is a socket (a browser that hosts) or a function in this process (the shared world,
+  // server/world.js, through relay.local). Either way the room reaches it through tell (a notice) and
+  // deliver (a client's frame), and what the host sends goes out through fromHost.
+  function fromHost(room, route, body, binary) {
+    if (route === '*' || route.startsWith('*!')) {
+      const skip = route.length > 2 ? route.slice(2) : null;
+      const out = joinFrame('h', body, binary);
+      for (const [id, peer] of room.peers) {
+        if (id === skip || peer.readyState !== 1) continue;
+        if (peer.bufferedAmount > 32 * 1024 * 1024) { peer.terminate(); continue; }
+        peer.send(out, { binary });
+      }
+      return;
+    }
+    send(room.peers.get(route), 'h', body, binary);
+  }
+  function kickFrom(room, peerId, reason) {
+    const peer = room.peers.get(peerId);
+    if (peer) peer.close(CLOSE.kicked, String(reason || 'kicked').slice(0, 60));
+  }
+  function closeRoom(room) {
+    if (rooms.get(room.code) !== room) return;
+    rooms.delete(room.code);
+    for (const peer of room.peers.values()) { notice(peer, { t: 'host-left' }); peer.close(CLOSE.hostLeft, 'host-left'); }
+    say('room', room.code, 'closed');
+  }
+
   function openHost(ws, wanted, key) {
     const old = isRoomCode(wanted) ? rooms.get(wanted) : null;
-    if (old && key && old.key === key) {
+    if (old && old.ws && key && old.key === key) {
       rooms.delete(wanted);
       for (const peer of old.peers.values()) { notice(peer, { t: 'host-left' }); peer.close(CLOSE.hostLeft, 'host-left'); }
-      notice(old.host, { t: 'error', reason: 'replaced' });
-      old.host.close(CLOSE.replaced, 'replaced');
+      notice(old.ws, { t: 'error', reason: 'replaced' });
+      old.ws.close(CLOSE.replaced, 'replaced');
       say('room', wanted, 'taken back by its host');
     }
     if (rooms.size >= maxRooms) { notice(ws, { t: 'error', reason: 'full' }); ws.close(CLOSE.full, 'full'); return; }
     const code = isRoomCode(wanted) && !rooms.has(wanted) ? wanted : newCode();
     if (!code) { notice(ws, { t: 'error', reason: 'full' }); ws.close(CLOSE.full, 'full'); return; }
-    const room = { code, key: key || null, host: ws, peers: new Map(), next: 1 };
+    const room = {
+      code, key: key || null, ws, peers: new Map(), next: 1, max: maxClients,
+      tell: obj => notice(ws, obj),
+      deliver: (from, body, binary) => send(ws, from, body, binary),
+    };
     rooms.set(code, room);
     say('room', code, 'opened');
     notice(ws, { t: 'room', room: code });
@@ -171,50 +205,67 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
       if (f.route === '@') {
         let cmd = null;
         try { cmd = JSON.parse(f.body); } catch (e) { return; }
-        if (cmd && cmd.t === 'kick') {
-          const peer = room.peers.get(cmd.peer);
-          if (peer) peer.close(CLOSE.kicked, String(cmd.reason || 'kicked').slice(0, 60));
-        }
+        if (cmd && cmd.t === 'kick') kickFrom(room, cmd.peer, cmd.reason);
         return;
       }
-      if (f.route === '*' || f.route.startsWith('*!')) {
-        const skip = f.route.length > 2 ? f.route.slice(2) : null;
-        const out = joinFrame('h', f.body, f.binary);
-        for (const [id, peer] of room.peers) {
-          if (id === skip || peer.readyState !== 1) continue;
-          if (peer.bufferedAmount > 32 * 1024 * 1024) { peer.terminate(); continue; }
-          peer.send(out, { binary: f.binary });
-        }
-        return;
-      }
-      send(room.peers.get(f.route), 'h', f.body, f.binary);
+      fromHost(room, f.route, f.body, f.binary);
     });
+    ws.on('close', () => closeRoom(room));
+  }
 
-    ws.on('close', () => {
-      if (rooms.get(code) !== room) return;
-      rooms.delete(code);
-      for (const peer of room.peers.values()) { notice(peer, { t: 'host-left' }); peer.close(CLOSE.hostLeft, 'host-left'); }
-      say('room', code, 'closed');
-    });
+  // A host in this process (the shared world): connect({role: 'host', room}, on) speaks transport.js's
+  // interface (src/net/transport.js) without a socket, so createNet takes `relay.local` as its relay. The
+  // room is exactly the name asked for; a name that is not a four-letter code (the world's is 'WORLD') can
+  // never be taken by a browser that hosts. `max` caps its clients (default: the relay's maxClients).
+  function connectLocal({ role, room: wanted, max = maxClients } = {}, on) {
+    const code = String(wanted || '').trim().toUpperCase();
+    const dead = why => { setTimeout(() => on('closed', { reason: why, code: 0 }), 0); return { kind: 'local', send: () => false, kick() {}, close() {} }; };
+    if (role !== 'host' || !code) return dead('bad-request');
+    if (rooms.has(code)) return dead('full');
+    let done = false;
+    const room = {
+      code, key: null, ws: null, peers: new Map(), next: 1, max,
+      tell(n) {
+        if (done) return;
+        if (n.t === 'open' || n.t === 'close') on(n.t, { peer: n.peer });
+      },
+      deliver(from, body, binary) {
+        if (!done) on('message', { from, data: binary ? new Uint8Array(body.buffer, body.byteOffset, body.length) : body });
+      },
+    };
+    rooms.set(code, room);
+    say('room', code, 'opened in this process');
+    setTimeout(() => { if (!done) on('room', { room: code }); }, 0);
+    return {
+      kind: 'local',
+      send(to, data) {
+        if (done || rooms.get(code) !== room) return false;
+        const binary = typeof data !== 'string';
+        fromHost(room, String(to), binary ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : data, binary);
+        return true;
+      },
+      kick(peer, why) { if (!done) kickFrom(room, peer, why); },
+      close() { if (done) return; done = true; closeRoom(room); },
+    };
   }
 
   function openClient(ws, code) {
     const room = rooms.get(code);
     if (!room) { notice(ws, { t: 'error', reason: 'no-room' }); ws.close(CLOSE.noRoom, 'no-room'); return; }
-    if (room.peers.size >= maxClients) { notice(ws, { t: 'error', reason: 'full' }); ws.close(CLOSE.full, 'full'); return; }
+    if (room.peers.size >= room.max) { notice(ws, { t: 'error', reason: 'full' }); ws.close(CLOSE.full, 'full'); return; }
     const id = 'c' + room.next++;
     room.peers.set(id, ws);
     notice(ws, { t: 'joined', room: code, peer: id });
-    notice(room.host, { t: 'open', peer: id });
+    room.tell({ t: 'open', peer: id });
 
     ws.on('message', (data, isBinary) => {
       const f = splitFrame(data, isBinary);
-      if (f) send(room.host, id, f.body, f.binary);
+      if (f) room.deliver(id, f.body, f.binary);
     });
     ws.on('close', () => {
       if (room.peers.get(id) !== ws) return;
       room.peers.delete(id);
-      if (rooms.get(code) === room) notice(room.host, { t: 'close', peer: id });
+      if (rooms.get(code) === room) room.tell({ t: 'close', peer: id });
     });
   }
 
@@ -289,6 +340,7 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
 
   const relay = {
     server, wss, rooms, peerRooms, root,
+    local: { connect: connectLocal },
     get port() { const a = server.address(); return a && typeof a === 'object' ? a.port : port; },
     listen() {
       return new Promise((resolve, reject) => {

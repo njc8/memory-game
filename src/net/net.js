@@ -42,7 +42,8 @@ export function createNet(game, opts = {}) {
   const role = opts.role === 'client' || opts.role === 'join' || (!opts.role && launch.mode === 'join') ? 'client' : 'host';
   const room = String(opts.room ?? launch.room ?? '').trim().toUpperCase() || null;
   const name = opts.name ?? launch.name ?? null;
-  const url = relayUrl(opts.relay ?? launch.relay ?? null);
+  const asked = opts.relay ?? launch.relay ?? null;
+  const url = asked && typeof asked === 'object' ? asked : relayUrl(asked);      // an object: relay/server.js's relay.local
 
   let resolveReady, rejectReady;
   const net = {

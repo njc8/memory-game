@@ -46,3 +46,22 @@ test('a host with no player of its own runs every intent: a build reaches everyo
     assert.equal(GROUND, c.y);
   } finally { await s.end(); }
 });
+
+test('a host inside the relay\'s own process, as the shared world hosts: clients come, play and go', async () => {
+  const s = await session();
+  try {
+    const host = await s.host({ player: false, inProcess: true, room: 'WORLD' });
+    assert.equal(host.net.room, 'WORLD');
+    assert.equal(host.net.status, 'open');
+    const sam = await s.join('Sam', 'WORLD'), kim = await s.join('Kim', 'world');
+    assert.ok(sameWorld(host, sam) && sameWorld(host, kim), 'the welcome (a binary frame) came through');
+    const c = front(kim);
+    kim.authority.breakBlock('local', c.x, c.y, c.z);
+    await until(() => sam.world.get(c.x, c.y, c.z) === AIR, 3000, 'the break reaches the other client');
+    sam.net.close();
+    await until(() => host.net.players.length === 1, 3000, 'the host hears Sam go');
+    host.net.close();
+    await until(() => kim.net.status === 'reconnecting', 3000, 'Kim notices the world is gone');
+    assert.ok(!s.relay.rooms.has('WORLD'));
+  } finally { await s.end(); }
+});
