@@ -1,9 +1,10 @@
-// The five chapters of story mode v2 (docs/STORY.md), and every number the story director uses.
+// The five chapters of story mode (docs/STORY.md), and every number the story director uses.
 // Pure data: story.js reads it, node tests check it (no em dash, one short line per goal).
 //
-// Each chapter: the office stretch before it (`office`: min / max seconds, and the desktop task the
-// interruption waits for, `into` seconds into it; `want` is lined up next when a task finishes), the way the game window comes back (`window`,
-// lane D's showGameWindow variant), the goal on screen, what ends it (story.js), the one thought at the
+// Each chapter: the office stretch before it (`office`: what comes up on the computer and when, where the
+// stretch sends you, and `max`, the longest it runs before its arrival starts anyway; the fields are
+// explained at each one), the way the game window comes back (`window`, lane D's showGameWindow variant;
+// the arrival itself is src/story/arrivals.js), the goal on screen, what ends it (story.js), the one thought at the
 // end, the time of day it is played at, and the quiet nudges for someone who has never played a block
 // game (each shows only after the player has been at that part a while).
 
@@ -31,23 +32,28 @@ export const CHAPTERS = [
   {
     n: 3, gives: 'a place of your own', window: 'spreadsheet',
     goal: 'Build a little shelter before dark, and light it.', thought: 'Mine.',
-    // "The cells you are filling with zeros start filling with colours on their own."
-    office: { min: 30, max: 55, task: /sheet|cell|column|zero/i, into: 4, want: 'sheet' },
+    // "Shred the report." comes up `offerAt` seconds in (an ordinary errand: it ends at the shredder if you
+    // go, and nothing waits for it). Then the spreadsheet (`want`) is lined up: a moment after a task is
+    // finished from `wantFrom` seconds in, or `wantAt` seconds in whatever is on the screen. "The cells you
+    // are filling with zeros start filling with colours on their own" `into` seconds into it (not before
+    // `min`), and whatever you do, `max` seconds into the stretch.
+    office: { offer: 'shred', offerAt: 2, want: 'sheet', wantFrom: 4, wantAt: 9, task: /sheet|cell|column|zero/i, into: 4, min: 10, max: 20 },
     // the afternoon runs into golden hour and holds there until the shelter is lit: never dark before it
     time: { t: 0.46, max: 0.5, holdFrom: 0.58, holdAt: 0.605 },
   },
   {
     n: 4, gives: 'courage', window: 'drips',
     goal: 'Make it through the night.', thought: 'I wasn\'t scared of this before.',
-    // "The progress bar runs backwards to zero."
-    office: { min: 30, max: 55, task: /sync|progress|wait/i, into: 3, want: 'sync' },
+    // The shredding again, then Sync: "The progress bar runs backwards to zero and keeps going."
+    office: { offer: 'shred', offerAt: 2, want: 'sync', wantFrom: 3, wantAt: 7, task: /sync|progress|wait/i, into: 3, min: 8, max: 16 },
     // from just before sunset to dawn in about a minute (docs/STORY.md: "shortened to about a minute")
     time: { t: 0.655, dawn: 0.96, seconds: 60 },
   },
   {
     n: 5, gives: 'wonder', window: 'final',
     goal: 'Go down into the cave and find something that shines.', thought: '',
-    office: { min: 20, max: 40 },
+    // The morning after the night: the shredding is barely on the screen when the light comes.
+    office: { offer: 'shred', offerAt: 2, max: 5 },
     time: { t: 0.06, nextDay: true },
   },
 ];

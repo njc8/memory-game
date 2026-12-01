@@ -379,25 +379,66 @@ test('arrival 1, the first colour, on your feet at the cooler: every call in ord
   assert.deepEqual(calls(s, 'live').pop(), ['live', false]);
 });
 
-test('before the spreadsheet paints itself, the spreadsheet is the task you are on', async () => {
+test('stretch 3: the shredding comes up, then the spreadsheet; the cells paint themselves a few seconds into it', async () => {
+  const O = CHAPTERS[3].office;
   const s = setup();
   await boot(s);
   s.story.debug.goto(3);
-  await run(s, 0.1);
-  s.bus.emit('desktop:task', { name: 'files', done: false });
-  await run(s, 5);
-  s.bus.emit('desktop:task', { name: 'files', done: true });
-  await run(s, 0.5);
-  assert.ok(!s.rec.calls.some(c => c[0] === 'nextTask'), 'too early in the stretch');
-  await run(s, CHAPTERS[3].office.min * 0.4);
-  s.bus.emit('desktop:task', { name: 'approve', done: false });
-  s.bus.emit('desktop:task', { name: 'approve', done: true });
-  await run(s, 1.5);
-  assert.deepEqual(s.rec.calls.find(c => c[0] === 'nextTask'), ['nextTask', 'sheet']);
+  const t0 = s.story.debug.clock;
+  await run(s, O.offerAt + 0.2);
+  assert.deepEqual(calls(s, 'nextTask'), [['nextTask', 'shred']]);
+  s.bus.emit('desktop:task', { name: 'shred', done: false });
+  await run(s, O.wantAt - O.offerAt);
+  assert.deepEqual(calls(s, 'nextTask'), [['nextTask', 'shred'], ['nextTask', 'sheet']], 'you never went: the spreadsheet opens over it');
   s.bus.emit('desktop:task', { name: 'sheet', done: false });
-  await until(s, () => step(s) === 'window', CHAPTERS[3].office.min);
-  assert.ok(s.story.debug.clock < 0.2 + CHAPTERS[3].office.max, 'in the spreadsheet, before the long wait');
+  await run(s, O.into - 0.5);
+  assert.equal(step(s), 'office');
+  await until(s, () => step(s) === 'window', 1.5);
+  assert.ok(Math.abs(s.story.debug.clock - t0 - (O.wantAt + O.into)) < 1, 'about ' + (O.wantAt + O.into) + ' s in');
   assert.deepEqual(s.rec.calls.filter(c => c[0] === 'desktop.setStage').map(c => c[1]).slice(-1), [2], 'the computer is as strange as the room');
+
+  // you go and shred it: the errand ends at the shredder, and the spreadsheet is next a moment later
+  const u = setup();
+  await boot(u);
+  u.story.debug.goto(3);
+  await run(u, O.offerAt + 0.2);
+  u.bus.emit('desktop:task', { name: 'shred', done: false });
+  walkTo(u, SPOTS.shredder);
+  await run(u, O.wantFrom - O.offerAt);
+  use(u, 'shredder');
+  assert.deepEqual(calls(u, 'finishTask'), [['finishTask', 'shred']]);
+  u.bus.emit('desktop:task', { name: 'shred', done: true });            // lane D: "Saved."
+  await run(u, STORY.wantAfter + 0.2);
+  assert.deepEqual(calls(u, 'nextTask').pop(), ['nextTask', 'sheet']);
+  await run(u, O.wantAt);
+  assert.equal(calls(u, 'nextTask').filter(c => c[1] === 'sheet').length, 1, 'lined up once');
+
+  // the spreadsheet is already what you are on: nothing to line up
+  const v = setup();
+  await boot(v);
+  v.story.debug.goto(3);
+  const v0 = v.story.debug.clock;
+  v.bus.emit('desktop:task', { name: 'sheet', done: false });
+  await until(v, () => step(v) === 'window', O.max);
+  assert.ok(!calls(v, 'nextTask').some(c => c[1] === 'sheet'));
+  assert.ok(v.story.debug.clock - v0 >= O.min - 0.1 && v.story.debug.clock - v0 < O.max - 1, 'not before ' + O.min + ' s, even so');
+});
+
+test('stretches 3, 4 and 5 never wait on you: each has its longest time, whatever the computer shows', async () => {
+  for (const ch of [3, 4, 5]) {
+    const O = CHAPTERS[ch].office;
+    const s = setup();
+    await boot(s);
+    s.story.debug.goto(ch);
+    const t0 = s.story.debug.clock;
+    s.bus.emit('desktop:task', { name: 'captcha', done: false });      // and the desktop never opens what was asked
+    await run(s, O.max - 0.5);
+    if (ch === 5) assert.deepEqual(calls(s, 'nextTask'), [['nextTask', 'shred']]);
+    else assert.deepEqual(calls(s, 'nextTask').map(c => c[1]), ['shred', CHAPTERS[ch].office.want]);
+    assert.equal(step(s), 'office', 'stretch ' + ch);
+    await until(s, () => step(s) === 'window', 1);
+    assert.ok(s.story.debug.clock - t0 <= O.max + 0.2);
+  }
 });
 
 test('Play: into the monitor, flip to the island, paint in, and the goal is on screen', async () => {

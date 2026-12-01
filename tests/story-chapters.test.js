@@ -220,3 +220,22 @@ test('nothing waits long: Play pulls you in after 15 s, the last close button bl
   assert.equal(STORY.refuseWait, 10);
   assert.ok(STORY.autoPlayAlone < STORY.autoPlay);
 });
+
+test('stretches 3 to 5 offer "Shred the report." and are short: the spreadsheet, Sync, then the morning', () => {
+  for (const n of [3, 4, 5]) {
+    const o = CHAPTERS[n].office;
+    assert.equal(o.offer, 'shred', 'stretch ' + n);
+    assert.ok(o.offerAt > 0 && o.offerAt < 4);
+  }
+  assert.equal(CHAPTERS[3].office.want, 'sheet');
+  assert.equal(CHAPTERS[4].office.want, 'sync');
+  for (const n of [3, 4]) {
+    const o = CHAPTERS[n].office;
+    assert.ok(o.task.test(o.want), 'the task it waits for is the one it lines up');
+    assert.ok(o.offerAt < o.wantFrom && o.wantFrom < o.wantAt && o.wantAt + o.into <= o.max, 'stretch ' + n + ' in order');
+    assert.ok(o.min <= o.wantAt + o.into);
+  }
+  // docs/STORY.md "Pacing": office 3 is 30 s, office 4 is 25, office 5 is 15, each with its arrival and dive
+  assert.ok(CHAPTERS[3].office.max <= 20 && CHAPTERS[4].office.max <= 16 && CHAPTERS[5].office.max <= 6);
+  assert.ok(CHAPTERS[3].office.max > CHAPTERS[4].office.max && CHAPTERS[4].office.max > CHAPTERS[5].office.max, 'each shorter than the last');
+});

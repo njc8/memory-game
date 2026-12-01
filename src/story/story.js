@@ -402,9 +402,10 @@ export function createStory(game, places = game.places) {
   // ---------------------------------------------------------------- the office stretch
   // Each stretch is a few numbers in chapters.js (CHAPTERS[n].office). The office never waits on you: every
   // stretch has a longest time (`max`) after which its arrival starts anyway.
-  let officeTime = 0, task = null, taskSince = 0, forceOffice = false, played = false, wantAt = 0;
+  let officeTime = 0, task = null, taskSince = 0, forceOffice = false, played = false;
   let breakAt = -1, stood = false, reached = false;     // stretch 1: the break is up, you got up, you got there
   let errandAt = -1, tasksDone = 0;                     // stretch 2: the errand that makes you walk is on screen
+  let offered = false, wanted = false, wantDue = 0;     // stretches 3 to 5: the shredding, then the arrival's task
   // The office as the arrivals so far have left it: the room (lane R), the computer (lane D) and what
   // crossed over from the island (lane H; `instant` when the story starts there, nothing to watch arrive).
   function stage(n, instant = false) {
@@ -418,8 +419,9 @@ export function createStory(game, places = game.places) {
     state.step = 'office';
     state.done = false;
     state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
-    officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false; wantAt = 0;
+    officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false;
     breakAt = -1; stood = false; reached = false; errandAt = -1; tasksDone = 0;
+    offered = false; wanted = false; wantDue = 0;
     flip('office');
     stage(ch - 1, true);
     if (standing()) poke(walker, 'sitDown');
@@ -428,14 +430,13 @@ export function createStory(game, places = game.places) {
     bus.emit('story:chapter', { chapter: ch, restored: !!restored });
     bus.emit('story:step', { chapter: ch, step: 'office' });
   }
-  function taskReady(o) {
-    if (!o.task) return true;
-    return !!task && o.task.test(task) && clock - taskSince >= (o.into || 0);
-  }
-  // A task just finished: line up the one the next interruption happens in (the spreadsheet, the sync bar).
+  // The arrival's own task (the spreadsheet, the Sync bar) is on the screen, and has been for a moment.
+  const taskIs = o => !!task && !!o.task && o.task.test(task);
+  const taskReady = o => taskIs(o) && clock - taskSince >= (o.into || 0);
+  // A task just finished: a moment later, line up the one the arrival happens in.
   function taskDone(name) {
     const o = state.step === 'office' && CHAPTERS[state.chapter] && CHAPTERS[state.chapter].office;
-    if (o && o.want && o.want !== name && officeTime >= o.min * 0.4) wantAt = clock + STORY.wantAfter;
+    if (o && o.want && !wanted && o.want !== name && officeTime >= o.wantFrom) wantDue = clock + STORY.wantAfter;
   }
   // A place on the floor the stretch sends you to (lane R's office.spots): you are there within STORY.reach
   // of it on your feet, or once you have used the thing that stands there.
@@ -453,7 +454,8 @@ export function createStory(game, places = game.places) {
     if (o.breakAt != null) return breakAt >= 0 && (atSpot(o.reach) || (!stood && officeTime - breakAt >= o.seated));
     // stretch 2: at the printer on your errand; or `wait` seconds after the errand came up, wherever you are
     if (o.errand) return errandAt >= 0 && (atSpot(o.reach) || officeTime - errandAt >= o.wait);
-    return officeTime >= o.min && taskReady(o);
+    // stretches 3 and 4: a few seconds into the task it happens in (stretch 5 just runs its length)
+    return !!o.task && officeTime >= o.min && taskReady(o);
   }
   function updateOffice(dt) {
     officeTime += dt;
@@ -470,7 +472,14 @@ export function createStory(game, places = game.places) {
       errandAt = officeTime; reached = false;
       poke(desktop, 'nextTask', o.errand);
     }
-    if (wantAt && clock >= wantAt) { wantAt = 0; if (!task || !o.task || !o.task.test(task)) poke(desktop, 'nextTask', o.want); }
+    // an ordinary errand that nothing waits for ("Shred the report."): it ends at the shredder, if you go
+    if (o.offer && !offered && officeTime >= o.offerAt) { offered = true; poke(desktop, 'nextTask', o.offer); }
+    // the task the arrival happens in: a moment after a task is finished, or `wantAt` seconds in whatever
+    // is on the screen
+    if (o.want && !wanted && (officeTime >= o.wantAt || (wantDue && clock >= wantDue))) {
+      wanted = true; wantDue = 0;
+      if (!taskIs(o)) poke(desktop, 'nextTask', o.want);
+    }
     if (forceOffice || officeTime >= o.max || arrivalDue(o)) startWindow(state.chapter);
   }
 
