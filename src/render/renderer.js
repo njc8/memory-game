@@ -131,8 +131,8 @@ export function createRenderer(game, canvas) {
   }
 
   // The island, live, for the office's screens: what the game layer draws (the world, the sky, creatures),
-  // from the island player's eye, into a small target every other frame while it is switched on and the
-  // office is what you see. Its texture holds finished display colours (tone-mapped and sRGB-encoded by the
+  // from the island player's eye (or an eye it is given), into a small target every other frame while it
+  // is switched on and the office is what you see. Its texture holds finished display colours (tone-mapped and sRGB-encoded by the
   // island's own materials), so whoever shows it draws it as it is: unlit, no displayOut().
   const VIEW = { w: 640, h: 400 };
   const viewRT = new THREE.WebGLRenderTarget(VIEW.w, VIEW.h, { samples: 4 });
@@ -142,7 +142,7 @@ export function createRenderer(game, canvas) {
   const viewCam = new THREE.PerspectiveCamera(R.fov, VIEW.w / VIEW.h, 0.05, 600);
   viewCam.rotation.order = 'YXZ';
   const viewStats = { ms: 0, maxMs: 0, calls: 0, triangles: 0, frames: 0 };
-  let viewOn = false, viewTick = 0, viewShadowAt = -9, viewBuilt = -1, viewDark = 0;
+  let viewOn = false, viewTick = 0, viewShadowAt = -9, viewBuilt = -1, viewDark = 0, viewPose = null;
 
   // ---------------------------------------------------------------- light at a point
   let cs = 0, cb = 0, cb16 = 0;
@@ -320,8 +320,9 @@ export function createRenderer(game, canvas) {
     // peel the island is drawn round the office too; then its columns and shadows follow your own eyes.
     const atDesk = office && !island && !!me, viewing = office && viewOn && !!me;
     if (atDesk || viewing) {
-      viewCam.position.set(me.body.pos.x, me.body.pos.y + eye, me.body.pos.z);
-      viewCam.rotation.set(me.pitch || 0, me.yaw || 0, 0);
+      // from the island player's eye, or from the eye the view was given (islandView.set(on, pose))
+      if (viewPose) { viewCam.position.set(viewPose.x, viewPose.y, viewPose.z); viewCam.rotation.set(viewPose.pitch, viewPose.yaw, 0); }
+      else { viewCam.position.set(me.body.pos.x, me.body.pos.y + eye, me.body.pos.z); viewCam.rotation.set(me.pitch || 0, me.yaw || 0, 0); }
       viewCam.updateMatrixWorld();
     }
     if (island || islandWarm) chunks.update(camera, game.mode === 'play' ? 6 : 10);
@@ -331,7 +332,7 @@ export function createRenderer(game, canvas) {
       glow.update(dt, camera.position, P.lamp);
     }
     sky.mesh.position.copy(camera.position);
-    placeShadow(me && (!office || (viewing && atDesk)) ? tmpP.set(me.body.pos.x, me.body.pos.y, me.body.pos.z) : camera.position);
+    placeShadow(viewing && atDesk && viewPose ? viewCam.position : me && (!office || (viewing && atDesk)) ? tmpP.set(me.body.pos.x, me.body.pos.y, me.body.pos.z) : camera.position);
     gl.shadowMap.autoUpdate = island && shadowK > 0.001;
     // the island stands still while you are at the desk, so its shadows are drawn again only when more of
     // it has been built, and once a second besides
@@ -421,7 +422,17 @@ export function createRenderer(game, canvas) {
   const islandView = {
     texture: viewRT.texture, camera: viewCam, stats: viewStats, width: VIEW.w, height: VIEW.h,
     get on() { return viewOn; },
-    set(on) { const was = viewOn; viewOn = !!on; if (viewOn && !was) { viewShadowAt = -9; viewTick = 0; } return viewOn; },
+    get pose() { return viewPose; },
+    // on: draw it; pose (optional) {x, y, z, yaw, pitch}: an eye in island coordinates to draw it from
+    // instead of the island player's (yaw and pitch as the camera's; pitch 0 when left out)
+    set(on, pose) {
+      const was = viewOn, had = viewPose;
+      viewOn = !!on;
+      viewPose = pose && [pose.x, pose.y, pose.z, pose.yaw].every(Number.isFinite) ? { x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, pitch: Number.isFinite(pose.pitch) ? pose.pitch : 0 } : null;
+      const moved = !had !== !viewPose || (!!had && !!viewPose && (had.x !== viewPose.x || had.y !== viewPose.y || had.z !== viewPose.z));
+      if (viewOn && (!was || moved)) { viewShadowAt = -9; viewTick = 0; }               // a new eye: shadows for it now
+      return viewOn;
+    },
   };
 
   // Render resolution as a multiple of CSS pixels (a quality setting; tests use it to emulate a Retina screen).

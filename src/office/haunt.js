@@ -11,7 +11,9 @@
 //   pathTo({x, z}, seconds)         a painted path across the carpet from your chair to that point, growing
 //                                   from the chair, walking round furniture; a new call re-routes it
 //   clearPath()                     it fades (you have sat down)
-//   live(on)                        the island, live, on your monitor's screen (renderer.islandView)
+//   live(on, view)                  the island, live, on your monitor's screen (renderer.islandView), from
+//                                   where the island player stands, or from the eye `view` {x, y, z, yaw,
+//                                   pitch} (island coordinates) when one is given
 //   texture                         the THREE.Texture of that view: finished display colours, so draw it as
 //                                   it is (unlit, no displayOut); screenMaterial() makes such a material
 //   leaves(rate)                    painted leaves drifting out of your screen, `rate` a second; 0 stops
@@ -146,11 +148,16 @@ export function createHaunt(game, office) {
     pool.position.set(m.x + vz.x * (reach / 2 + 0.02), room.deskTop + 0.034, m.z + vz.z * (reach / 2 + 0.02));
   }
   let liveOn = false, stage = 0;
-  function live(on) {
+  // eye (optional): {x, y, z, yaw, pitch} in island coordinates, the eye the view is drawn from instead
+  // of the island player's (the ending looks out over the lake from the desk while the island player still
+  // stands in the mine). It lasts until the next live() call.
+  let liveEye = null;
+  function live(on, eye) {
     liveOn = !!on;
+    liveEye = liveOn && eye && [eye.x, eye.y, eye.z, eye.yaw].every(Number.isFinite) ? { x: eye.x, y: eye.y, z: eye.z, yaw: eye.yaw, pitch: Number.isFinite(eye.pitch) ? eye.pitch : 0 } : null;
     if (liveOn) { refresh(); placeScreen(); }
     // lane R's other monitors show this texture from stage 5 on, whether or not yours does
-    if (view) view.set(liveOn || stage >= 5);
+    if (view) view.set(liveOn || stage >= 5, liveEye);
     screen.visible = liveOn && !!view;
   }
 
@@ -299,7 +306,7 @@ export function createHaunt(game, office) {
     sunPainted = 0;
     if (want.sun > 0) { placeSun(); sunPaint(want.sun); }
     if (instant) { shown.flies = want.flies; shown.wall = want.wall; shown.sun = want.sun; }
-    if (view) view.set(liveOn || stage >= 5);
+    if (view) view.set(liveOn || stage >= 5, liveEye);
     return Promise.resolve();
   }
 
@@ -393,7 +400,7 @@ export function createHaunt(game, office) {
     get room() { return room; },
     get state() {
       return {
-        stage, live: liveOn, leaves: leaves.count, leafRate: leaves.rate, pages: pages.count, printing: pages.running, grass: grass.grown, growing: grass.growing,
+        stage, live: liveOn, liveEye, leaves: leaves.count, leafRate: leaves.rate, pages: pages.count, printing: pages.running, grass: grass.grown, growing: grass.growing,
         tufts: grass.tufts.length, sheep: sheep.mode, sheepAt: sheep.visible ? sheep.pos : null, fireflies: shown.flies, wallGlow: shown.wall, sunlight: shown.sun,
         threads: threads.count, jobs: [...jobs.keys()], holding: map.holding, inMeadow: grass.moved,
       };
