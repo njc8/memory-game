@@ -131,14 +131,15 @@ export function installStorage() {
   return s;
 }
 
-// mode: 'story' | 'host' | 'join'. Returns a game in 'play' with a local player at spawn, like main.js
+// mode: 'story' | 'host' (the host's side, as server/world.js) | 'join' (a page in the shared world). Both of
+// the last two are multiplayer. Returns a game in 'play' with a local player at spawn, like main.js
 // leaves it before it creates game.net (lane M2 creates the net last). player: false leaves out the local
 // player (and the renderer), as the shared world's host has none (server/world.js). generated: the real
 // flat world at its real size (generate, as main.js and server/world.js build it), for clients of the
 // shared world; otherwise a small hand-made one.
 export function makeGame({ mode = 'host', name = mode === 'host' ? 'Ada' : 'Sam', room = null, relay = null, world: size = SMALL_WORLD, player = true, generated = false } = {}) {
   const q = mode === 'story' ? '' : '?mode=' + mode + (room ? '&room=' + room : '') + (name ? '&name=' + name : '') + (relay ? '&relay=' + encodeURIComponent(relay) : '');
-  const config = configFor(parseLaunch(q));
+  const config = configFor(parseLaunch(q), { server: mode === 'host' });      // a host is the server's side; a join, a page
   if (!generated) config.world = { ...size };
   const bus = new Events();
   let clock = 0;

@@ -26,30 +26,30 @@ test('a save without a story (older saves, multiplayer) loads with no story fiel
   assert.equal(save.load().story, undefined);
 });
 
-test('a host saves every other player by name under its own key', () => {
+test('the shared world\'s server saves every player by name under its own key', () => {
   storage.clear();
   const g = makeGame({ mode: 'host' });
   g.net = { role: 'host', playerStates: () => ({ Sam: { unlocked: ['stone'], inventory: { slots: ['stone'], selected: 0 }, health: 20, pos: [1, 2, 3] } }) };
   const save = createSave(g.config);
   assert.equal(save.write(g), true);
-  assert.equal(g.config.save.key, 'memory-game-host-v1');
+  assert.equal(g.config.save.key, 'memory-game-world-v1');
   assert.deepEqual(save.load().players.Sam.pos, [1, 2, 3]);
   assert.equal(storage.getItem(makeGame({ mode: 'story' }).config.save.key), null, 'the story save is untouched');
 });
 
-test('a client never saves, loads or clears, even though its key is the story key', () => {
+test('a page in the shared world never saves, loads or clears, and never touches the story\'s save', () => {
   storage.clear();
   const story = makeGame({ mode: 'story' });
   createSave(story.config).write(story);
   const before = storage.getItem(story.config.save.key);
   assert.ok(before, 'the story wrote its save');
 
-  const g = makeGame({ mode: 'join', room: 'ABCD' });
+  const g = makeGame({ mode: 'join' });
   const save = createSave(g.config);
   assert.equal(save.write(g), false);
   assert.equal(save.load(), null);
   save.clear();
-  assert.equal(g.config.save.key, story.config.save.key, 'a client shares the story\'s key');
+  assert.equal(g.config.save.key, null, 'it has no key at all');
   assert.equal(storage.getItem(story.config.save.key), before);
 });
 

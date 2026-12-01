@@ -8,9 +8,11 @@
 //          the story starts in: game.office (the room) with game.office.haunt (what crosses over from the
 //          island), game.desktop (the computer), game.cinema (the camera's director), game.walker (you, on
 //          your feet in the office) and game.officeUi (the office's words on screen)
-//   host   the flat creative world (generate mode 'flat'), game.net as host, the hosted-world save
-//   join   the same flat world from the fixed creative seed, game.net as client, no save; the loading
-//          screen stays up until net.ready (the host's edits have been applied)
+//   multiplayer  the shared world: the flat creative world from the fixed creative seed, game.net as a client
+//          of the server that hosts it (server/world.js, in relay/server.js), no save. Your name comes from
+//          the URL or this browser (asked once, menus.askName); while the server wakes the menus show
+//          "Waking the shared world..." and the page keeps trying; once the server's edits are in
+//          (net.ready) the first card says Begin. Old ?mode=host and ?mode=join links land here too.
 //   parkour the parkour course (generate mode 'parkour', from config.parkour.seed), game.parkour, no story,
 //          no office, no net and no world save; no building, no hurt, no satchel; the afternoon held still
 //
@@ -37,7 +39,7 @@ import * as stubs from './core/stubs.js';
 const loadingText = document.getElementById('loading-text');
 const say = t => { if (loadingText) loadingText.textContent = t; };
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
-const JOIN_TIMEOUT = 30000;      // ms a client waits for the host's world before giving up
+const WAKING_AFTER = 1500;       // ms without the shared world before the menus say it is waking
 
 async function load(path, lane) {
   try { return await import(path); }
@@ -52,7 +54,7 @@ function make(lane, factory, stub, ...args) {
 // No-op stand-ins for the phase 2 modules (lanes S, J, M1), which have no entry in core/stubs.js.
 const noStory = () => ({ isStub: true, state: null, update() {}, toJSON: () => null, fromJSON: () => false });
 const noStoryUi = () => ({ isStub: true, update() {} });
-const noNet = (game, { role, room }) => ({ isStub: true, role, room: room || null, players: new Map(), status: 'offline', update() {}, ready: Promise.resolve() });
+const noNet = (game, { role, room }) => ({ isStub: true, role, room: room || null, name: null, players: [], status: 'offline', message: '', update() {}, close() {}, ready: Promise.resolve() });
 // ... and for the office modules (phase 3 and 4: the room, its haunt, the computer, the camera, the walker,
 // the office's words): the story still runs, there is just less to see. Every method of each contract
 // (docs/PHASE4.md) is here as a no-op; the ones that take time return a settled Promise.
@@ -101,30 +103,24 @@ const noErrand = () => ({ isStub: true, haunted: false, busy: false, prompt: '',
 // The parkour mode (src/parkour/parkour.js): no clock, no course, nothing to show.
 const noParkour = () => ({ isStub: true, update() {}, restart() {}, finish() { return null; }, teleport() { return false; }, wings: false });
 const OVERLAYS = new Set(['inventory', 'note', 'name', 'prize']);
-// A client never loads or writes a save: its world lives with the host.
+// A page in the shared world never loads or writes a save: the world lives on the server.
 const noSave = () => ({ load: () => null, write: () => false, clear() {} });
 
-// This page without its launch mode: the title card, where the mode picker and join form live.
+// This page without its launch mode: the title card, where the mode picker and the Multiplayer name field live.
 function titleHref() {
   const u = new URL(location.href);
   for (const k of ['mode', 'room', 'name']) u.searchParams.delete(k);
   return u.href;
 }
-const timeout = (ms, what) => new Promise((_, reject) => setTimeout(() => reject(new Error(what + ' took longer than ' + ms / 1000 + ' s')), ms));
 
 async function boot() {
   const launch = CONFIG.launch;
-  const story = launch.mode === 'story', join = launch.mode === 'join', parkour = launch.mode === 'parkour';
-  const multi = launch.mode === 'host' || join;
+  const story = launch.mode === 'story', multi = launch.mode === 'multiplayer', parkour = launch.mode === 'parkour';
   const canvas = document.getElementById('game');
   const bus = new Events();
-  const save = join || parkour ? noSave() : createSave(CONFIG);
-  let saved = save.load();
-  // Every multiplayer world grows from the same seed, so a client builds the host's world before connecting.
-  if (saved && multi && saved.seed !== CONFIG.creative.seed) {
-    console.warn('[boot] the saved hosted world grew from another seed; starting a new one.');
-    saved = null;
-  }
+  const save = multi || parkour ? noSave() : createSave(CONFIG);
+  const saved = save.load();
+  // The shared world grows from the creative seed, so a page builds the server's world before connecting.
   const seed = multi ? CONFIG.creative.seed : parkour ? CONFIG.parkour.seed : saved ? saved.seed : (Math.random() * 2147483647) | 0;
   let clockSec = 0;
 
@@ -174,12 +170,7 @@ async function boot() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(game.settings)); } catch (e) { /* ignore */ }
     bus.emit('settings:changed', { key, value });
   };
-  // The host's fighting switch (its pause card) is kept with this browser's settings and read live by the
-  // authority. Only a host applies it: whether players can hurt each other is the host's rule.
-  if (multi && !join) {
-    if (typeof game.settings.pvp === 'boolean') CONFIG.creative.pvp = game.settings.pvp;
-    bus.on('settings:changed', ({ key, value }) => { if (key === 'pvp') CONFIG.creative.pvp = !!value; });
-  }
+  // Whether players can hurt each other in the shared world is the server's rule; it comes with the welcome.
 
   // ---- world
   say('remembering the land');
@@ -230,7 +221,7 @@ async function boot() {
     inventory: game.createInventory(),
     sprinting: false, sneaking: false, flying: false,
   });
-  const me = game.makePlayer('local', launch.name || (story ? 'You' : join ? 'Guest' : 'Host'));
+  const me = game.makePlayer('local', launch.name || 'You');
   game.players.set(me.id, me);
   game.localPlayer = me;
   game.authority = createAuthority(game);
@@ -301,19 +292,8 @@ async function boot() {
   // ---- parkour: the climb (its clock, checkpoints, the trophy and the prize), after everything it shows over
   if (parkour) game.parkour = make('parkour', parkourM && parkourM.createParkour, noParkour, game);
 
-  // ---- multiplayer: the net comes last, so a client's authority proxy replaces the real one and every
-  // module the host's messages touch already exists.
-  // The relay: the URL's &relay=, else this server's /relay, else config.net.relay (static hosting).
-  if (multi) {
-    let relay = launch.relay;
-    if (netM && typeof netM.chooseRelay === 'function') {
-      try { relay = await netM.chooseRelay({ asked: launch.relay, fallback: CONFIG.net && CONFIG.net.relay, ownRelay: () => netM.hasOwnRelay() }); }
-      catch (e) { console.error('[boot] lane M1: chooseRelay() threw, using this server\'s relay.', e); }
-    }
-    game.net = make('M1', netM && netM.createNet, noNet, game, {
-      role: join ? 'client' : 'host', room: launch.room, name: me.name, relay,
-    });
-  }
+  // ---- multiplayer: the net comes last (after the loop has started, below), so its authority proxy replaces
+  // the real one and every module the server's messages touch already exists.
 
   // ---- modes: title -> play <-> paused | inventory | note | name | dead
   // Where the mouse is the view's: the game layer, and the office while you are on your feet. There the
@@ -513,10 +493,10 @@ async function boot() {
   // A shared world never stops for one player's menus: in multiplayer it runs from the first card on.
   const running = () => (multi ? game.mode !== 'boot' : live());
 
-  // Health comes back slowly after a while without being hurt. The host (and story) heals every player
-  // it holds; a client's health belongs to the host.
+  // Health comes back slowly after a while without being hurt. Story heals its player; in the shared world
+  // health belongs to the server.
   function regen() {
-    if (join) return;
+    if (multi) return;
     for (const pl of game.players.values()) {
       if (pl.dead || !(pl.health < pl.maxHealth)) continue;
       if (clockSec - (pl.lastHurt ?? -99) <= P.regenDelay || clockSec - (pl.lastRegen || 0) <= P.regenEvery) continue;
@@ -591,67 +571,58 @@ async function boot() {
   // The loop starts behind the loading screen, so a client's world is meshed by the time it shows.
   requestAnimationFrame(frame);
 
-  // A hidden tab gets no animation frames, so a host in a background tab would stop creatures, time and
-  // snapshots for everyone. While the host's tab is hidden, a worker's timer (not throttled like the
-  // page's own) runs the simulation and the net at 20 Hz; nothing is drawn. Frames take over again
-  // when the tab comes back, from the same clock.
-  function background() {
-    const now = performance.now();
-    const gap = Math.min(1, Math.max(0, (now - last) / 1000)), n = Math.ceil(gap / 0.05), dt = n ? gap / n : 0;
-    last = now;
-    try {
-      for (let i = 0; i < n; i++) {
-        clockSec += dt;
-        simulate(dt);
-        if (game.net) step('M1', game.net, dt);
-      }
-    } catch (e) {
-      if (frameErrors++ < 8) console.error('[loop] background step failed', e);
+  // ---- the shared world: a name (the URL's, this browser's, or asked for now), the relay (the URL's
+  // &relay=, else this server's /relay, else config.net.relay on static hosting), then in. The page keeps
+  // trying for as long as it is open: while the server wakes (it sleeps when nobody plays) the menus say so.
+  // Only a refusal ends it (a newer version, the same player in another tab, a full world).
+  const loadingEl = document.getElementById('loading');
+  if (multi) {
+    const rememberedName = menuM && typeof menuM.rememberedName === 'function' ? menuM.rememberedName : () => '';
+    const rememberName = menuM && typeof menuM.rememberName === 'function' ? menuM.rememberName : () => {};
+    let name = launch.name ? String(launch.name).trim() : rememberedName();
+    if (launch.name) rememberName(launch.name);
+    if (!name && typeof game.menus.askName === 'function') {
+      if (loadingEl) loadingEl.hidden = true;
+      name = await game.menus.askName();
+      if (loadingEl) loadingEl.hidden = false;
     }
-  }
-  if (multi && !join) keepAwake(background);
-
-  if (join) {
+    me.name = name || 'a friend';
+    let relay = launch.relay;
+    if (netM && typeof netM.chooseRelay === 'function') {
+      try { relay = await netM.chooseRelay({ asked: launch.relay, fallback: CONFIG.net && CONFIG.net.relay, ownRelay: () => netM.hasOwnRelay() }); }
+      catch (e) { console.error('[boot] lane M1: chooseRelay() threw, using this server\'s relay.', e); }
+    }
     say('finding the others');
-    try {
-      await Promise.race([game.net.ready, timeout(JOIN_TIMEOUT, 'joining')]);
-    } catch (e) {
-      console.warn('[boot] could not join the hosted world', e);
+    game.net = make('M1', netM && netM.createNet, noNet, game, { role: 'client', name: me.name, relay, keepTrying: true });
+    const waking = setTimeout(() => {
+      if (game.net.status === 'open' || typeof game.menus.showWaking !== 'function') return;
+      if (loadingEl) loadingEl.hidden = true;
+      game.menus.showWaking();
+    }, WAKING_AFTER);
+    try { await game.net.ready; }
+    catch (e) {
+      clearTimeout(waking);
+      console.warn('[boot] could not join the shared world', e);
+      game.menus.hideAll();
+      if (loadingEl) loadingEl.hidden = false;
       cannotJoin(game.net.message);
       return;
     }
+    clearTimeout(waking);
   }
 
-  const loadingEl = document.getElementById('loading');
   if (loadingEl) loadingEl.hidden = true;
   setMode('title');
   game.menus.showTitle({
     canContinue: !!saved,
-    launch: { mode: launch.mode, room: (game.net && game.net.room) || launch.room, name: me.name },
+    launch: { mode: launch.mode, name: (game.net && game.net.name) || me.name },
   });
-}
-
-// Calls tick about 20 times a second while the page is hidden, from a worker's timer.
-function keepAwake(tick) {
-  let worker = null;
-  const start = () => {
-    if (worker) return;
-    try {
-      const src = 'let t = null; onmessage = e => { clearInterval(t); if (e.data > 0) t = setInterval(() => postMessage(0), e.data); };';
-      worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-      worker.onmessage = () => { if (document.hidden) tick(); };
-      worker.postMessage(50);
-    } catch (e) { worker = null; console.warn('[boot] no background timer: a hidden host tab will pause the world', e); }
-  };
-  const stop = () => { if (worker) { worker.terminate(); worker = null; } };
-  document.addEventListener('visibilitychange', () => (document.hidden ? start() : stop()));
-  if (document.hidden) start();
 }
 
 // The loading screen turns into a short note (the net's own words for what went wrong, when it has them)
 // with a way back to the title card.
 function cannotJoin(message) {
-  say(message || 'That memory could not be found. Check the room code and try again.');
+  say(message || 'The shared world could not be reached. Try again in a moment.');
   if (!loadingText) return;
   loadingText.style.animation = 'none';
   loadingText.style.textAlign = 'center';

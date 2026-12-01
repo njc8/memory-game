@@ -8,14 +8,13 @@
 //   story     story progress, game.story.toJSON() (story mode); main.js gives it back to game.story.fromJSON
 //   players   on a multiplayer host, every other player's state by name (game.net.playerStates()), so a
 //             classmate who comes back keeps their satchel; src/net/host.js reads it back
-// A multiplayer client never saves, loads or clears anything: its world belongs to the host.
+// A multiplayer page never saves, loads or clears anything (its key is null): the world belongs to the server.
 const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = str => { const s = atob(str), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
 
 export function createSave(config, storage = null) {
   const key = config.save.key;
-  const client = !!(config.launch && config.launch.mode === 'join');
-  const off = client || !key;
+  const off = !key;
   const store = () => storage || (typeof localStorage !== 'undefined' ? localStorage : null);
   return {
     load() {

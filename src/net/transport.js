@@ -140,7 +140,8 @@ function loopback(role, room, key, on) {
   const ch = new BroadcastChannel(CHANNEL);
   const inst = Math.random().toString(36).slice(2, 10);
   const me = role === 'host' ? 'host' : 'c' + inst.slice(0, 6);
-  let code = role === 'host' ? (isRoomCode(room) ? room : randomRoom()) : String(room || '').toUpperCase();
+  // A host asking for a name gets it (a code, or the shared world's 'WORLD'); asking for none gets a code.
+  let code = role === 'host' ? (room ? String(room).toUpperCase() : randomRoom()) : String(room || '').toUpperCase();
   let done = false, joined = false, opened = false, wait = 0, lastHost = Date.now();
   const peers = new Map();                                 // host: peer id -> last heard (ms)
   const post = m => { if (!done) ch.postMessage({ ...m, room: code, from: me, inst }); };

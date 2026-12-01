@@ -184,3 +184,41 @@ test('node relay/server.js runs the world, writes it on SIGTERM, and says where 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a page keeps trying while the server sleeps, and gets in by itself once it wakes', async () => {
+  const probe = (await import('node:http')).createServer();
+  await new Promise(r => probe.listen(0, '127.0.0.1', r));
+  const port = probe.address().port;
+  await new Promise(r => probe.close(r));
+  const sam = makeGame({ mode: 'join', name: 'Sam', generated: true });
+  const stop = runLoop([sam]);
+  let settled = null, relay = null, world = null;
+  try {
+    sam.net = createNet(sam, { name: 'Sam', relay: `ws://127.0.0.1:${port}/relay`, keepTrying: true });
+    assert.equal(sam.net.role, 'client');
+    assert.equal(sam.net.room, WORLD_ROOM, 'a page goes to the shared world by default');
+    sam.net.ready.then(() => { settled = 'in'; }, e => { settled = e.reason; });
+    await sleep(2500);
+    assert.equal(settled, null, 'no answer is not a failure: still trying');
+    assert.notEqual(sam.net.status, 'error');
+    assert.ok(sam.saw('net:status', e => e.error === 'unreachable'), 'it knows the server is not there');
+
+    relay = createRelay({ port, host: '127.0.0.1', log: null, heartbeatMs: 60000 });
+    world = createWorld({ relay: relay.local, log: null, tickMs: 20 });
+    await relay.listen();
+    await until(() => settled === 'in', 10000, 'in, once the server wakes');
+    assert.equal(sam.net.status, 'open');
+    assert.ok(sameWorld(world.game, sam));
+
+    // It drops (the server restarts): the page keeps playing and comes back by itself.
+    world.close();
+    await until(() => sam.net.status === 'reconnecting', 3000);
+    world = createWorld({ relay: relay.local, log: null, tickMs: 20 });
+    await until(() => sam.net.status === 'open', 10000, 'back after the restart');
+  } finally {
+    stop();
+    sam.net.close();
+    if (world) world.close();
+    if (relay) await relay.close();
+  }
+});

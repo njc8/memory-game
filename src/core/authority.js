@@ -55,9 +55,10 @@ export function createAuthority(game) {
   const player = id => game.players.get(id);
   const heldKey = p => p.inventory.slots[p.inventory.selected] || null;
   const creative = () => !!config.creative;                                  // multiplayer rules
-  // The host's own player keeps the spawn (the view the world was made around); everyone who joins wakes
-  // on the ring around it. On a client's page its own player ('local' there too) is a joiner.
-  const onRing = id => creative() && !(id === 'local' && !(config.launch && config.launch.mode === 'join'));
+  // A host's own player keeps the spawn (the view the world was made around); everyone who joins wakes on the
+  // ring around it. On a page that plays the shared world its own player ('local' there too) is a joiner; the
+  // server that hosts it (config.server) has no player of its own.
+  const onRing = id => creative() && !(id === 'local' && config.server);
   const pvp = () => !config.creative || config.creative.pvp !== false;       // the host can switch it off
 
   function near(p, x, y, z, extra) {

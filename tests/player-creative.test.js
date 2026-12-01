@@ -194,7 +194,7 @@ test('right click on a creature calls entities.interact once, and places nothing
 test('PvP: another player is hit only while config.creative.pvp is on', () => {
   for (const [mode, pvp, want] of [['host', true, 1], ['host', false, 0], ['story', null, 0]]) {
     const s = facing({ creative: mode === 'host' });
-    if (pvp === false) s.game.config.creative.pvp = false;
+    if (pvp !== null) s.game.config.creative.pvp = pvp;          // the server's rule (off unless it says so)
     s.world.setRaw(16, 11, 14, AIR);
     const hits = [];
     const friend = { id: 'player-2', type: 'player' };

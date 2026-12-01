@@ -8,6 +8,7 @@ import { BLOCK } from '../src/world/blocks.js';
 
 function twoPlayers(mode = 'host') {
   const g = makeGame({ mode });
+  if (g.config.creative) g.config.creative.pvp = true;      // the server's --pvp: off unless it says so
   const a = g.localPlayer, b = g.makePlayer('c1', 'Sam');
   g.players.set(b.id, b);
   g.authority.respawn(b.id);
@@ -129,12 +130,14 @@ test('in multiplayer each player wakes on their own spot around the spawn, the s
   assert.equal(moved.y, GROUND + 1);
 });
 
-test('the host\'s own player wakes at the spawn; a client\'s own player wakes on its ring spot', () => {
+test('a host\'s own player wakes at the spawn; a page\'s own player in the shared world wakes on its ring spot', () => {
   const host = makeGame({ mode: 'host', name: 'Ada' }), s = host.world.spawn;
+  assert.equal(host.config.server, true);
   host.localPlayer.body.pos.x += 5;
   host.authority.respawn('local');
   assert.deepEqual([host.localPlayer.body.pos.x, host.localPlayer.body.pos.z], [s.x, s.z]);
-  const client = makeGame({ mode: 'join', name: 'Sam', room: 'ABCD' });
+  const client = makeGame({ mode: 'join', name: 'Sam' });
+  assert.equal(client.config.server, false);
   client.authority.respawn('local');
   const p = client.localPlayer.body.pos;
   assert.deepEqual({ ...p }, wakeSpot(client.world, { name: 'Sam' }, true));

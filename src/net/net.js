@@ -1,11 +1,13 @@
 // Multiplayer entry point. main.js creates it last, once the world, authority, creatures and renderer exist:
 //
-//   game.net = createNet(game, { role: 'host' | 'client', room, name, relay })
+//   game.net = createNet(game, { role: 'host' | 'client', room, name, relay, keepTrying })
 //
-// Missing options come from config.launch (the URL: ?mode=host or ?mode=join&room=ABCD&name=Sam, optional
-// &relay=wss://... or &relay=loopback). The net object:
+// A page is always a client of the shared world (room WORLD_ROOM); server/world.js is its host. role defaults
+// to 'client', room to the shared world's, name and relay to config.launch (&name=, &relay=wss://... or
+// &relay=loopback). keepTrying (a client): never give up on the connection, before the welcome or after it,
+// for as long as the page is open (the server may be asleep and waking). The net object:
 //   role        'host' | 'client'
-//   room        the four-letter code (the host's arrives when the relay opens the room)
+//   room        the room's name: 'WORLD', or a four-letter code (tests host rooms of their own)
 //   id, name    this player's id on the wire ('host' or 'c3') and name (the host may add a number to a taken one)
 //   players     [{id, name, me, host}] everyone in the room, the host first
 //   status      'connecting' | 'joining' | 'open' | 'reconnecting' | 'closed' | 'error'
@@ -21,26 +23,27 @@
 import { relayUrl, chooseRelay, hasOwnRelay } from './transport.js';
 import { startHost, playerName } from './host.js';
 import { startClient } from './client.js';
+import { WORLD_ROOM } from './protocol.js';
 
-export { relayUrl, chooseRelay, hasOwnRelay };
+export { relayUrl, chooseRelay, hasOwnRelay, playerName, WORLD_ROOM };
 
 export const MESSAGES = {
-  'no-room': 'No one is sharing a memory with that code. Check the letters with the host.',
+  'no-room': 'The shared world is not open on the server yet.',
   'full': 'This memory is full right now.',
-  'version': 'The host is playing a different version. Reload the page to catch up.',
-  'replaced': 'This memory was opened in another tab.',
-  'host-left': 'The host closed the memory.',
+  'version': 'The shared world is on a newer version. Reload the page to catch up.',
+  'replaced': 'You opened the shared world in another tab.',
+  'host-left': 'The shared world closed for a moment.',
   'lost': 'The connection was lost. Trying again.',
-  'unreachable': 'Could not reach the relay.',
-  'world-mismatch': 'The host\'s world does not match this page. Reload the page.',
+  'unreachable': 'Could not reach the shared world.',
+  'world-mismatch': 'The shared world does not match this page. Reload the page.',
   'bad-request': 'The relay did not understand this page.',
   'closed': 'You left the memory.',
 };
 
 export function createNet(game, opts = {}) {
   const launch = (game.config && game.config.launch) || {};
-  const role = opts.role === 'client' || opts.role === 'join' || (!opts.role && launch.mode === 'join') ? 'client' : 'host';
-  const room = String(opts.room ?? launch.room ?? '').trim().toUpperCase() || null;
+  const role = opts.role === 'host' ? 'host' : 'client';
+  const room = String(opts.room ?? (role === 'client' ? WORLD_ROOM : '')).trim().toUpperCase() || null;
   const name = opts.name ?? launch.name ?? null;
   const asked = opts.relay ?? launch.relay ?? null;
   const url = asked && typeof asked === 'object' ? asked : relayUrl(asked);      // an object: relay/server.js's relay.local
@@ -76,7 +79,7 @@ export function createNet(game, opts = {}) {
 
   const side = role === 'host'
     ? startHost(game, net, { url, room, name })
-    : startClient(game, net, { url, room, name: playerName(name) });
+    : startClient(game, net, { url, room, name: playerName(name), keepTrying: !!opts.keepTrying });
   net.update = dt => { try { side.update(dt); } catch (e) { console.error('[net] update failed', e); } };
   net.close = () => side.close();
   if (side.playerStates) net.playerStates = () => side.playerStates();

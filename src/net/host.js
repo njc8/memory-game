@@ -194,6 +194,7 @@ export function startHost(game, net, { url, room, name }) {
     flush();                                 // older news first; the client holds it until the welcome is in
     const welcome = {
       t: 'welcome', v: PROTOCOL, playerId: peer, name: pname, room: net.room, seed: game.seed, mode: 'flat',
+      rules: { pvp: !config.creative || config.creative.pvp !== false },
       time: { t: game.time.t, day: game.time.day, speed: game.time.speed ?? 1 },
       notes: [...world.notes.entries()], chests: world.serializeChests(),
       players: playersList(), entities: entityList(), you: you(rec, true),

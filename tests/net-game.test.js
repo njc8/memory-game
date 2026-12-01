@@ -111,8 +111,9 @@ test('bodies stream both ways as player models, and an impossible jump is sent b
 test('PvP: a client hits the host, the host hits back, the client is shoved, falls and wakes up', async () => {
   const s = await session();
   try {
-    const host = await s.host();
+    const host = await s.host({ before(g) { g.config.creative.pvp = true; } });     // the server's --pvp
     const sam = await s.join('Sam', host.net.room);
+    assert.equal(sam.config.creative.pvp, true, 'the rule came with the welcome');
     host.advance(WAKE_PROTECTION + 1);
     await until(() => sam.entities.playerModel('host') && host.entities.playerModel('c1'));
     const hostModel = sam.entities.playerModel('host');
@@ -153,8 +154,9 @@ test('PvP off: nobody is hurt', async () => {
   try {
     const host = await s.host();
     const sam = await s.join('Sam', host.net.room);
+    assert.equal(host.config.creative.pvp, false, 'off unless the server says so');
+    assert.equal(sam.config.creative.pvp, false, 'and the page knows it');
     host.advance(WAKE_PROTECTION + 1);
-    host.config.creative.pvp = false;
     await until(() => sam.entities.playerModel('host'));
     sam.authority.attackEntity('local', sam.entities.playerModel('host').id);
     await sleep(150);
@@ -317,7 +319,7 @@ test('a wrong code says so, and so does a relay that is not there', async () => 
     const lost = s.client('Sam', 'QQQQ');
     await assert.rejects(lost.net.ready, e => e.reason === 'no-room');
     assert.equal(lost.net.status, 'error');
-    assert.match(lost.net.message, /code/);
+    assert.match(lost.net.message, /not open/);
     const g = makeGame({ mode: 'join', name: 'Sam', room: 'ABCD' });
     g.net = createNet(g, { role: 'client', room: 'ABCD', name: 'Sam', relay: 'ws://127.0.0.1:9/relay' });
     await assert.rejects(g.net.ready, e => e.reason === 'unreachable');
@@ -344,7 +346,7 @@ test('a client on another version is turned away', async () => {
 test('the host heals remote players over time, as it heals itself', async () => {
   const s = await session();
   try {
-    const host = await s.host();
+    const host = await s.host({ before(g) { g.config.creative.pvp = true; } });
     const sam = await s.join('Sam', host.net.room);
     host.advance(WAKE_PROTECTION + 1);
     host.authority.damagePlayer('c1', 4, { type: 'player', by: 'local' });
