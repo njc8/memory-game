@@ -401,6 +401,8 @@ export function createEntities(game, opts = {}) {
     e.dissolveT = 0;
     e.dissolveFor = between(2, 4);
     e.moveSpeed = 0; e.lookAt = null; e.faceYaw = null; e.target = null;
+    if (e.type === 'spider') e.leap = 0;
+    if (e.type === 'blot') e.swell = 0;
     const p = e.body.pos, call = TYPES[e.type].call;
     if (call) sound(call, p.x, p.y + 1.5, p.z, { volume: 0.5 });      // the blot goes as quietly as it came
   }
@@ -522,7 +524,13 @@ export function createEntities(game, opts = {}) {
       // Nightmares end at dawn wherever they are, even out of reach of every player.
       if (T.kind === 'monster') {
         if (!night && e.state !== 'dissolve') beginDissolve(e);
-        if (e.state === 'dissolve') { e.frozen = false; updateDissolve(e, dt); lightTint(e, e.look.light, lk); continue; }
+        if (e.state === 'dissolve') {
+          e.frozen = false;
+          if (!e.body.onGround) physics(e, T, dt);      // caught in the air (a spider mid-leap): it comes down as it goes
+          updateDissolve(e, dt);
+          lightTint(e, e.look.light, lk);
+          continue;
+        }
       }
 
       let near = Infinity;

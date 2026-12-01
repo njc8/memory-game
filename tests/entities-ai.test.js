@@ -540,3 +540,17 @@ test('manager: walk away from a swelling blot and it deflates and comes after yo
   assert.ok(b.body.pos.x < 18.4, 'creeping after the player');
   assert.equal(st.of('entity:burst').length, 0);
 });
+
+test('manager: a spider caught in the air at dawn comes down while it dissolves, at rest', () => {
+  const st = stage(), sp = st.put('spider', 22.5, 16.5), b = st.put('blot', 18.5, 16.5);
+  st.run(3, () => sp.state === 'leap' && sp.body.pos.y > GROUND + 1.4);
+  assert.ok(sp.body.pos.y > GROUND + 1.4 && b.swell > 0, 'mid-leap, with the blot swelling');
+  st.night = false;
+  st.run(0.02);
+  assert.deepEqual([sp.state, sp.leap, b.state, b.swell], ['dissolve', 0, 'dissolve', 0]);
+  st.run(1);
+  assert.ok(!sp.gone && sp.body.onGround && sp.body.pos.y === GROUND + 1, 'on the ground, not hanging: ' + sp.body.pos.y);
+  st.run(4);
+  assert.equal(st.E.list.length, 0);
+  assert.deepEqual(st.events, [], 'and the dawn hurt no one and burst nothing');
+});
