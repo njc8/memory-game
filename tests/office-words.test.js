@@ -11,13 +11,13 @@ test('the opening is the two lines of docs/STORY.md, and nothing more', () => {
   assert.deepEqual(OPENING, ['It has been Tuesday for eleven years.', 'I don\'t remember what I was like before.']);
 });
 
-test('every kind of thing in the room has its flat line, except the chair and the shredder', () => {
+test('every kind of thing in the room has its flat line, except the chair', () => {
   assert.deepEqual(KINDS, R_KINDS);
   for (const kind of R_KINDS) {
     if (SILENT.includes(kind)) { assert.equal(lineFor(kind), '', kind + ' says nothing'); continue; }
     assert.ok(lineFor(kind).length > 0, 'a line for ' + kind);
   }
-  assert.deepEqual(SILENT, ['chair', 'shredder']);
+  assert.deepEqual(SILENT, ['chair']);
   assert.deepEqual(Object.keys(USE_LINES).sort(), R_KINDS.filter(k => !SILENT.includes(k)).sort(), 'no line for a kind the room does not have');
 });
 
@@ -28,6 +28,7 @@ test('the lines are docs/STORY.md\'s table, word for word', () => {
     blinds: 'They don\'t open.',
     cooler: 'Lukewarm.',
     printer: 'Paper jam. There is no paper in it.',
+    shredder: 'Nothing to shred.',
     desk: 'Same as mine.',
     cabinet: 'Empty. I checked them all once.',
     plant: 'Plastic.',

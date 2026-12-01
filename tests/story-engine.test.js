@@ -93,7 +93,7 @@ function setup({ lanes = true, walker = true, haunt = true, ui = true, tasks = f
         bleed: sec => { log('bleed', sec); return promise('bleed'); },
         pathTo: (to, sec) => { log('pathTo', { ...to }, sec); return promise('pathTo'); },
         clearPath: () => log('clearPath'),
-        live: on => log('live', on), leaves: rate => log('leaves', rate),
+        live: (on, eye) => (eye === undefined ? log('live', on) : log('live', on, eye)), leaves: rate => log('leaves', rate),
         pages: sec => { log('pages', sec); return promise('pages'); },
         grass: sec => { log('grass', sec); return promise('grass'); },
         sheep: action => { log('sheep', action); return promise('sheep'); },
@@ -105,8 +105,9 @@ function setup({ lanes = true, walker = true, haunt = true, ui = true, tasks = f
       open: () => log('desktop.open'), close: () => log('desktop.close'),
       showGameWindow: guard('showGameWindow', v => { log('show', v); return promise('showGameWindow'); }),
       hideGameWindow: () => log('hide'),
-      nextTask: name => { log('nextTask', name); if (tasks) bus.emit('desktop:task', { name, done: false }); },
-      finishTask: name => { log('finishTask', name); if (tasks) bus.emit('desktop:task', { name, done: true }); },
+      nextTask: name => { log('nextTask', name); rec.task = name; if (tasks) bus.emit('desktop:task', { name, done: false }); },
+      // as lane D's: with a name, only if that task is the one that is up; says whether it did
+      finishTask: name => { log('finishTask', name); const did = rec.task === name; if (did) { rec.task = null; if (tasks) bus.emit('desktop:task', { name, done: true }); } return did; },
       setStage: n => log('desktop.setStage', n),
       autoClose: () => { log('autoClose'); return promise('autoClose'); },
       refuseClose: () => { log('refuseClose'); return promise('refuseClose'); },
@@ -927,12 +928,13 @@ test('using a thing on the floor gets its one flat line, in the office\'s words'
   assert.deepEqual(calls(s, 'say').pop(), ['say', 'Lukewarm.', STORY.sayHold]);
   use(s, 'desk-2');
   assert.deepEqual(calls(s, 'say').pop().slice(1), ['Same as mine.', STORY.sayHold]);
-  const said = calls(s, 'say').length;
   use(s, 'shredder');
+  assert.deepEqual(calls(s, 'say').pop().slice(1), ['Nothing to shred.', STORY.sayHold]);
+  const said = calls(s, 'say').length;
   s.bus.emit('office:use', { id: 'chair', kind: 'chair', x: 6, y: 1, z: 6 });
   s.bus.emit('office:use', { id: 'ghost', kind: 'nothing we know' });
   s.bus.emit('office:use', null);
-  assert.equal(calls(s, 'say').length, said, 'the shredder, the chair and anything unknown say nothing');
+  assert.equal(calls(s, 'say').length, said, 'the chair and anything unknown say nothing');
   assert.ok(STORY.sayHold > 2 && STORY.sayHold < 3.1, 'about 2.5 s');
 });
 
@@ -944,6 +946,15 @@ test('the two errands end at their machines: the printer finishes "print", the s
   assert.equal(calls(s, 'say').pop()[1], 'Paper jam. There is no paper in it.');
   use(s, 'shredder');
   assert.deepEqual(calls(s, 'finishTask'), [['finishTask', 'print'], ['finishTask', 'shred']]);
+  assert.equal(calls(s, 'say').pop()[1], 'Nothing to shred.', 'no report to shred: it says so');
+  // with "Shred the report." up, the shredder shreds it and has nothing to say
+  s.game.desktop.nextTask('shred');
+  const said = calls(s, 'say').length;
+  use(s, 'shredder');
+  assert.equal(calls(s, 'say').length, said, 'the errand is done: no line');
+  assert.equal(s.rec.task, null);
+  use(s, 'shredder');
+  assert.equal(calls(s, 'say').length, said + 1, 'and after that there is nothing to shred again');
 });
 
 test('a stage reaches the room, the computer and the haunt, always at once and never while you are in the room to see it', async () => {
@@ -1087,7 +1098,11 @@ test('the whole office, in order: five stretches and five arrivals for a player 
   const n = s.names(), r = n.indexOf('refuseClose');
   inOrder(n.slice(r), ['refuseClose', 'setStage', 'live', 'pullOut', 'sheep', 'desktop.close', 'live', 'stand'], 'the ending:');
   assert.deepEqual(calls(s, 'sheep').map(c => c[1]), ['walk', 'sleep', 'leave']);
-  assert.deepEqual(calls(s, 'live').pop(), ['live', false]);
+  assert.deepEqual(calls(s, 'live').pop().slice(0, 2), ['live', false]);
+  // ... seen from the chair's own eye, not from where the island player stands (in the kid's mine)
+  const ends = calls(s, 'live').filter(c => c[1] === true).pop();
+  assert.deepEqual(ends[2], { x: SEAT.x, y: SEAT.y, z: SEAT.z, yaw: SEAT.yaw, pitch: SEAT.pitch });
+  assert.ok(calls(s, 'live').filter(c => c[1] === true).slice(0, -1).every(c => c[2] === undefined), 'the arrivals show the island from where you are in it');
   assert.equal(s.story.state.chapter, 6);
 });
 

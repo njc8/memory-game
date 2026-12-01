@@ -18,15 +18,15 @@ export const USE_LINES = {
   blinds: 'They don\'t open.',
   cooler: 'Lukewarm.',
   printer: 'Paper jam. There is no paper in it.',
+  shredder: 'Nothing to shred.',                       // (unsaid when it has just shredded the report: the errand)
   desk: 'Same as mine.',                               // another desk: never your own
   cabinet: 'Empty. I checked them all once.',
   plant: 'Plastic.',
   board: 'Notices must be approved before posting.',
 };
 
-// Kinds with no line: clicking your chair sits you down, and docs/STORY.md's table has no row for the
-// shredder (it is where the "Shred the report." errand ends; lane A gives it its grind).
-export const SILENT = ['chair', 'shredder'];
+// The one kind with no line: clicking your chair sits you down.
+export const SILENT = ['chair'];
 
 // The line for a kind of thing, or '' when it has none.
 export const lineFor = kind => (typeof kind === 'string' && Object.prototype.hasOwnProperty.call(USE_LINES, kind) ? USE_LINES[kind] : '');

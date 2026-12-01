@@ -226,13 +226,15 @@ export function createStory(game, places = game.places) {
   const standing = () => { const w = walker(); return !!w && w.posture === 'standing'; };
   const feet = () => { const w = walker(), p = w && w.pos; return standing() && p && finite(p.x, p.z) ? p : null; };
   // Using a thing gets its one flat line (lane R lists only the eleven other desks as things, so "Same as
-  // mine." is never said of your own); the two errands end at their machines.
+  // mine." is never said of your own); the two errands end at their machines. A shredder that has just
+  // shredded the report (the errand was up: lane D's finishTask says so) has nothing to add.
   function used(e) {
     if (!e || state.layer !== 'office') return;
-    const text = lineFor(e.kind);
-    if (text) poke(ui, 'say', text, STORY.sayHold);
+    let did = false;
     if (e.kind === 'printer') poke(desktop, 'finishTask', 'print');
-    else if (e.kind === 'shredder') poke(desktop, 'finishTask', 'shred');
+    else if (e.kind === 'shredder') did = poke(desktop, 'finishTask', 'shred') === true;
+    const text = did ? '' : lineFor(e.kind);
+    if (text) poke(ui, 'say', text, STORY.sayHold);
     reachedBy(e.kind);
   }
   // Back into the chair if you are on your feet (the walker glides the view there).
@@ -420,6 +422,8 @@ export function createStory(game, places = game.places) {
     poke(office, 'setStage', n, { instant: true });
     poke(desktop, 'setStage', n);
     poke(haunt, 'setStage', n, { instant: true });
+    // lane H's setStage clears the office's paint, and a path that should be showing goes with it
+    if (pathOn && pathEnd) paintPath(STORY.chairPath.again);
   }
   function begin(ch, restored) {
     cancel();
@@ -739,8 +743,11 @@ export function createStory(game, places = game.places) {
     recordGamePos();
     flip('office');
     stage(5);
-    // every monitor on the floor shows the island again while the walls go (lane H renders it live)
-    poke(haunt, 'live', true);
+    // every monitor on the floor shows the island again while the walls go: lane H renders it live, and from
+    // the chair's own eye (over the desk at the lake), not from where you stand in the kid's mine
+    const seat = office() && office().seat;
+    const eye = seat && finite(seat.x, seat.y, seat.z) ? { x: seat.x, y: seat.y, z: seat.z, yaw: Number.isFinite(seat.yaw) ? seat.yaw : 0, pitch: Number.isFinite(seat.pitch) ? seat.pitch : 0 } : undefined;
+    poke(haunt, 'live', true, eye);
     hold('live', () => poke(haunt, 'live', false));
     await cue(cinema, 'pullOut', [STORY.pullOut], STORY.pullOut);
     // golden hour on the island behind the walls; the first colour's music, in full
