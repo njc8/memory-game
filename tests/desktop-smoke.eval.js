@@ -149,7 +149,7 @@ try {
 // ---------------------------------------------------------------- 1. the inbox, and the grey of everything
 step = '1. the inbox';
 out.checks.task1 = desk.task && desk.task.name;
-out.checks.menuCorner = $('.dk-clock', screenEl).textContent + ' | ' + $('.dk-day', screenEl).textContent;
+out.checks.menuCorner = $('.dk-clock', screenEl).textContent;
 out.checks.greyCursor = [screenEl, $('.dk-mail-row', screenEl), $('.dk-mail .dk-btn', screenEl)].map(el => getComputedStyle(el).cursor.startsWith('url(')).join(',');
 await shot('d-01-inbox');
 const rows = $$('.dk-mail .dk-mail-row', screenEl);

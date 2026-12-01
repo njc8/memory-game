@@ -102,7 +102,7 @@ export function createDesktop(game) {
 
   // ---------------------------------------------------------------- DOM: the cover (the grey computer)
   const clock = h('span.dk-clock', null, T.MENU.clock);
-  const menuRight = h('span.dk-menu-right', null, h('span.dk-next', null, T.MENU.next), clock, h('span.dk-day', null, T.MENU.day));
+  const menuRight = h('span.dk-menu-right', null, h('span.dk-next', null, T.MENU.next), clock);
   const bar = h('header.dk-bar', null,
     h('span.dk-logo', { 'aria-hidden': 'true' }), h('strong.dk-app', null, T.MENU.app),
     ...T.MENU.menus.map(m => h('span.dk-menu', null, m)), menuRight);

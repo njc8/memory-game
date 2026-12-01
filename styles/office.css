@@ -64,7 +64,7 @@
 .dk-app { font-weight: 650; color: var(--dk-strong); }
 .dk-menu-right { margin-left: auto; display: flex; gap: 14px; }
 .dk-next { color: var(--dk-quiet); }
-.dk-clock, .dk-day { font-variant-numeric: tabular-nums; font-weight: 500; }
+.dk-clock { font-variant-numeric: tabular-nums; font-weight: 500; }
 
 /* ---------------------------------------------------------------- desktop icons and the Today list */
 .dk-icons { position: absolute; right: 6px; top: 36px; width: 76px; display: grid; gap: 12px; justify-items: center; }
@@ -501,7 +501,7 @@
 
 /* ---------------------------------------------------------------- the free desktop after the ending */
 .dk-screen.is-free { border-radius: 9px; box-shadow: 0 0 0 9px #26292e, 0 0 0 10px #3a3e44, 0 34px 90px rgba(0, 0, 0, 0.55); }
-.dk-screen.is-free .dk-todo, .dk-screen.is-free .dk-apps, .dk-screen.is-free .dk-word, .dk-screen.is-free .dk-next, .dk-screen.is-free .dk-day { visibility: hidden; }
+.dk-screen.is-free .dk-todo, .dk-screen.is-free .dk-apps, .dk-screen.is-free .dk-word, .dk-screen.is-free .dk-next { visibility: hidden; }
 .dk-free { position: absolute; z-index: 5; left: 130px; top: 40px; width: 520px; bottom: 20px; height: auto; animation: dk-pop 0.35s cubic-bezier(0.2, 0.8, 0.3, 1.1) both; }
 .dk-free .dk-mail-row:hover { background: none; }
 

@@ -28,8 +28,8 @@ export function taskAfter(name, inRound) {
   return TASKS[(TASKS.indexOf(from) + 1) % TASKS.length];
 }
 
-// The corner of the menu bar: it has been Tuesday, 11:56, for eleven years.
-export const MENU = { app: 'Workspace', menus: ['File', 'Edit', 'View', 'Window', 'Help'], next: 'Next: Sync about the sync, 12:00', clock: 'Tue 11:56', day: 'Day 4,015' };
+// The corner of the menu bar: the clock that never leaves 11:56.
+export const MENU = { app: 'Workspace', menus: ['File', 'Edit', 'View', 'Window', 'Help'], next: 'Next: Sync about the sync, 12:00', clock: 'Tue 11:56' };
 export const ICONS = [
   { id: 'mail', label: 'Inbox' },
   { id: 'sheet', label: 'Q3_numbers.xlsx' },

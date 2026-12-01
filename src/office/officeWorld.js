@@ -222,7 +222,7 @@ const canvasTexture = c => { const t = new THREE.CanvasTexture(c); t.colorSpace 
 function inboxTexture() {
   const c = document.createElement('canvas'); c.width = 640; c.height = 400;
   const g = c.getContext('2d');
-  const menu = WORDS.MENU || { app: 'Workspace', menus: ['File', 'Edit', 'View', 'Window', 'Help'], clock: 'Tue 11:56', day: 'Day 4,015' };
+  const menu = WORDS.MENU || { app: 'Workspace', menus: ['File', 'Edit', 'View', 'Window', 'Help'], clock: 'Tue 11:56' };
   const mail = typeof WORDS.inboxRound === 'function' ? WORDS.inboxRound(0, 0) : Array.from({ length: 12 }, (_, i) => ({ from: 'Facilities', subject: 'Reminder: this is a reminder', time: i < 2 ? '11:56' : 'Mon' }));
   const wall = g.createLinearGradient(0, 0, 0, c.height);
   wall.addColorStop(0, '#a6a9af'); wall.addColorStop(1, '#878a90');

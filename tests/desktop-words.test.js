@@ -64,7 +64,7 @@ test('the errand windows say what to do and where, and the break says exactly wh
 
 test('the menu bar corner, and the one flat line every finished task gets', () => {
   assert.equal(T.MENU.clock, 'Tue 11:56');
-  assert.equal(T.MENU.day, 'Day 4,015');
+  assert.ok(!('day' in T.MENU), 'no day counter: the office is a feeling, not a number of years');
   assert.equal(T.SAVED, 'Saved.');
   assert.equal(T.savedMore(T.TODO_MORE_STEP), '2 tasks added.');
   assert.equal(T.TODO_MORE_STEP, 2);
