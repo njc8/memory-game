@@ -364,7 +364,7 @@ function stage({ at = [16.5, 16.5], held = 'wood_sword', size = 32 } = {}) {
     unlocked: new Set([held]), inventory: { slots: [held], selected: 0 },
   };
   me.body.pos.x = at[0]; me.body.pos.y = GROUND + 1; me.body.pos.z = at[1]; me.body.onGround = true;
-  const st = { world, bus, me, events: [], erased: [], edits: 0, night: true, clock: 0 };
+  const st = { world, bus, me, events: [], erased: [], puffs: [], edits: 0, night: true, clock: 0 };
   for (const k of ['entity:hurt', 'entity:died', 'entity:burst', 'player:damaged']) bus.on(k, e => st.events.push([k, e]));
   world.addListener(() => { st.edits++; });
   const game = st.game = {
@@ -379,7 +379,7 @@ function stage({ at = [16.5, 16.5], held = 'wood_sword', size = 32 } = {}) {
   game.authority = createAuthority(game);
   const view = {
     attach(e) { e.look = { light: [1, 1, 1], ground: e.body.pos.y }; },
-    particles: { puff() {}, tufts() {}, dust() {} },
+    particles: { puff(x, y, z, colours) { st.puffs.push(colours); }, tufts() {}, dust() {} },
     sync() {},
   };
   const E = st.E = game.entities = createEntities(game, { view });
@@ -631,4 +631,29 @@ test('manager: a client leaves the horde to the host', () => {
   assert.equal(st.E.horde({ types: KINDS, alive: 6, around: FAR, ring: [6, 12] }), false);
   st.run(3);
   assert.equal(st.E.list.length, 0);
+});
+
+test('manager: a blot that bursts leaves only its ink, on the host and on a client; a beaten one still pops in paper', () => {
+  const host = stage(), client = stage({ at: [8.5, 8.5] });
+  const b = host.put('blot', 18.5, 16.5);
+  host.run(4, () => {
+    client.E.applySnapshot(JSON.parse(JSON.stringify(host.E.snapshot())));
+    client.clock += DT;
+    client.E.update(DT);
+    return host.of('entity:died').length > 0 && !host.E.get(b.id);
+  });
+  assert.equal(host.of('entity:burst').length, 1);
+  assert.equal(client.of('entity:burst').length, 1);
+  assert.deepEqual(host.puffs, [], 'no paper scraps in the ink splash');
+  assert.deepEqual(client.puffs, [], 'nor on the client');
+  // beaten by hand: the ordinary puff, in the blot's own colours and paper
+  const st = stage(), beaten = st.put('blot', 22.5, 16.5), z = st.put('zombie', 24.5, 16.5);
+  const mirror = stage({ at: [8.5, 8.5] });
+  const share = () => { mirror.E.applySnapshot(JSON.parse(JSON.stringify(st.E.snapshot()))); mirror.clock += DT; mirror.E.update(DT); };
+  st.run(0.1, share);
+  for (const e of [beaten, z]) while (!e.dying) st.E.damage(e.id, 4, { by: 'p' });
+  st.run(0.1, share);
+  assert.equal(st.of('entity:burst').length, 0);
+  assert.deepEqual(st.puffs, [[...TYPES.blot.scraps, '#f5ebdb'], [...TYPES.zombie.scraps, '#f5ebdb']]);
+  assert.deepEqual(mirror.puffs, st.puffs, 'and the client sees the same two pops');
 });

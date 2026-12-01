@@ -158,6 +158,8 @@ test('snapshot: a blot that went off tells the client to splash; one that was be
   applyEntities(client, snap, 0.2);                        // the same news twice is still one burst
   assert.deepEqual(client.events, [['burst', went.id], ['died', went.id], ['died', beaten.id]]);
   assert.equal(client.get(went.id).swell, 1, 'drawn full as it goes');
+  assert.equal(client.get(went.id).burst, true, 'and marked as burst, so the client knows which death this was');
+  assert.ok(!client.get(beaten.id).burst);
 });
 
 // ------------------------------------------------------------------ applying snapshots

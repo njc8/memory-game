@@ -91,7 +91,7 @@ export function applyEntities(mgr, list, now) {
     if (s.state === 'dying') {
       if (!e.dying) {
         e.dying = true; e.dieT = 0; e.health = 0;
-        if (s.burst) call(mgr, 'burst', e);
+        if (s.burst) { e.burst = true; call(mgr, 'burst', e); }     // marked, so its death here throws ink and no paper
         call(mgr, 'died', e);
       }
       continue;

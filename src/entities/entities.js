@@ -162,10 +162,12 @@ export function createEntities(game, opts = {}) {
     bus.emit('entity:sheared', { id: e.id, type: e.type, by: attacker.id, keys, x: p.x, y: p.y, z: p.z });
   }
 
-  // The torn-paper puff and the sound of a creature going (a death here, or one the host reported).
+  // The torn-paper puff and the sound of a creature going (a death here, or one the host reported). A blot
+  // that went off leaves no paper: the burst is its death, and view.js has already thrown its ink.
   function deathPuff(e) {
     const T = TYPES[e.type], p = e.body.pos, c = p.y + e.body.h * 0.5;
     sound('mob:die', p.x, c, p.z);
+    if (e.burst) return;
     const colours = (T.scraps || ['#efe3cf']).concat(['#f5ebdb']);
     if (e.type === 'sheep' && !(e.shorn > 0)) colours.unshift(WOOL_HEX[e.wool]);
     view.particles.puff(p.x, c, p.z, colours, 24, e.body.hw * 2);
@@ -354,7 +356,7 @@ export function createEntities(game, opts = {}) {
   // that falls off with distance and throws players back, and the colour blotted out of the ground around
   // it. Then it is gone, and since nobody beat it its death names no one. It never touches a block.
   function burst(e, T, players) {
-    e.swell = 1; e.burst = true;          // the snapshot carries both, so a client's mirror splashes it too
+    e.swell = 1; e.burst = true;          // no paper puff for it (deathPuff), and the snapshot carries both to a client's mirror
     const at = splash(e, T);
     for (const h of burstHits(T, at, players, { x: -Math.sin(e.yaw), z: -Math.cos(e.yaw) })) {
       game.authority.damagePlayer(h.id, h.amount, { type: e.type, dir: h.dir });
