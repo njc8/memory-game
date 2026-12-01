@@ -1,25 +1,36 @@
-// The story director (story mode v2): the office, the game on the screen, five chapters and the ending.
-// docs/STORY.md is the design, docs/PHASE3.md ("S") the contract, chapters.js every word and number.
+// The story director: the office, the game on its screen, five chapters and the ending.
+// docs/STORY.md is the design, docs/PHASE4.md ("S") the contract for the office (docs/PHASE3.md "S" for the
+// island's chapters), chapters.js every number, arrivals.js the five arrivals, office-words.js the office's
+// words.
 //
 // createStory(game, places?) -> { state, update(dt), toJSON(), fromJSON(o), debug, dispose() }
 //   state  {chapter 0..6, layer 'office' | 'game', step, done, goal, goalDone, nudge, thought, items, ticks}
-//          chapter 0 before the story starts, 1..5 the chapters, 6 after the ending (the whole game, free).
-//          A chapter is its office stretch, the interruption that opens the window, the play and the way
-//          back out. Steps: office -> window -> enter -> play -> thought -> leave (chapter 5: ending -> free).
+//          chapter 0 before the story starts (the opening), 1..5 the chapters, 6 after the ending (the whole
+//          game, free). A chapter is its office stretch, the arrival that opens the window, the play and
+//          the way back out.
+//          Steps: opening -> office -> window -> enter -> play -> thought -> leave (chapter 5: ending -> free).
 //
-// It sequences lanes O (game.office), D (game.desktop) and C (game.cinema). Every call is guarded: a
-// missing method, a throw or a Promise that never settles (each gets its own length plus STORY.slack
-// seconds) never stalls the story. Waits run on the story's own clock, which stops with the game
-// (title, pause, death), so a scene paused mid-way carries on where it was.
+// It sequences the office's lanes: the room and its props (game.office, lane R), what crosses over from the
+// island (game.office.haunt, lane H), the computer (game.desktop, lane D), the camera (game.cinema) and you
+// on your feet (game.walker, both lane C), and the office's words (game.officeUi). No lane starts anything
+// by itself. Every call is guarded: a missing method, a throw or a Promise that never settles (each gets
+// its own length plus STORY.slack seconds) never stalls the story. Waits run on the story's own clock,
+// which stops with the game (title, pause, death), so a scene paused mid-way carries on where it was.
+// And the office never waits on you: every stretch has a longest time, an arrival made for someone standing
+// by the cooler plays for someone who never left the chair, and Play pulls you in after STORY.autoPlay.
 //
 // The story owns the layer flip (game.layer = l; renderer.setLayer(l)) and the player's place in the
 // island: it remembers where you were in the game and puts you back there on each way in (the yard,
 // facing a tree, the first time; by the desk in the meadow after the ending).
 //
-// Saves resume at the start of the current chapter (its office stretch); after the ending, free play.
+// Saves resume at the start of the current chapter (its office stretch, seated, the room as the earlier
+// arrivals left it); after the ending, free play. Only a fresh story (or a save from inside the opening)
+// plays the opening.
 // Events: story:chapter {chapter, restored}, story:step {chapter, step}, story:goal {chapter, text, done},
 // story:thought {chapter, text}, story:layer {layer}, story:music {name, full}, story:done {},
-// story:tick {id, ticks} (Things to do).
+// story:tick {id, ticks} (Things to do). It listens for desktop:task / play / opening and office:use.
+// Debug hooks (story.debug, for the evals): office(), play(), goal(), skip(), hurry(k), goto(ch),
+// arrival(n), and route / clock / shelter / arrived to read.
 import { CHAPTERS, LAST_CHAPTER, FREE, NUDGES, STORY } from './chapters.js';
 import {
   ITEM_IDS, LOGS, itemForKey, itemsForHarvest, houseCluster, prettyRow, onTower, onMountain, dugDown, farFrom,

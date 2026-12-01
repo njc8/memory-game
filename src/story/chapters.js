@@ -87,9 +87,10 @@ export const STORY = {
   dolly: 1.6, wipe: 1.1, pullOut: 1.6,
   // the ending: up out of the chair and a step out from behind the desk (the monitor would hide the lake)
   standUp: 3.4,
-  // anything lane O, D or C promised that has not settled this long after its own length is let go
+  // anything a lane promised that has not settled this long after its own length is let go
   slack: 4,
-  // the office: a wanted task (office.want) is started this long after the last one finished
+  // the office: a wanted task (office.want) is started this long after the last one finished (lane D's own
+  // next task would open 1.3 s after it)
   wantAfter: 1.0,
   // the game window: how long the story waits for a click on Play before the window pulls you in anyway
   // (docs/STORY.md "What keeps it moving": no long waits)
