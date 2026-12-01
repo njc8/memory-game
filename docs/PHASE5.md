@@ -62,7 +62,7 @@ Once the work is done the arrival plays by itself as now; inside an arrival noth
 | Stretch | Work first | Then | The arrival starts |
 |---|---|---|---|
 | 1 | 3 tasks | the movement break (`desktop.showBreak()`) | when you reach the water cooler or use it (no "comes for you in the chair" fallback) |
-| 2 | 2 tasks | `'print'`, with `errand.haunted = true` | when you reach the printer or use it (`errand:haunt`), after you clicked Print on screen |
+| 2 | 2 tasks | `'print'`, with `errand.haunted = true` | when you reach the printer or use it (`errand:haunt`); the work line asks you to click Print first, but the walk is what counts |
 | 3 | 3 tasks, the first two the ordinary print and shred errand (line up `'print'` at the start of the stretch) | `'sheet'` | `into` seconds after the spreadsheet is on screen with you seated |
 | 4 | 3 tasks | `'sync'` | `into` seconds after the Sync bar is on screen with you seated |
 | 5 | 2 tasks | nothing | a short beat after the last task (the morning) |
