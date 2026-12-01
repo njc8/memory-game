@@ -23,6 +23,7 @@ import { createPost } from './post.js';
 import { createPaletteState, samplePalette, DARK_PAPER, CHALK } from './palette.js';
 import { createMemoryMap } from './memoryMap.js';
 import { createEffects } from './effects.js';
+import { createSketch } from './sketch.js';
 import { createGlow } from './glow.js';
 import { createColourLevel, paintAround } from './colour.js';
 
@@ -181,6 +182,8 @@ export function createRenderer(game, canvas) {
 
   const chunks = createChunks(game, scene, mats);
   const effects = createEffects(game, scene, mats, chunks, light, paintAt);
+  // the old house's missing blocks, sketched in pencil where they belong (story mode's chapter 3: game.sketch)
+  const sketch = createSketch(THREE, game, scene, light, { ink: palette.ink, paper: palette.paper, chalk: CHALK, res: post.uniforms.uRes.value, night: () => palette.night, reduceMotion });
   const glow = createGlow(scene, chunks, light);
 
   // ---------------------------------------------------------------- time-of-day palette
@@ -285,7 +288,7 @@ export function createRenderer(game, canvas) {
   let query = null, queryOpen = false;
 
   // ---------------------------------------------------------------- frame
-  const stats = { createMs: 0, firstRenderMs: 0, updateMs: 0, gpuMs: 0, gpuLast: 0, gpuFrames: 0, calls: 0, triangles: 0, chunks: chunks.stats, view: viewStats };
+  const stats = { createMs: 0, firstRenderMs: 0, updateMs: 0, gpuMs: 0, gpuLast: 0, gpuFrames: 0, calls: 0, triangles: 0, chunks: chunks.stats, view: viewStats, sketch: sketch.stats };
   let clock = 0, camDark = 0;
   const tmpP = new THREE.Vector3();
 
@@ -329,6 +332,7 @@ export function createRenderer(game, canvas) {
     else if (atDesk) chunks.update(viewCam, viewing ? 4 : 2);
     if (island) {
       effects.update(dt);
+      sketch.update(clock);
       glow.update(dt, camera.position, P.lamp);
     }
     sky.mesh.position.copy(camera.position);
@@ -456,7 +460,10 @@ export function createRenderer(game, canvas) {
 
   // start compiling the world's shaders now, in parallel where the browser allows, so the first frame
   // (the title screen) does not wait on them
+  // (the sketch's own small program with them: three compiles only what is shown, so it is shown for the call)
+  sketch.mesh.visible = true;
   if (gl.compileAsync) gl.compileAsync(scene, camera).catch(() => {});
+  sketch.mesh.visible = false;
   stats.createMs = performance.now() - tCreate;
 
   // Story mode's layers: 'office' draws only officeScene in the office's look; 'game' the island.
@@ -493,7 +500,9 @@ export function createRenderer(game, canvas) {
     get layer() { return layer; },
     get reveal() { return reveal; },
     get colorLevel() { return colour.value; },
-    effects: { burst: effects.burst, setBreaking: effects.setBreaking, popBlock: effects.popBlock, setHighlight: effects.setHighlight },
+    // the highlight box round the targeted block; a sketched cell under it is drawn firmer, so the box reads on top
+    effects: { burst: effects.burst, setBreaking: effects.setBreaking, popBlock: effects.popBlock, setHighlight: t => { sketch.mark(t); effects.setHighlight(t); } },
+    sketch,
     memory: {
       stamp: memory.stamp, toBytes: memory.toBytes, fromBytes: b => { memory.fromBytes(b); memTex.needsUpdate = true; }, at: memory.at,
       // back to pencil in a soft-edged disc, permanent stamps included (a blot bursting); true if anything went
