@@ -82,7 +82,7 @@ for (let y = G + 3; y <= G + 5; y++) for (let dz = -1; dz <= 1; dz++) for (let d
   if (y === G + 5 && dx && dz) continue;
   put(TREE.x + dx, y, TREE.z + dz, 'oak_leaves');
 }
-// the wall: planks three wide and three high, one block missing (the sketched cell)
+// the wall: planks three wide and three high, one block missing (an air cell to ring)
 const CELL = { x: spot.x + 2, y: G + 1, z: spot.z - 5 };
 for (let y = G; y <= G + 2; y++) for (let x = CELL.x - 1; x <= CELL.x + 1; x++) {
   if (x === CELL.x && y === CELL.y) continue;
@@ -142,6 +142,9 @@ const has = keys => k => keys.includes(k);
 // a step exactly as the director will get it: from steps.js
 const stepOf = (ch, facts, extra) => ({ ...currentStep(ch, { has: has([]), ...facts }), done: false, pulse: false, ...extra });
 const ringOn = (c, kind = 'block') => ({ x: c.x, y: c.y, z: c.z, kind, r: 0 });
+// chapter 3 with planks in hand: the build step. No step counts since phase 5, but the line still draws a
+// count: the count checks below give the build step a made-up one.
+const BUILDING = { held: 'oak_planks', holdsBlock: true };
 
 // ================================================================ the pictures, by day and at night
 async function pass(tag, t, checks) {
@@ -174,30 +177,30 @@ async function pass(tag, t, checks) {
   await shot('j-' + tag + '-03-step-scroll');
 
   // ---- a counting step, the ring on an air cell
-  set({ chapter: 3, goal: GOALS[3], stepLine: stepOf(3, { sketchTotal: 9, sketchLeft: 6 }), ring: ringOn(CELL, 'cell') });
+  set({ chapter: 3, goal: GOALS[3], stepLine: { ...stepOf(3, BUILDING), n: 3, of: 9 }, ring: ringOn(CELL, 'cell') });
   face(CELL);
   await sleep(1100);
   r = ringNow();
   if (checks) {
     const p = onScreen(CELL.x + 0.5, CELL.y + 0.5, CELL.z + 0.5);
-    check('counting step: (3 of 9) woven into the sentence', stepText() === 'Click each sketched block to fill it in (3 of 9).' && stepText() === stepLine(st.stepLine), { text: stepText() });
+    check('counting step: (3 of 9) woven into the sentence', stepText() === 'Hold left click to place blocks: four walls and a roof (3 of 9).' && stepText() === stepLine(st.stepLine), { text: stepText() });
     check('ring on an air cell', r.loop && !r.arrow && Math.hypot(r.at[0] - p[0], r.at[1] - p[1]) < Math.max(8, r.at[2] * 0.3), { ring: r.at, cell: p });
   }
   await shot('j-' + tag + '-04-count-ring-cell');
   if (checks) {
     // the count climbs: same sentence, no slide, only the number changes
     const before = $$('.st-step').find(e => !e.hidden);
-    set({ stepLine: stepOf(3, { sketchTotal: 9, sketchLeft: 5 }) });
+    set({ stepLine: { ...stepOf(3, BUILDING), n: 4, of: 9 } });
     await frames(3);
-    check('a count going up changes the number, not the line', stepText() === 'Click each sketched block to fill it in (4 of 9).' && $$('.st-step').find(e => !e.hidden) === before && $$('.st-step').filter(e => !e.hidden).length === 1, { text: stepText() });
+    check('a count going up changes the number, not the line', stepText() === 'Hold left click to place blocks: four walls and a roof (4 of 9).' && $$('.st-step').find(e => !e.hidden) === before && $$('.st-step').filter(e => !e.hidden).length === 1, { text: stepText() });
   }
 
   // ---- the tick and the slide between two steps (the story UI's clock slowed ten times)
-  set({ stepLine: stepOf(3, { sketchTotal: 9, sketchLeft: 0 }), ring: ringOn(CHEST) });   // "Open the old chest: click it."
+  set({ stepLine: stepOf(3, { built: true }), ring: ringOn(CHEST) });   // "The old chest in the yard has a torch: click it."
   face(CHEST);
   await sleep(900);
   slow(0.1);
-  set({ stepLine: stepOf(3, { sketchLeft: 0, chestOpen: true }), ring: null });             // "Take the torch."
+  set({ stepLine: stepOf(3, { built: true, chestOpen: true }), ring: null });             // "Take the torch."
   await sleep(1250);
   const both = $$('.st-step').filter(e => !e.hidden);
   await shot('j-' + tag + '-05-tick');
@@ -208,14 +211,14 @@ async function pass(tag, t, checks) {
   await sleep(700);
   if (checks) {
     check('between two steps: both lines are there, the old one ticked and leaving, the new one coming in', both.length === 2 && mid.length === 2
-      && mid.some(m => m.text === 'Open the old chest: click it.' && m.opacity < 1 && /translateY\(-/.test(m.y))
+      && mid.some(m => m.text === 'The old chest in the yard has a torch: click it.' && m.opacity < 1 && /translateY\(-/.test(m.y))
       && mid.some(m => m.text === 'Take the torch.' && m.opacity > 0 && m.opacity < 1 && /translateY\(\d/.test(m.y)), { mid });
     const after = $$('.st-step').filter(e => !e.hidden);
     check('after the slide: one line, at rest', after.length === 1 && stepText() === 'Take the torch.' && !after[0].style.transform && !after[0].style.opacity, { text: stepText() });
   }
 
   // ---- the ring on a chest
-  set({ stepLine: stepOf(3, { sketchTotal: 9, sketchLeft: 0 }), ring: ringOn(CHEST) });
+  set({ stepLine: stepOf(3, { built: true }), ring: ringOn(CHEST) });
   face(CHEST);
   await sleep(1100);
   r = ringNow();
@@ -348,7 +351,7 @@ check('back in play the ring is back; on the pause card the ring and the step li
   { back: [back.loop, back.arrow], paused: [paused.mode, paused.ring.loop, paused.ring.arrow, paused.step], resumed: [resumed.mode, resumed.ring.loop, resumed.ring.arrow, resumed.text] });
 
 // ---- a point ring: r metres round a place (where the torch goes)
-set({ chapter: 3, goal: GOALS[3], stepLine: stepOf(3, { sketchLeft: 0, torchTaken: true }), ring: { x: spot.x + 0.5, y: G + 0.6, z: spot.z - 3.5, kind: 'point', r: 1.1 } });
+set({ chapter: 3, goal: GOALS[3], stepLine: stepOf(3, { built: true, torchTaken: true }), ring: { x: spot.x + 0.5, y: G + 0.6, z: spot.z - 3.5, kind: 'point', r: 1.1 } });
 face({ x: spot.x, y: G - 0.5, z: spot.z - 4 });
 await sleep(900);
 const point = ringNow();
@@ -418,10 +421,10 @@ check('cost: storyUi.update p95 at most 0.2 ms with the ring and the tallies sho
   const box = mine.find(el => el.classList.contains('st-goalbox')), live = () => [...box.querySelectorAll('.st-step')].filter(e => !e.hidden);
   UI.update = () => {};
   clear();
-  set({ chapter: 3, goal: GOALS[3], stepLine: stepOf(3, { sketchLeft: 0 }) });
+  set({ chapter: 3, goal: GOALS[3], stepLine: stepOf(3, { built: true }) });
   face(CHEST);
   quiet.update(0.016); quiet.update(0.016);
-  set({ stepLine: stepOf(3, { sketchLeft: 0, chestOpen: true }) });
+  set({ stepLine: stepOf(3, { built: true, chestOpen: true }) });
   const moved = [];
   for (let i = 0; i < 30; i++) { quiet.update(0.016); for (const e of live()) if (e.style.transform) moved.push(e.style.transform); }
   const end = live();

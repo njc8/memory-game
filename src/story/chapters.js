@@ -33,7 +33,7 @@ export const CHAPTERS = [
     // after it by itself), three tasks in all, then the spreadsheet. "The cells you are filling with zeros
     // start filling with colours on their own" `into` seconds into it, with you in the chair.
     office: { first: 'print', work: 3, then: 'sheet', into: 4 },
-    // the afternoon runs into golden hour and holds there until the shelter is lit: never dark before it
+    // the afternoon runs into golden hour and holds there until your house is lit: never dark before it
     time: { t: 0.46, max: 0.5, holdFrom: 0.58, holdAt: 0.605 },
   },
   {
@@ -158,10 +158,11 @@ export const STORY = {
     budget: 2500,                // route cells searched per frame while a route is being found
     offRoute: 8, offFor: 2, rerouteEvery: 4,
   },
-  // chapter 3, the old house: a filled sketched cell gets a permanent splash of paint this wide (blocks), and
-  // the ring that shows where the torch goes, on the floor in the middle of the room, is this wide (metres)
+  // chapter 3: the ring that shows where the torch goes, round the middle of your house, is this wide
+  // (metres). fillSplash is no longer read (there are no sketched cells to fill since phase 5); it stays
+  // only while tests/story-chapters.test.js pins it, and goes with that line.
   fillSplash: 1.2, placeRing: 0.6,
-  // chapter 4: the painted path leads back to the house's door once you have wandered this far from it
+  // chapter 4: the painted path leads back to your house (or the yard) once you have wandered this far from it
   houseCall: 24,
   // chapter 4: the horde comes when the wooden sword is first held, or this many seconds in if it never is
   // (how many come and how many it takes are FIGHT in src/story/fight.js)
@@ -169,7 +170,8 @@ export const STORY = {
   // the step line (docs/STORY.md "Help that is always there"; the sentences are src/story/steps.js's): it
   // breathes and its ring grows once the same step has gone this many seconds without getting anywhere.
   // `default` for every step, then '<chapter>:<step id>' for the ones that take longer by nature.
-  stepAllow: { default: 25, '3:sketch': 40, '4:fight': 45, '5:cave': 60, '5:torches': 40 },
+  // (building your house takes as long as it takes: its step waits the longest)
+  stepAllow: { default: 25, '3:build': 75, '4:fight': 45, '5:cave': 60, '5:torches': 40 },
   // chapter 1: you are "at the tree" within treeNear blocks of its trunk, and stay so until treeFar
   treeNear: 3.5, treeFar: 5,
 
