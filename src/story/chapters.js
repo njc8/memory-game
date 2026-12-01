@@ -129,8 +129,14 @@ export const STORY = {
     walk: 9,           // ... and its walk to your chair is waited for no longer than this
     grow: 8,           // the longest lane D's cells and the window growing out of them are waited for
   },
-  // interruption 4: the lamp
-  flicker: [0.12, 0.22, 0.1, 0.45], dripRise: 4,
+  // arrival 4, the dark (seconds):
+  dark: {
+    below: 4.2,        // after the Sync bar starts running backwards (lane D), everything goes black: it is under zero by then
+    black: 2,          // two full seconds of black: every light, every monitor, your own screen and its cursor
+    rise: 3.5,         // then the fireflies rise out of the grass and the far wall's glow comes up, over this long
+    drips: 4,          // paint drips from the bottom of your screen onto the keys over this long
+    open: 12,          // the longest lane D's window is waited for, from the bar's first step backwards
+  },
   // interruption 5: the morning comes through the blinds, then the window opens
   dawnRise: 3, dawnHold: 1.2,
   // coming back into the island for chapters 1 (resumed), 3 and 5: turned toward the way, looking a little down

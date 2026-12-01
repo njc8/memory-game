@@ -105,15 +105,26 @@ export async function sheep(c, variant) {
   await walk;
 }
 
-// 4. The lamp flickers out, paint drips from the screen, the progress bar runs back to zero.
-export async function lamp(c, variant) {
-  const S = c.STORY;
-  let on = false;
-  for (const s of S.flicker) { c.poke(c.props, 'lamp', on); on = !on; await c.wait(s); }
-  c.poke(c.props, 'lamp', false);
-  const drips = c.tween(v => c.poke(c.props, 'drips', v), 0, 1, S.dripRise);
-  await c.wait(S.dripRise * 0.4);
-  await c.cue(c.desktop, 'showGameWindow', [variant], 8);
+// 4. The dark. The Sync bar runs backwards to zero and keeps going. Every light in the building goes out,
+// monitors too: two full seconds of black. Then fireflies rise out of the grass, the far wall glows like
+// paper lit from behind with the island's night horizon showing through it, paint drips from the bottom of
+// your screen onto the keys, and the window opens. The strip lights never come back on: the room rests at
+// stage 4 before the black lifts, so what lifts it is only the fireflies, the wall and the screen.
+export async function dark(c, variant) {
+  const A = c.STORY.dark;
+  live(c);
+  const shown = c.cue(c.desktop, 'showGameWindow', [variant], A.open);
+  await c.wait(A.below);                                            // the bar is under zero by now
+  c.poke(c.props, 'blackout', true);
+  c.poke(c.desktop, 'blackout', true);
+  c.hold('dark', () => { c.poke(c.props, 'blackout', false); c.poke(c.desktop, 'blackout', false); });
+  await c.wait(A.black);
+  c.poke(c.office, 'setStage', 4);
+  c.putAway('dark');
+  const rise = c.tween(v => { c.poke(c.haunt, 'fireflies', v); c.poke(c.haunt, 'wallGlow', v); }, 0, 1, A.rise);
+  const drips = c.tween(v => c.poke(c.props, 'drips', v), 0, 1, A.drips);
+  await shown;
+  await rise;
   await drips;
 }
 
@@ -128,4 +139,4 @@ export async function morning(c, variant) {
 }
 
 // By chapter: ARRIVALS[n] opens chapter n's window.
-export const ARRIVALS = [null, firstColour, printer, sheep, lamp, morning];
+export const ARRIVALS = [null, firstColour, printer, sheep, dark, morning];

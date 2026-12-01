@@ -564,14 +564,28 @@ test('chapter 3: the afternoon holds at golden hour until the shelter is lit', a
   assert.deepEqual(s.story.debug.shelter, { x: 76, y: G + 1, z: 72 });
 });
 
-test('chapter 4: the lamp goes out, and the night lasts about a minute', async () => {
+test('chapter 4: two seconds of black, then the night, which lasts about a minute', async () => {
   const s = setup();
   await boot(s);
   s.story.debug.goto(4);
+  const from = s.rec.calls.length;
+  s.story.debug.office();
+  await until(s, () => calls(s, 'blackout').length === 1, 20);
+  const t0 = s.story.debug.clock;
+  await until(s, () => calls(s, 'blackout').length === 2, 5);
+  assert.ok(Math.abs(s.story.debug.clock - t0 - STORY.dark.black) < 0.15, 'black for ' + (s.story.debug.clock - t0).toFixed(2) + ' s');
+  await until(s, () => s.story.debug.arrived, 30);
+  const seq = s.rec.calls.slice(from).filter(c => !/^(haunt|desktop)\.setStage$/.test(c[0]));
+  assert.deepEqual(seq, [
+    ['live', true], ['show', 'drips'],
+    ['blackout', true], ['desktop.blackout', true],
+    ['setStage', 4],
+    ['blackout', false], ['desktop.blackout', false],
+    ['setStage', 4],
+  ], 'the room is at stage 4 before the black lifts; then the arrival rests everything there');
+  assert.deepEqual([s.rec.fireflies, s.rec.wallGlow, s.rec.drips], [1, 1, 1]);
+  assert.equal(calls(s, 'lamp').length, 0, 'no flicker: everything goes at once');
   await intoChapter(s);
-  assert.ok(s.rec.calls.filter(c => c[0] === 'lamp').length >= 3, 'a flicker');
-  assert.deepEqual(s.rec.calls.filter(c => c[0] === 'lamp').pop(), ['lamp', false]);
-  assert.equal(s.rec.drips, 1);
   assert.ok(Math.abs(s.game.time.t - CHAPTERS[4].time.t) < 0.01);
   const took = await until(s, () => step(s) === 'thought', 120, 0.1);
   assert.ok(took > 50 && took < 75, 'the night took ' + took.toFixed(1) + ' s');

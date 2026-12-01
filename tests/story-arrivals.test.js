@@ -183,6 +183,44 @@ test('arrival 3 is over only when both the window and the sheep are there', asyn
   }
 });
 
+test('arrival 4, the dark: the bar under zero, two seconds of black, then fireflies, the glowing wall and the drips', async () => {
+  const k = context();
+  const waits = [];
+  const wait = k.c.wait;
+  k.c.wait = async seconds => { waits.push([seconds, k.log.length]); return wait(seconds); };
+  await k.play(4);
+  assert.deepEqual(k.log, [
+    ['haunt.live', true],
+    ['desktop.showGameWindow', 'drips'],          // lane D: the Sync bar runs backwards, and keeps going
+    ['props.blackout', true],
+    ['desktop.blackout', true],
+    ['office.setStage', 4],                       // under the black: the strip lights are gone for good
+    ['props.blackout', false],
+    ['desktop.blackout', false],
+    ['haunt.fireflies', 0], ['haunt.wallGlow', 0], ['haunt.fireflies', 1], ['haunt.wallGlow', 1],    // rising together
+    ['props.drips', 0], ['props.drips', 1],
+  ]);
+  // exactly two seconds between the black falling and lifting
+  const black = waits.find(([, at]) => at === k.names().indexOf('desktop.blackout') + 1);
+  assert.deepEqual(black && black[0], 2);
+  assert.equal(STORY.dark.black, 2);
+  assert.ok(!k.held.has('dark'), 'the black is put away by the arrival itself');
+});
+
+test('arrival 4 cut off in the dark: the lights and the screen come back', async () => {
+  const k = context();
+  let stop = null, n = 0;
+  k.c.wait = () => (++n === 2 ? new Promise((_, reject) => { stop = reject; }) : Promise.resolve());
+  const playing = k.play(4).catch(e => e);
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(k.log.slice(-2), [['props.blackout', true], ['desktop.blackout', true]]);
+  stop('cancelled');
+  await playing;
+  k.c.putAway('dark');
+  assert.deepEqual(k.log.slice(-2), [['props.blackout', false], ['desktop.blackout', false]]);
+  assert.equal(k.of('office.setStage').length, 0, 'the room keeps the stage it had');
+});
+
 test('every arrival plays with no haunt, no walker, no room, or nothing at all', async () => {
   for (let n = 1; n <= 5; n++) {
     for (const without of [['haunt'], ['walker'], ['props', 'office'], ['audio', 'ui'], Object.keys(LANES)]) {
