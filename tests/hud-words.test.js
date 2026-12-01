@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { BLOCK } from '../src/world/blocks.js';
 import {
   CONTROLS, controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, noteLabel, itemName, neededTier,
+  officeUseLabel, OFFICE_THINGS,
 } from '../src/ui/hud-words.js';
 
 const EM_DASH = '\u2014';
@@ -118,4 +119,16 @@ test('nothing the HUD says uses an em dash or talks about lanterns', () => {
     contextText({ kind: 'block', id: BLOCK.sign.id }), noteLabel({ text: 'x', by: 'Ada' }, 'You'),
   ];
   for (const s of all) { assert.ok(!s.includes(EM_DASH), s); assert.ok(!/lantern/i.test(s), s); }
+});
+
+test('in the office the label under the crosshair says what a click does: the errand\'s action, sit down, or the thing\'s name (phase 5)', () => {
+  assert.equal(officeUseLabel({ kind: 'chair' }), 'Sit down');
+  assert.equal(officeUseLabel({ kind: 'printer' }), 'Printer');
+  assert.equal(officeUseLabel({ kind: 'printer' }, 'Collect the printout'), 'Collect the printout');
+  assert.equal(officeUseLabel({ kind: 'shredder' }, 'Shred the report'), 'Shred the report');
+  assert.equal(officeUseLabel(null), '');
+  assert.equal(officeUseLabel({ kind: 'toString' }), '', 'only the office\'s own kinds');
+  // every kind of thing in the room has its words (lane R's THINGS)
+  for (const k of ['door', 'clock', 'blinds', 'cooler', 'printer', 'shredder', 'desk', 'cabinet', 'plant', 'board', 'chair']) assert.ok(OFFICE_THINGS[k], k);
+  for (const v of Object.values(OFFICE_THINGS)) { assert.ok(!v.includes('\u2014')); assert.ok(v.length <= 20, v); }
 });

@@ -44,6 +44,18 @@ export const OFFICE_CONTROLS = {
 OFFICE_CONTROLS.held = OFFICE_CONTROLS.seated.filter(r => r.action !== 'stand up');
 export const officeControls = (posture, canStand = true) => (posture === 'standing' ? OFFICE_CONTROLS.standing
   : canStand ? OFFICE_CONTROLS.seated : OFFICE_CONTROLS.held);
+// Under the crosshair in the office, on your feet: what a click on the thing there does. The chair sits you
+// down; an errand says its own action when it has one (src/office/errand.js label(): "Collect the printout",
+// "Shred the report"); anything else is only named, since using it gets one flat line and nothing more.
+export const OFFICE_THINGS = {
+  chair: 'Sit down', door: 'Door', clock: 'Clock', blinds: 'Blinds', cooler: 'Water cooler', printer: 'Printer',
+  shredder: 'Shredder', desk: 'Desk', cabinet: 'Filing cabinet', plant: 'Plant', board: 'Noticeboard',
+};
+export function officeUseLabel(thing, errandLabel = '') {
+  if (!thing || typeof thing.kind !== 'string') return '';
+  if (typeof errandLabel === 'string' && errandLabel) return errandLabel;
+  return Object.prototype.hasOwnProperty.call(OFFICE_THINGS, thing.kind) ? OFFICE_THINGS[thing.kind] : '';
+}
 // One row as the contract writes it: "W A S D: stand up", "Click your chair: sit down".
 export const controlLine = r => r.keys.join(' ') + (r.tag ? ' ' + r.tag : '') + ': ' + r.action;
 

@@ -2,7 +2,8 @@
 // toasts, first-minute guidance, the damage wash and the time dial. Lane U, extended by lane D for the story's
 // office (game.layer 'office'): there it shows only the office controls panel, which says what the keys do
 // while you sit and what they do once you stand (game.walker.posture), and while you stand the crosshair,
-// which opens a little over a thing you can use (game.walker.target). It steps out of the way while the
+// which opens a little over a thing you can use (game.walker.target), with what a click there does under it
+// (phase 5: "Collect the printout", "Sit down", or the thing's name). It steps out of the way while the
 // desktop covers the game (game.desktop.covering). styles/hud.css holds those rules ("the HUD in the office").
 //
 // Cost: update(dt) does no DOM work unless something changed (hotbar keys, health, context text, the dial
@@ -10,7 +11,7 @@
 import { SUNSET } from '../core/time.js';
 import { h, uiRoot, drawIcon } from './hud-dom.js';
 import { CROSS_SVG, HEART_SVG, DIAL_SVG, DIAL_R, DIAL_CX, DIAL_CY, paintWash } from './hud-art.js';
-import { controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName, officeControls } from './hud-words.js';
+import { controlsFor, contextText, hintText, goalText, unlockText, groupText, phaseText, itemName, officeControls, officeUseLabel } from './hud-words.js';
 import { clearSpot } from '../office/desktop-fit.js';
 
 const SHOW = new Set(['play', 'inventory', 'note', 'name', 'resuming']);
@@ -28,6 +29,8 @@ export function createHud(game) {
   // ---------------------------------------------------------------- DOM
   const wash = h('canvas.lh-wash', { 'aria-hidden': 'true' });
   const cross = h('div.lh-cross', { html: CROSS_SVG, 'aria-hidden': 'true' });
+  // in the office, on your feet: under the crosshair, what a click on the thing there does (hud-words.js)
+  const useLabel = h('div.lh-use', { 'aria-live': 'polite', hidden: true });
 
   const keyCell = row => {
     const cell = h('span.lh-keycell');
@@ -66,7 +69,7 @@ export function createHud(game) {
   }
   const bottom = h('div.lh-bottom', null, held, hearts, hotbar);
 
-  const root = h('div.lh-hud', { hidden: true }, wash, cross, panel, dial, bottom, officePanel);
+  const root = h('div.lh-hud', { hidden: true }, wash, cross, useLabel, panel, dial, bottom, officePanel);
   const stack = h('div.lh-toast-stack', { 'aria-live': 'polite', 'aria-atomic': 'false' });
   const goal = h('div.lh-goal', { hidden: true }, h('span.lh-goal-dot', { 'aria-hidden': 'true' }), h('span.lh-goal-text'));
   const goalTextEl = goal.lastChild;
@@ -79,7 +82,7 @@ export function createHud(game) {
   let health = -1, washLevel = 0, washTarget = 0, washRising = 0, washShown = -1;
   let ctxText = null, dialTimer = 0, dialDay = -1, dialT = -1;
   let goalNow = null, goalHush = null;
-  let layerShown = null, coverShown = null, movingShown = null, postureShown = null, aimShown = null, rowsShown = null, spotShown = null;
+  let layerShown = null, coverShown = null, movingShown = null, postureShown = null, aimShown = null, rowsShown = null, spotShown = null, useShown = '';
   const view = { w: window.innerWidth, h: window.innerHeight }, panelSize = { w: 0, h: 0 };
   window.addEventListener('resize', () => { view.w = window.innerWidth; view.h = window.innerHeight; panelSize.h = 0; });
   let postureHeard = 'seated', aimHeard = false;
@@ -180,6 +183,11 @@ export function createHud(game) {
       panelSize.h = 0;                // a different number of rows: measured again when it is next needed
     }
     if (aim !== aimShown) { aimShown = aim; root.dataset.aim = String(aim); }
+    // what a click there does: the chair sits you down, an errand says its action (src/office/errand.js
+    // label()), anything else is named
+    const thing = aim && w ? w.target : null, errand = game.office && game.office.errand;
+    const use = thing ? officeUseLabel(thing, errand && typeof errand.label === 'function' ? errand.label(thing) : '') : '';
+    if (use !== useShown) { useShown = use; useLabel.textContent = use; useLabel.hidden = !use; }
     // The office panel never lies over the computer's screen: where the monitor is in the view over the
     // panel's place (you are standing beside the desk, or the window is small) the panel moves to a spot that
     // is clear, and comes back when its own is (desktop-fit.js clearSpot; the rules for each spot are in

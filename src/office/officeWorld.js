@@ -53,6 +53,11 @@
 //   props.blackout(on)       every light and every glow in the room off at once, your own screen's too;
 //                            false shows the room as its switches stand (what the stage has, unless the
 //                            story changed it since). A stage set during a blackout is set at once.
+//   props.jobLight(on)       the printer's job light lit or dark, with a small glow (src/office/errand.js
+//                            blinks it while a print job waits to be collected)
+//   props.printout(where, k) where the errand's page is: 'none', 'tray' (k 0 in the printer's slot .. 1 out in
+//                            the tray), 'shred' (k 0 held over the shredder's slot .. 1 gone into it) or 'hand'
+//                            (k 0 lowered out of view .. 1 held up at the bottom right of your view)
 //   props.dawn(v)            0..1 the morning after the night (chapter 5): the blinds glow in full again while
 //                            the lamp stays out. setStage(n < 5) clears it; stage 5 keeps it
 //   props.peel(t)            0..1 the walls and the ceiling roll up like paper with what hangs on them, the
@@ -94,6 +99,7 @@ import * as THREE from 'three';
 import { meshChunk } from '../render/mesher.js';
 import { BLOCKS } from '../world/blocks.js';
 import { displayOut, palette } from '../render/shared.js';
+import { createMemoryMaterial } from '../render/materials.js';
 import * as O from './props.js';
 import * as WORDS from './desktop-words.js';      // lane D's words, so every screen on the floor shows its inbox
 
@@ -494,6 +500,23 @@ export function createOffice(game) {
   const lampHalo = halo(root, bulb, 0.75, tex);
   const screenHalo = halo(root, [O.SCREEN.x, O.SCREEN.y, O.SCREEN.z - 0.08], 2.4, tex);
   const windowHalo = halo(root, [O.SPOTS.blinds.x, O.SPOTS.blinds.y, O.SPOTS.blinds.z - 0.25], 4.2, tex);
+  // The errand's things (phase 5, lane errand; src/office/errand.js drives them through props.jobLight and
+  // props.printout): the printer's job light and its glow, the printout in the tray or going into the
+  // shredder (in the room's frame), and the printout in your hand. That one is placed from the camera as it
+  // is drawn (so it never lags the view by a frame) and drawn over the room with a material of its own that
+  // shares the office's uniforms: held close to the eye, it can never be seen cutting into a wall or a desk.
+  const jobLights = [false, true].map(on => { const sl = new Slot(mats.solid, root); sl.set(build(b => O.buildJobLight(b, on))); return sl; });
+  jobLights[1].mesh.visible = false;
+  const jobHalo = halo(root, [O.JOB_GLOW.x, O.JOB_GLOW.y, O.JOB_GLOW.z], 0.4, tex);
+  const pageMesh = build(b => O.buildPrintout(b));
+  const pageSlot = new Slot(mats.solid, root);
+  pageSlot.set(pageMesh); pageSlot.mesh.visible = false; pageSlot.mesh.rotation.order = 'YXZ';
+  const handMat = R.officeUniforms ? createMemoryMaterial(R.officeUniforms, 'solid') : null;
+  if (handMat) { handMat.depthTest = false; handMat.depthWrite = false; }
+  const handSlot = new Slot(handMat || mats.solid, scene, { order: 20 });
+  handSlot.set(pageMesh); handSlot.mesh.visible = false; handSlot.mesh.receiveShadow = false; handSlot.mesh.matrixAutoUpdate = false;
+  const handAt = new THREE.Matrix4();
+  handSlot.mesh.onBeforeRender = (r, sc, cam) => { handSlot.mesh.matrixWorld.multiplyMatrices(cam.matrixWorld, handAt); };
 
   // ---------------------------------------------------------------- state
   // night: 0..1, eases in while the lamp is out (the blinds' light dims with it: only the monitor glows)
@@ -671,6 +694,43 @@ export function createOffice(game) {
     S.blackout = on;
     tellLights();
     applyLight();
+  }
+
+  // ---------------------------------------------------------------- the errand's things
+  // props.jobLight(on): the printer's job light lit or dark (the errand blinks it). props.printout(where, k):
+  // where the printout is: 'none'; 'tray' (k 0 in the slot .. 1 out in the tray); 'shred' (k 0 held over the
+  // shredder's slot .. 1 gone into it); 'hand' (k 0 lowered out of view .. 1 held up at the bottom right).
+  // Both only note what is asked; update() shows it, touching the meshes only when something changed.
+  const PAGE_WHERE = new Set(['none', 'tray', 'shred', 'hand']);
+  const errandS = { job: false, where: 'none', k: 0 };
+  const errandShown = { job: null, halo: -1, where: null, k: -1 };
+  function jobLight(on) { errandS.job = !!on; }
+  function printout(where, k = 1) { errandS.where = PAGE_WHERE.has(where) ? where : 'none'; errandS.k = clamp01(k); }
+  const handE = new THREE.Euler(0, 0, 0, 'XYZ'), handQ = new THREE.Quaternion(), handP = new THREE.Vector3(), handS = new THREE.Vector3();
+  function showErrand() {
+    const gone = S.placed || S.peel > 0 || S.blackout;   // the page and the light show their own tone: not in the dark
+    const job = !gone && errandS.job;
+    if (job !== errandShown.job) { errandShown.job = job; jobLights[0].mesh.visible = !job && !gone; jobLights[1].mesh.visible = job; }
+    const haloLevel = job ? 0.5 : 0;
+    if (haloLevel !== errandShown.halo) { errandShown.halo = haloLevel; jobHalo.material.color.setRGB(0.9, 0.9, 0.88).multiplyScalar(haloLevel); }
+    if (gone && jobLights[0].mesh.visible) jobLights[0].mesh.visible = false;
+    const where = gone ? 'none' : errandS.where, k = errandS.k;
+    const world = where === 'tray' || (where === 'shred' && k < 1), hand = where === 'hand' && k > 0.001;
+    if (where !== errandShown.where || k !== errandShown.k) {
+      errandShown.where = where; errandShown.k = k;
+      pageSlot.mesh.visible = world;
+      handSlot.mesh.visible = hand;
+      if (world) {
+        const p = where === 'tray' ? O.trayPage(k) : O.shredPage(k);
+        pageSlot.mesh.position.set(p.x, p.y, p.z);
+        pageSlot.mesh.rotation.set(p.rx, p.ry, p.rz, 'YXZ');
+      }
+      if (hand) {
+        const p = O.handPage(k);
+        handQ.setFromEuler(handE.set(p.rx, p.ry, p.rz, 'XYZ'));
+        handAt.compose(handP.set(p.x, p.y, p.z), handQ, handS.set(p.s, p.s, p.s));
+      }
+    }
   }
 
   function snapTo(n) {
@@ -1038,6 +1098,7 @@ export function createOffice(game) {
     S.flowerT = clamp01(S.flowerT + (S.flowerOn ? dt : -dt) / 1.6);
     // a story that is already over (its save came back after the ending) has the desk in the meadow
     if (!S.placed && game.story && game.story.state && game.story.state.done) placeMeadowDesk();
+    showErrand();
     if (S.placed) { if (R.setReveal && R.layer === 'office') R.setReveal(1); return; }
 
     applyLight();
@@ -1097,7 +1158,7 @@ export function createOffice(game) {
     stand: { x: standW.x, y: standW.y, z: standW.z, yaw: place.yaw + O.STAND.yaw },
     meadowDesk,
     setStage, update, placeMeadowDesk, hitMeadowDesk, playEnding,
-    props: { blindsGlow, cupFlower, drips: setDrips, lamp, peel, dawn, lightsOut, lightsOn, blackout, monitors },
+    props: { blindsGlow, cupFlower, drips: setDrips, lamp, peel, dawn, lightsOut, lightsOn, blackout, monitors, jobLight, printout },
     get stage() { return S.stage; },
     get placed() { return S.placed; },
     get state() { return { stage: S.stage, glow: S.glow, flower: S.flowerT, lamp: S.lampLit, drips: S.drips, peel: S.peel, placed: S.placed, leaves: leaves.length, dawn: S.dawn, rows: litRows(), rowsOf: ROWS, blackout: S.blackout, monitors: screens.list.map(sc => modeName(sc.to)), screen: ownMode, hidden: keptOut }; },

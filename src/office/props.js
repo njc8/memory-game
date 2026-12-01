@@ -151,6 +151,10 @@ export const SOLIDS = [
   solid('shredder', SHREDDER.x0, SHREDDER.z0, SHREDDER.x1, SHREDDER.z1, SHREDDER.h),
   solid('plant', PLANT.x - PLANT.r, PLANT.z - PLANT.r, PLANT.x + PLANT.r, PLANT.z + PLANT.r, PLANT.h),
 ];
+// The printer and the shredder are waist high and the eye is 1.62 m up: what a click on either lands on
+// reaches up to USE_TOP, so from where you stand in front of one the crosshair finds it with the head turned
+// only a little down (phase 5's errands send you to both).
+export const USE_TOP = F + 1.3;
 // THINGS: what a click can use, with unique ids. `desk` is each of the eleven other desks (desk-<i>, i its
 // index in DESKS); `chair` is only your own.
 const thing = (id, kind, x0, y0, z0, x1, y1, z1) => ({ id, kind, x0, y0, z0, x1, y1, z1 });
@@ -159,8 +163,8 @@ export const THINGS = [
   thing('clock', 'clock', CLOCK.x - CLOCK.r - 0.03, CLOCK.y - CLOCK.r - 0.03, CLOCK.z, CLOCK.x + CLOCK.r + 0.03, CLOCK.y + CLOCK.r + 0.03, CLOCK.z + 0.07),
   thing('blinds', 'blinds', BLINDS.x0 - 0.03, BLINDS.bottom - 0.03, BLINDS.z - 0.06, BLINDS.x1 + 0.03, BLINDS.top + 0.02, ROOM.z1),
   thing('cooler', 'cooler', COOLER.x0, F, COOLER.z0, COOLER.x1, F + COOLER.h, COOLER.z1),
-  thing('printer', 'printer', PRINTER.x0, F, PRINTER.tray.z0, PRINTER.x1, F + PRINTER.h, PRINTER.z1),
-  thing('shredder', 'shredder', SHREDDER.x0, F, SHREDDER.z0, SHREDDER.x1, F + SHREDDER.h, SHREDDER.z1),
+  thing('printer', 'printer', PRINTER.x0, F, PRINTER.tray.z0, PRINTER.x1, USE_TOP, PRINTER.z1),
+  thing('shredder', 'shredder', SHREDDER.x0, F, SHREDDER.z0 - 0.08, SHREDDER.x1, USE_TOP, SHREDDER.z1 + 0.08),
   ...DESKS.filter(d => !d.mine).map(d => { const s = deskSolid(d), c = partBox('computer', d); return thing('desk-' + d.i, 'desk', s.x0, F, s.z0, s.x1, c.max[1], s.z1); }),
   ...Array.from({ length: CABINETS.n }, (_, k) => { const c = cabinetBox(k); return thing('cabinet-' + k, 'cabinet', c.x0, c.y0, c.z0, c.x1, c.y1, c.z1); }),
   thing('plant', 'plant', PLANT.x - PLANT.r, F, PLANT.z - PLANT.r, PLANT.x + PLANT.r, F + PLANT.h, PLANT.z + PLANT.r),
@@ -463,6 +467,14 @@ export const M = {
   clockFace: { color: '#f4f0e4', kind: K.NONE },
   ink: { color: '#3a3633', kind: K.NONE },
   inkFill: { color: '#2e2c2a', kind: K.NONE, emit: 1, sky: 1 },
+  // the printer's job light (phase 5): lit, a soft white that glows by itself; dark, the grey of a lamp off
+  jobOn: { color: '#f4f2ec', kind: K.NONE, emit: 1, sky: 1 },
+  jobOff: { color: '#56534f', kind: K.NONE, emit: 1, sky: 1 },
+  // the printout (phase 5): a fresh sheet, the brightest thing under the strip lights, with its heading and
+  // lines of type in greys; all of it shows its own tone (a pencil-sketched sheet read as a grey slab)
+  printout: { color: '#eeede8', kind: K.NONE, emit: 1, sky: 1 },
+  typeHead: { color: '#7d7973', kind: K.NONE, emit: 1, sky: 1 },
+  type: { color: '#b4b0a8', kind: K.NONE, emit: 1, sky: 1 },
   pencil: { color: '#f2cf5b', kind: K.NONE },
   pencilTip: { color: '#3a3633', kind: K.NONE },
   cork: { color: '#c9a36b', accent: '#a8834f', kind: K.SAND },
@@ -745,6 +757,58 @@ export function buildShredder(b, m = M) {
   b.box([cx - 0.022, y + 0.76, z0 + 0.09], [cx + 0.022, y + 0.763, z1 - 0.09], m.inkFill, { edges: 0 });
   b.box([x1 - 0.1, y + 0.76, z0 + 0.06], [x1 - 0.05, y + 0.775, z0 + 0.13], m.plasticLight);
 }
+
+// ---------------------------------------------------------------- the errand (phase 5, lane errand)
+// The printer's job light: a small square on the front of its control panel, at the right end. It blinks
+// while a print job waits to be collected (src/office/errand.js says when; officeWorld.js draws it lit or
+// dark). JOB_GLOW is where its soft glow sits, just in front of it, so it can be seen across the room.
+export const JOB_LIGHT = { x0: PRINTER.x1 - 0.1, x1: PRINTER.x1 - 0.065, y0: F + 0.905, y1: F + 0.929, z0: PRINTER.z0 + 0.003, z1: PRINTER.z0 + 0.01 };
+export const JOB_GLOW = { x: (JOB_LIGHT.x0 + JOB_LIGHT.x1) / 2, y: (JOB_LIGHT.y0 + JOB_LIGHT.y1) / 2, z: JOB_LIGHT.z0 - 0.012 };
+export function buildJobLight(b, on, m = M) {
+  const L = JOB_LIGHT;
+  b.box([L.x0, L.y0, L.z0], [L.x1, L.y1, L.z1], on ? m.jobOn : m.jobOff, { edges: on ? 0 : 15 });
+}
+
+// The printout: one plain page (A4) with a heading and a few grey lines of type, built lying flat round the
+// origin (its face up, +y; its head toward -z), so officeWorld.js can stand it wherever it is. It glows by
+// itself like the light it is read by, so officeWorld.js hides it in a blackout.
+export const PAGE = { w: 0.21, l: 0.297, t: 0.0016 };
+export function buildPrintout(b, m = M) {
+  const { w, l, t } = PAGE, y = t / 2, x0 = -w / 2 + 0.024;
+  b.box([-w / 2, -y, -l / 2], [w / 2, y, l / 2], m.printout, { tile: 0.3, edges: 0 });
+  const line = (z, len, mat) => b.box([x0, y, z], [x0 + len, y + 0.0004, z + 0.0045], mat, { edges: 0, skip: 1 << 3 });
+  line(-l / 2 + 0.03, 0.09, m.typeHead);
+  const lens = [0.155, 0.16, 0.148, 0.158, 0.1, 0.156, 0.161, 0.152, 0.12, 0.159, 0.15, 0.07];
+  lens.forEach((len, i) => line(-l / 2 + 0.058 + i * 0.0165 + (i > 4 ? 0.012 : 0), len, m.type));
+}
+
+// Where the printout is on its way, in the office frame: {x, y, z} its centre and {rx, ry, rz} a rotation in
+// the 'YXZ' order (three.js Euler), for officeWorld.js.
+// trayPage(k): k 0 still inside the printer's slot, 1 out in the tray, with its tail just in the slot.
+export function trayPage(k) {
+  const { tray, z0 } = PRINTER, e = smoothstep(Math.min(1, Math.max(0, k)));
+  const zIn = z0 + PAGE.l / 2 + 0.01, zOut = z0 - PAGE.l / 2 + 0.035;
+  const yIn = tray.y + 0.06, yOut = tray.y + 0.002 + PAGE.t / 2;
+  return { x: (tray.x0 + tray.x1) / 2, y: yIn + (yOut - yIn) * e, z: zIn + (zOut - zIn) * e, rx: 0, ry: 0, rz: 0 };
+}
+// shredPage(k): the page stood on its head over the shredder's slot (its face to the room), held there a
+// moment, then drawn down into the slot; at 1 it is gone (inside the cutting head, out of sight).
+export const SHRED_TOP = F + 0.763;
+export function shredPage(k) {
+  const e = smoothstep(Math.min(1, Math.max(0, (k - 0.15) / 0.75)));
+  const yHeld = SHRED_TOP + 0.03 + PAGE.l / 2, yGone = SHRED_TOP - PAGE.l / 2 - 0.01;
+  return { x: (SHREDDER.x0 + SHREDDER.x1) / 2, y: yHeld + (yGone - yHeld) * e, z: (SHREDDER.z0 + SHREDDER.z1) / 2, rx: -Math.PI / 2, ry: -Math.PI / 2, rz: 0 };
+}
+// handPage(raise): the page in your hand, in the camera's own frame (x right, y up, z back toward you), at the
+// bottom right of the view, tilted back to be read; raise 0 is down out of view, 1 held up. It is drawn a
+// little smaller than life and close to the eye, so it always reads as a held page; s is that scale. The
+// rotation here is in the 'XYZ' order: a small turn in the page's own plane (ry), then stood up (rx).
+export const HAND = { x: 0.132, y: -0.112, z: -0.26, drop: 0.2, tilt: 1.05, twist: -0.18, s: 0.38 };
+export function handPage(raise) {
+  const r = smoothstep(Math.min(1, Math.max(0, raise)));
+  return { x: HAND.x, y: HAND.y - (1 - r) * HAND.drop, z: HAND.z, rx: HAND.tilt, ry: HAND.twist, rz: 0, s: HAND.s };
+}
+function smoothstep(t) { return t * t * (3 - 2 * t); }
 
 // One filing cabinet of the row: four drawers facing the room, each with a handle and a label nobody filled in.
 export function buildCabinet(b, k, m = M) {

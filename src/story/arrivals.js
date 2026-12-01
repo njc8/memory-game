@@ -9,7 +9,7 @@
 //   c.poke(get, name, ...args)        call it and carry on
 //   c.wait(seconds, pred?)            the story's own clock (it stops with the game)
 //   c.tween(fn, from, to, seconds)    fn(value) every frame, on the same clock
-//   c.office, c.desktop, c.cinema, c.props, c.haunt, c.walker, c.audio, c.ui
+//   c.office, c.desktop, c.cinema, c.props, c.haunt, c.walker, c.audio, c.ui, c.errand
 //                                     the lane getters (each may return nothing)
 //   c.hold(key, undo)                 something is up that is not part of a stage; `undo` puts it away if the
 //                                     arrival is cut off. c.putAway(key) does it now, c.release(key) hands it on.
@@ -67,7 +67,8 @@ export async function firstColour(c, variant) {
 // page lands on your screen and soaks in, and the window is open.
 export async function printer(c, variant) {
   const A = c.STORY.printer;
-  c.poke(c.desktop, 'finishTask', 'print');                         // the errand is over, whoever went
+  c.poke(c.desktop, 'finishTask', 'print');                         // the errand is over, whoever went ...
+  c.poke(c.errand, 'reset');                                        // ... and nothing of it is left in the room
   live(c);
   c.poke(c.audio, 'play', 'office:wind', { seconds: A.pages });
   const pages = c.cue(c.haunt, 'pages', [A.pages], A.pages);

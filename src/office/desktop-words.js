@@ -179,22 +179,29 @@ export function restoreRound(round = 0) {
 // Their windows say where to go. Nothing on the screen finishes them.
 export const ERRAND_STATUS = 'Status';
 export const REPORT = 'Q3_report_FINAL.pdf';
+// The print dialog: the document, the printer and the copies, and a Print button. Print sends the job to the
+// printer on the back wall, where it waits (a light blinks on it) until you go and collect it.
 export const PRINT = {
   title: 'Print',
   head: 'Print the report.',
   file: REPORT + ', 1 page',
   whereLabel: 'Printer',
-  where: 'PRN-04-B. This floor, back wall.',
-  status: 'Sent to printer. Waiting for collection.',
-  foot: 'Collect your printout from the printer. This job stays open until it is collected.',
+  where: 'PRN-04-B, back wall',
+  copiesLabel: 'Copies',
+  copies: '1',
+  status: 'Ready.',
+  button: 'Print',
+  sent: 'Sent to PRN-04-B. Collect it from the printer.',
+  foot: 'This job stays open until the printout is collected.',
   done: 'Collected.',
 };
+// The shred request: nothing to click. The printout in your hand goes into the shredder on the west wall.
 export const SHRED = {
   title: 'Records',
   head: 'Shred the report.',
   file: REPORT + ', 1 page, printed today',
   whereLabel: 'Shredder',
-  where: 'SHR-04-A. This floor, beside the filing cabinets.',
+  where: 'SHR-04-A, by the filing cabinets',
   status: 'Waiting for the printout.',
   foot: 'Take the printout to the shredder. This request stays open until it is shredded.',
   done: 'Shredded.',

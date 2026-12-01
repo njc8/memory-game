@@ -1,11 +1,11 @@
 // The five chapters of story mode (docs/STORY.md), and every number the story director uses.
 // Pure data: story.js reads it, node tests check it (no em dash, one short line per goal).
 //
-// Each chapter: the office stretch before it (`office`: what comes up on the computer and when, where the
-// stretch sends you, and `max`, the longest it runs before its arrival starts anyway; the fields are
-// explained at each one), the way the game window comes back (`window`, lane D's showGameWindow variant;
-// the arrival itself is src/story/arrivals.js), the goal on screen, what ends it (story.js), the one thought at
-// the end, and the time of day it is played at. The steps under the goal are src/story/steps.js's, the
+// Each chapter: the office stretch before it (`office`: how much work it asks for, what comes once the work
+// is done, and where or when its arrival starts; the fields are explained in STORY, above `wantAfter`), the
+// way the game window comes back (`window`, lane D's showGameWindow variant; the arrival itself is
+// src/story/arrivals.js), the goal on screen, what ends it (story.js), the one thought at the end, and the
+// time of day it is played at. The steps under the goal are src/story/steps.js's, the
 // fight's numbers src/story/fight.js's (both lane J's).
 
 export const CHAPTERS = [
@@ -13,39 +13,34 @@ export const CHAPTERS = [
   {
     n: 1, gives: 'curiosity', window: 'first',
     goal: 'Punch a tree.', thought: '...huh.',
-    // Seated at the inbox; `breakAt` seconds in, the mandatory movement break (lane D's pop-up: "Walk to the
-    // water cooler and back."). The first colour comes when you reach the cooler (office.spots[reach], or
-    // using it); if you never got up, `seated` seconds after the break appeared, in your chair; and whatever
-    // you do, `max` seconds into the stretch.
-    office: { breakAt: 20, seated: 25, reach: 'cooler', max: 60 },
+    // Three tasks, then the mandatory movement break (lane D's pop-up: "Walk to the water cooler and back.").
+    // The first colour comes when you reach the cooler (office.spots[reach], or using it), and only then.
+    office: { work: 3, then: 'break', reach: 'cooler' },
     time: { t: 0.1 },
   },
   {
     n: 2, gives: 'making', window: 'pages',
     goal: 'Make planks, then a wooden pickaxe.', thought: 'I used to be good at this.',
-    // One short task, then work that makes you walk: "Print the report." comes up when a task is finished
-    // (not before `errandFrom` seconds) or `errandBy` seconds in. The printer starts when you reach it
-    // (office.spots[reach], or using it), or `wait` seconds after the errand came up.
-    office: { errand: 'print', errandFrom: 4, errandBy: 8, reach: 'printer', wait: 20, max: 30 },
+    // Two tasks, then work that makes you walk: "Print the report." (the director sets errand.haunted while
+    // it is up). The printer starts when you reach it (office.spots[reach], or using it: errand:haunt).
+    office: { work: 2, then: 'print', reach: 'printer' },
     time: { t: 0.22, max: 0.4 },
   },
   {
     n: 3, gives: 'a place of your own', window: 'spreadsheet',
     goal: 'Build a little house of your own before dark, and light it.', thought: 'Mine.',
-    // "Shred the report." comes up `offerAt` seconds in (an ordinary errand: it ends at the shredder if you
-    // go, and nothing waits for it). Then the spreadsheet (`want`) is lined up: a moment after a task is
-    // finished from `wantFrom` seconds in, or `wantAt` seconds in whatever is on the screen. "The cells you
-    // are filling with zeros start filling with colours on their own" `into` seconds into it (not before
-    // `min`), and whatever you do, `max` seconds into the stretch.
-    office: { offer: 'shred', offerAt: 2, want: 'sheet', wantFrom: 4, wantAt: 9, task: /sheet|cell|column|zero/i, into: 4, min: 10, max: 20 },
+    // "Print the report." first (an ordinary errand: print, collect, and the desktop brings "Shred the report."
+    // after it by itself), three tasks in all, then the spreadsheet. "The cells you are filling with zeros
+    // start filling with colours on their own" `into` seconds into it, with you in the chair.
+    office: { first: 'print', work: 3, then: 'sheet', into: 4 },
     // the afternoon runs into golden hour and holds there until the shelter is lit: never dark before it
     time: { t: 0.46, max: 0.5, holdFrom: 0.58, holdAt: 0.605 },
   },
   {
     n: 4, gives: 'courage', window: 'drips',
     goal: 'Make it through the night.', thought: 'I wasn\'t scared of this before.',
-    // The shredding again, then Sync: "The progress bar runs backwards to zero and keeps going."
-    office: { offer: 'shred', offerAt: 2, want: 'sync', wantFrom: 3, wantAt: 7, task: /sync|progress|wait/i, into: 3, min: 8, max: 16 },
+    // Three tasks, then Sync: "The progress bar runs backwards to zero and keeps going." `into` seconds into it.
+    office: { work: 3, then: 'sync', into: 3 },
     // The fight (docs/STORY.md "The night (chapter 4)"): from just before sunset the sky falls to deep
     // night in `fall` seconds and holds there, the moon near its height (`hold`), until the four tallies
     // are full; then the sun comes up in about `rise` seconds (`dawn` is where the day's dawn begins).
@@ -54,8 +49,8 @@ export const CHAPTERS = [
   {
     n: 5, gives: 'wonder', window: 'final',
     goal: 'Go down into the cave and find something that shines.', thought: '',
-    // The morning after the night: the shredding is barely on the screen when the light comes.
-    office: { offer: 'shred', offerAt: 2, max: 5 },
+    // The morning after the night: two tasks, and `beat` seconds after the second the light comes.
+    office: { work: 2, beat: 1.5 },
     time: { t: 0.06, nextDay: true },
   },
 ];
@@ -69,9 +64,22 @@ export const STORY = {
   standUp: 3.4,
   // anything a lane promised that has not settled this long after its own length is let go
   slack: 4,
-  // the office: a wanted task (office.want) is started this long after the last one finished (lane D's own
-  // next task would open 1.3 s after it)
+  // ---- the office stretch (phase 5: docs/PHASE5.md "Lane pace"). Nothing in the office happens by the clock:
+  // each stretch is a CHAPTERS[n].office of these fields, and its arrival comes once the work is done.
+  //   work    the number of tasks to finish in this stretch first (a desktop:task {done: true}, errands
+  //           included); a restored save starts the stretch again at zero
+  //   first   a task lined up as the stretch begins (stretch 3: the print errand, which brings the shredding)
+  //   then    what comes once the work is done: 'break' (the movement break) or a task asked for by name
+  //           ('print'; the staged 'sheet' and 'sync', never part of the desktop's round), lined up
+  //           `wantAfter` seconds after the last task finished, and only with you in the chair
+  //   reach   the arrival starts when you reach that spot (office.spots[reach], within STORY.reach) or use the
+  //           thing there, once `then` is up
+  //   into    the arrival starts this many seconds into the `then` task, counted while you are seated
+  //   beat    the arrival starts this many seconds after the last task (no `then`)
+  // `wantAfter` is under lane D's own 1.3 s before its next task, so the round never gets in between.
   wantAfter: 1.0,
+  // the work line (src/ui/office-ui.js work()): it breathes once no task has been finished for this long
+  workPulse: 25,
   // the game window: how long the story waits for a click on Play before the window pulls you in anyway
   // (docs/STORY.md "What keeps it moving": no long waits)
   autoPlay: 15, autoPlayAlone: 3,     // ... and with no desktop at all (a stubbed lane D)

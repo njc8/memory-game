@@ -53,9 +53,18 @@ test('the errands are asked for by name: shredding follows printing, then the ro
 test('the errand windows say what to do and where, and the break says exactly what the spec says', () => {
   assert.equal(T.PRINT.head, 'Print the report.');
   assert.equal(T.SHRED.head, 'Shred the report.');
-  assert.match(T.PRINT.where, /This floor/);
-  assert.match(T.PRINT.foot, /Collect your printout/);
-  assert.match(T.SHRED.where, /This floor/);
+  // the print dialog (docs/PHASE5.md "The errand as it should feel"): the document, the printer, Copies 1,
+  // a Print button, and where the job went once it is clicked
+  assert.equal(T.PRINT.file, 'Q3_report_FINAL.pdf, 1 page');
+  assert.equal(T.PRINT.where, 'PRN-04-B, back wall');
+  assert.equal(T.PRINT.copies, '1');
+  assert.equal(T.PRINT.button, 'Print');
+  assert.equal(T.PRINT.sent, 'Sent to PRN-04-B. Collect it from the printer.');
+  assert.equal(T.PRINT.done, 'Collected.');
+  assert.equal(T.SHRED.done, 'Shredded.');
+  assert.match(T.SHRED.where, /filing cabinets/);
+  assert.ok(!('button' in T.SHRED), 'the shred request has nothing to click');
+  for (const w of [T.PRINT, T.SHRED]) for (const v of Object.values(w)) assert.ok(!v.includes('\u2014'), 'no em dash: ' + v);
   assert.equal(T.BREAK.head, 'Mandatory movement break');
   assert.equal(T.BREAK.text, 'You have been seated for 4 hours. Walk to the water cooler and back.');
   assert.deepEqual(T.BREAK.keys, ['W', 'A', 'S', 'D']);

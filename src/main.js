@@ -93,7 +93,7 @@ const noWalker = () => ({
   isStub: true, posture: 'seated', locked: false, standUp: done, sitDown: done, lock() {},
   pos: null, eye: null, yaw: 0, pitch: 0, target: null, update() {},
 });
-const noOfficeUi = () => ({ isStub: true, opening: false, update() {}, showOpening: done, say() {}, dispose() {} });
+const noOfficeUi = () => ({ isStub: true, opening: false, workText: '', workPulse: false, update() {}, showOpening: done, say() {}, work() {}, dispose() {} });
 // The errands (phase 5, src/office/errand.js): nothing in the room answers, so the director shows its flat lines.
 const noErrand = () => ({ isStub: true, haunted: false, busy: false, prompt: '', use() { return false; }, reset() {}, update() {} });
 const OVERLAYS = new Set(['inventory', 'note', 'name']);

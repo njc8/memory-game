@@ -224,7 +224,9 @@ export function createAudio(game) {
     bus.on('story:music', e => { if (e && e.name) api.play('story:' + e.name, { full: !!e.full }); });
     // the office: what happens in the room, as the lanes that build it say it
     const places = { get monitor() { return game.office && game.office.monitor; } };
-    for (const type of EVENTS) bus.on(type, e => { const s = soundForEvent(type, e, places); if (s) api.play(s.name, s.opts); });
+    const hear = (type, e) => { const s = soundForEvent(type, e, places); if (s) api.play(s.name, s.opts); };
+    // a use is decided once every listener has heard the click: the errand may have taken it (e.taken)
+    for (const type of EVENTS) bus.on(type, type === 'office:use' ? e => queueMicrotask(() => hear(type, e)) : e => hear(type, e));
     // back at the desk from the game: the room is as its stage rests it, and any hush is over
     bus.on('layer', e => { if (e && e.layer === 'office') room.enter(); });
     // the story's opening is black: no row is lit until the rows say so themselves

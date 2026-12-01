@@ -235,7 +235,8 @@
 .dk-ask-from { font-weight: 650; color: var(--dk-strong); white-space: nowrap; }
 .dk-ask-text { color: var(--dk-text); line-height: 1.3; text-wrap: pretty; }
 
-/* ---------------------------------------------------------------- the errands: where to go, and nothing to click */
+/* ---------------------------------------------------------------- the errands: the print dialog (one button, Print)
+   and the shred request (nothing to click): where to go */
 .dk-errand { width: 420px; }
 .dk-errand .dk-win-body { padding: 16px 18px 14px; gap: 12px; }
 .dk-errand-rows { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; padding: 10px 12px; font-size: 13.5px; background: rgba(255, 255, 255, 0.5); border: 1px solid var(--dk-line); border-radius: 6px; }
@@ -243,6 +244,10 @@
 .dk-errand-rows dd { margin: 0; color: var(--dk-strong); font-weight: 600; }
 .dk-errand-foot { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--dk-quiet); text-wrap: pretty; }
 .dk-errand.is-done .dk-errand-status { color: var(--dk-text); }
+.dk-errand-end { display: flex; align-items: center; gap: 14px; }
+.dk-errand-end .dk-errand-foot { flex: 1; min-width: 0; }
+.dk-errand-go { min-width: 76px; padding: 7px 14px; font-size: 13.5px; }
+.dk-errand.is-sent .dk-errand-status { color: var(--dk-text); }
 
 /* ---------------------------------------------------------------- 4. requests three dialogs deep */
 .dk-approve { position: relative; width: 500px; height: 340px; display: grid; place-items: center; }

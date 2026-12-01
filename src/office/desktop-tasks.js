@@ -4,11 +4,12 @@
 // plus the hooks an interruption needs (inbox.arrive(), sheet.paint() and sheet.gridRect(), sync.rewind()).
 // cancel() lets go of whatever the pointer holds (a file mid-drag): the desktop calls it when input stops
 // reaching the tasks, and before destroy() when the task goes away.
-// ctx: { round, stage, play(name), done(message), toLocal(clientX, clientY), screen, inputOK() }.
+// ctx: { round, stage, play(name), done(message), toLocal(clientX, clientY), screen, inputOK(), tell(event, payload) }
+// (tell emits on game.bus: the print dialog's Print button says desktop:print).
 // A task calls ctx.done(message) once when it is finished; the desktop then brings the next one.
 // Every task is a real interaction that takes 10 to 20 seconds and asks nothing clever of you, except the
-// two errands ('print', 'shred'): their windows only say where to go, and they end when the desktop is told
-// the errand was done in the room (finished(), which the desktop calls from finishTask).
+// two errands ('print', 'shred'): print has one button (Print) and both end when the desktop is told the
+// errand was done in the room (finished(), which the desktop calls from finishTask).
 // No task takes the keys W, A, S, D or Space: at the desk those stand you up (lane C's walker).
 import { h } from '../ui/hud-dom.js';
 import * as T from './desktop-words.js';
@@ -279,17 +280,37 @@ function makeFiles(ctx, restore = false) {
 }
 
 // ---------------------------------------------------------------- the errands: print the report, shred the report
-// The window names the machine on this floor and says what to do there. Nothing in it can be clicked to
-// finish it: the errand is done in the room, and finished() is what the desktop calls when it has been.
+// 'print' is a print dialog: the document, the printer, Copies 1 and a Print button. Print (only from the
+// chair, ctx.inputOK) says where the job went and tells the room (ctx.tell('desktop:print'): the errand
+// module puts the job at the printer); `sent` says it has been. 'shred' has nothing to click: it says where
+// to take the printout. Both end only in the room: finished() is what the desktop calls from finishTask once
+// the errand module has collected or shredded the page.
 function makeErrand(ctx, words, icon) {
   const { el, body } = osWindow('dk-errand', words.title);
   const status = h('dd.dk-errand-status', { role: 'status', 'aria-live': 'polite' }, words.status);
+  const rows = [h('dt', null, words.whereLabel), h('dd', null, words.where)];
+  if (words.copies) rows.push(h('dt', null, words.copiesLabel), h('dd', null, words.copies));
+  rows.push(h('dt', null, T.ERRAND_STATUS), status);
   body.append(
     h('div.dk-sync-top', null, h('i.dk-sync-icon', { html: ICON_SVG[icon] }), h('div.dk-sync-words', null, h('strong', null, words.head), h('span.dk-sync-text', null, words.file))),
-    h('dl.dk-errand-rows', null, h('dt', null, words.whereLabel), h('dd', null, words.where), h('dt', null, T.ERRAND_STATUS), status),
-    h('p.dk-errand-foot', null, words.foot));
+    h('dl.dk-errand-rows', null, ...rows));
+  let sent = false;
+  if (words.button) {
+    const go = h('button.dk-btn.is-main.dk-errand-go', { type: 'button' }, words.button);
+    go.addEventListener('click', () => {
+      if (!ctx.inputOK() || sent) return;
+      ctx.play('office:click');
+      sent = true;
+      status.textContent = words.sent;
+      go.disabled = true;
+      el.classList.add('is-sent');
+      if (typeof ctx.tell === 'function') ctx.tell('desktop:print', { file: T.REPORT });
+    });
+    body.append(h('div.dk-errand-end', null, h('p.dk-errand-foot', null, words.foot), go));
+  } else body.append(h('p.dk-errand-foot', null, words.foot));
   return {
     el, errand: true, message: words.done,
+    get sent() { return sent; },
     finished() { status.textContent = words.done; el.classList.add('is-done'); },
   };
 }

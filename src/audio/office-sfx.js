@@ -8,6 +8,7 @@
 // hertz is close to a random walk, and a short burst of it can be four times louder one time than the next.
 //
 //   office:key, office:click   your own keyboard and mouse (phase 3)
+//   office:stamp               a rubber stamp landing on paper on the desk (phase 5's stamp chore)
 //   office:clack               a strip-light row's relay: heavy, close, with the big low room answering once
 //   office:flicker             a tube catching: the buzz stutters a few times, then holds (the lights coming on)
 //   office:step                a footstep on carpet
@@ -18,6 +19,11 @@
 //                              'land' (down on the carpet); picked at random when not given
 //   office:hoof                a small hoof on carpet
 //   office:wind {seconds}      the wind with no source, rising and falling over that long
+//   office:job                 the printer's job light coming on: the smallest relay tick (phase 5's errand)
+//   office:whir                the printer running off one page: it hums up, draws the sheet through, winds
+//                              down (about a second; the errand's collect)
+//   office:shred               a page going into the shredder: the motor kicks in, sags as the cutters chew
+//                              through the sheet (a dry papery crunch over the grind), runs on a moment empty
 // The printer's run is scheduled by office.js from the pieces at the bottom (start, one cycle a page, stop).
 import { begin, tone, burst, env, envAHR, rand, vary, clamp } from './engine.js';
 import { windShape } from './office-model.js';
@@ -119,6 +125,39 @@ function drawer(E, o) {
 
 const USE = { cooler: glug, door, printer: printerButton, shredder, cabinet: drawer };
 
+// The shredder with a page in it: the empty grind's motor and cutters, longer, the motor sagging under the
+// sheet, and the paper itself chewed at the teeth's rate, brighter and drier than the cutters alone.
+function shredPage(E, o) {
+  const r = vary(0.04), v = begin(E, o, { peak: 0.14, dur: 1.7, wet: 0 });
+  if (!v) return;
+  const t = v.t, len = 1.15, end = t + len + 0.22;
+  const g = v.gain(0, v.gain(0.34, v.out));
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1, t + 0.04);
+  g.gain.setValueAtTime(1, t + len); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.18);
+  // the motor: up to speed, down under the sheet, up again, then sagging to a stop
+  const lp = v.filter('lowpass', 620, 1.2, v.gain(0.13, g));
+  const m = v.osc('sawtooth', 96 * r, t, end, lp);
+  m.frequency.setValueAtTime(70 * r, t); m.frequency.exponentialRampToValueAtTime(96 * r, t + 0.06);
+  m.frequency.setValueAtTime(96 * r, t + 0.22); m.frequency.linearRampToValueAtTime(82 * r, t + 0.4);
+  m.frequency.setValueAtTime(82 * r, t + 0.78); m.frequency.linearRampToValueAtTime(96 * r, t + 0.92);
+  m.frequency.setValueAtTime(96 * r, t + len); m.frequency.exponentialRampToValueAtTime(48 * r, t + len + 0.18);
+  // the cutters, as when empty
+  const chop = v.gain(0.5, g);
+  v.osc('square', 41 * r, t, end, v.gain(0.5, chop.gain));
+  v.noise(t, end, v.filter('bandpass', 1500 * r, 0.9, v.gain(0.5, chop)));
+  // the paper going through
+  const pg = v.gain(0, g);
+  envAHR(pg.gain, t + 0.2, 0.9, 0.05, 0.5, 0.14);
+  const pc = v.gain(0.5, pg);
+  v.osc('square', 37 * r, t + 0.18, t + 0.95, v.gain(0.5, pc.gain));
+  v.noise(t + 0.18, t + 0.95, v.filter('bandpass', 2600 * r, 1.1, pc), { buf: 'white' });
+  // the rollers catching the sheet's edge as it goes in
+  burst(v, v.out, { t, f: 2100, q: 0.8, peak: 0.06, a: 0.02, d: 0.16 });
+  // the gears' thin whine
+  const w = v.osc('triangle', 690 * r, t, end, v.gain(0.012, g));
+  w.frequency.setValueAtTime(690 * r, t + len); w.frequency.exponentialRampToValueAtTime(340 * r, t + len + 0.18);
+}
+
 // ---------------------------------------------------------------- the computer's own voice
 
 // Two notes of a small speaker: a sine with a little square in it (the cheapness) and an octave above.
@@ -152,6 +191,19 @@ export const OFFICE_SOUNDS = {
     burst(v, v.out, { t, type: 'highpass', f: 3800 * r, q: 0.8, peak: 0.42, a: 0.0008, d: 0.007, buf: 'white' });
     tone(v, v.out, { f: 2100 * r, t, peak: 0.018, a: 0.0008, d: 0.01 });
     burst(v, v.out, { t: t + 0.055, type: 'highpass', f: 4300 * r, q: 0.8, peak: 0.16, a: 0.0008, d: 0.005, buf: 'white' });
+  },
+
+  // A rubber stamp landing on an invoice on the desk (the stamp chore: ctx.play('office:stamp'), like the
+  // click): a soft dull thunk of rubber on a pad of paper, the sheet slapped flat under it, one knock of the
+  // wooden handle, and nothing after. Under your hand, so not placed in the room.
+  'office:stamp'(E, o) {
+    const r = vary(0.05), v = begin(E, o, { bus: 'ui', peak: 0.16, dur: 0.25, wet: 0, jitter: 0.002 });
+    if (!v) return;
+    const t = v.t;
+    burst(v, v.out, { t, f: 230 * r, q: 1.1, peak: 0.55, a: 0.002, d: 0.06 });
+    tone(v, v.out, { f: 135 * r, f2: 92 * r, t, peak: 0.12, a: 0.002, d: 0.07 });
+    burst(v, v.out, { t: t + 0.003, f: 1700 * r, q: 0.7, peak: 0.22, a: 0.001, d: 0.03, buf: 'white' });
+    tone(v, v.out, { f: 410 * r, t: t + 0.002, peak: 0.03, a: 0.001, d: 0.025 });
   },
 
   // A row of strip lights switching: the contacts' tick, the armature's clack and its bounce, and the
@@ -213,6 +265,28 @@ export const OFFICE_SOUNDS = {
     const fn = USE[o.kind];
     if (fn) fn(E, o);
   },
+
+  // The printer's job light coming on (phase 5's errand): a relay behind the panel, barely there. It plays
+  // every time the light comes on, so it is the quietest thing in the room; across the floor it is gone.
+  'office:job'(E, o) {
+    const v = begin(E, o, { peak: 0.025, dur: 0.12, wet: 0, jitter: 0 });
+    if (!v) return;
+    burst(v, v.out, { t: v.t, f: 3400, q: 4, peak: 0.25, a: 0.0006, d: 0.006, buf: 'white' });
+    tone(v, v.out, { f: 1180, t: v.t, peak: 0.02, a: 0.001, d: 0.02 });
+  },
+
+  // The printer running off one page (the errand's collect): it hums up, draws the sheet through and winds
+  // down, the same pieces as the haunted printer's run (below), once.
+  'office:whir'(E, o) {
+    const pos = Number.isFinite(o.x) && Number.isFinite(o.y) && Number.isFinite(o.z) ? { x: o.x, y: o.y, z: o.z } : null;
+    const t = (o.at != null ? o.at : E.ctx.currentTime) + 0.02;
+    printerStart(E, t, pos);
+    printerCycle(E, t + 0.36, 0.62, pos);
+    printerStop(E, t + 0.98, pos, 0.62);
+  },
+
+  // A page going into the shredder.
+  'office:shred'(E, o) { shredPage(E, o); },
 
   // A task is done. A fourth up, in a key the island never uses.
   'office:chime'(E, o) {

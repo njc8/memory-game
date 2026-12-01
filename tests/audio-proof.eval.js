@@ -303,6 +303,12 @@ if (ALL) {
     // the island's two new night creatures (part 2): the spider's call three times, a blot bursting twice
     ['spider', 'mob:spider', each(3, k => ({ ...P(-2 + k * 2, -1.2, -3), at: 0.1 + k * 1.0 })), 3.6],
     ['blot-burst', 'mob:burst', each(2, k => ({ ...P(-1.5 + k * 3, -1, -3), at: 0.1 + k * 1.3 })), 3.2],
+    // phase 5: the errand at the printer and the shredder (the job light's tick, one page printed, a page
+    // shredded), and the stamp chore's rubber stamp (under your hand, not placed)
+    ['job-light', 'office:job', each(3, k => ({ ...P(0.5, -0.5, -0.9), at: 0.1 + k * 1.2 })), 3.8],
+    ['print-one-page', 'office:whir', P(0.5, -0.5, -0.9), 2],
+    ['shred-a-page', 'office:shred', P(-0.6, -0.8, -0.9), 2],
+    ['stamp', 'office:stamp', each(3, k => ({ at: 0.1 + k * 0.7 })), 2.4],
   ];
   // how much of a render lies under `hz` (rms after four one-pole lowpasses over the left channel, against the
   // whole): near 0 none of it, near 1 all of it

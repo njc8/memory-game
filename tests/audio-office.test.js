@@ -330,3 +330,52 @@ test('the wind rises, peaks before the middle, and falls away to nothing', () =>
   assert.ok(peakAt > 0.3 && peakAt < 0.5, 'peak at ' + peakAt);
   assert.ok(windShape(0.05) < 0.2 && windShape(0.95) < 0.2);
 });
+
+test('the errand plays at the machine: the job light, one page printed, the page in the tray, the shredder taking it (phase 5)', () => {
+  const at = { x: 17, y: 1.7, z: 15 };
+  assert.deepEqual(soundForEvent('errand:blink', at), { name: 'office:job', opts: at });
+  assert.deepEqual(soundForEvent('errand:whir', at), { name: 'office:whir', opts: at });
+  assert.deepEqual(soundForEvent('errand:printed', { ...at, from: 'printer' }), { name: 'office:page', opts: { ...at, kind: 'print' } });
+  assert.deepEqual(soundForEvent('errand:feed', at), { name: 'office:shred', opts: at });
+  assert.deepEqual(soundForEvent('errand:whir', {}).opts, {}, 'no place given: in your head');
+  for (const t of ['errand:blink', 'errand:whir', 'errand:printed', 'errand:feed']) assert.ok(EVENTS.includes(t), t);
+  // the empty shredder's grind is not played over the page going in (the errand marks the use it takes)
+  const use = { id: 'shredder', kind: 'shredder', ...at };
+  assert.equal(soundForEvent('office:use', use).name, 'office:use');
+  assert.equal(soundForEvent('office:use', { ...use, taken: true }), null);
+  // the printer's button still clicks when the errand takes it (it is the button you pressed)
+  assert.equal(soundForEvent('office:use', { id: 'printer', kind: 'printer', taken: true, ...at }).name, 'office:use');
+  // haunted / nothing else: the events the errand only reports make no sound of their own here
+  for (const t of ['errand:haunt', 'errand:sent', 'errand:shredded']) assert.ok(!EVENTS.includes(t), t);
+});
+
+test('the errand\'s sounds are in the office table: dry, and the job light the quietest thing there', async () => {
+  const { OFFICE_SOUNDS } = await import('../src/audio/office-sfx.js');
+  for (const n of ['office:job', 'office:whir', 'office:shred', 'office:page']) assert.equal(typeof OFFICE_SOUNDS[n], 'function', n);
+  // what each asks of the engine, read off a stand-in that records voices
+  const asked = {};
+  const fakeParam = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} });
+  const node = () => ({ gain: fakeParam(), frequency: fakeParam(), Q: fakeParam(), detune: fakeParam(), pan: fakeParam(), connect() {}, start() {}, stop() {} });
+  const voice = spec => {
+    (asked[current] = asked[current] || []).push(spec);
+    return { t: 0, out: node(), gain: () => node(), filter: () => node(), osc: () => node(), noise() {}, add: n => n };
+  };
+  let current = '';
+  const E = { ctx: { currentTime: 0, createStereoPanner: node }, voice };
+  for (const n of ['office:job', 'office:whir', 'office:shred']) { current = n; OFFICE_SOUNDS[n](E, { x: 1, y: 1, z: 1 }); }
+  for (const n of ['office:job', 'office:whir', 'office:shred']) {
+    assert.ok(asked[n] && asked[n].length, n + ' plays');
+    for (const v of asked[n]) { assert.equal(v.wet, 0, n + ' is dry'); assert.ok(v.pos && v.pos.x === 1, n + ' is placed at the machine'); }
+  }
+  assert.equal(asked['office:whir'].length, 3, 'start, one page, stop');
+  // the stamp chore's rubber stamp: under your hand like the mouse's click (the ui bus, not placed), dry
+  current = 'office:stamp'; OFFICE_SOUNDS['office:stamp'](E, {});
+  assert.equal(asked['office:stamp'].length, 1);
+  assert.equal(asked['office:stamp'][0].bus, 'ui');
+  assert.equal(asked['office:stamp'][0].wet, 0);
+  assert.equal(asked['office:stamp'][0].pos, null, 'not placed in the room');
+  const { SOUNDS } = await import('../src/audio/sfx.js').catch(() => ({ SOUNDS: null }));
+  if (SOUNDS) for (const n of ['office:stamp', 'office:job', 'office:whir', 'office:shred']) assert.equal(typeof SOUNDS[n], 'function', n + ' is a named sound game.audio.play can play');
+  const peak = n => Math.max(...asked[n].map(v => v.peak));
+  assert.ok(peak('office:job') < peak('office:shred') && peak('office:job') <= 0.03, 'the tick is barely there');
+});

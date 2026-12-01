@@ -195,27 +195,28 @@ test('the chapter table matches docs/STORY.md, in plain words', () => {
   }
 });
 
-test('the office never waits on you: every stretch has a longest time, and the first has its break and its cooler', () => {
-  for (const c of CHAPTERS.slice(1)) assert.ok(c.office.max > 0 && c.office.max <= 60, 'office ' + c.n + ' ends by itself');
-  // stretch 1 (docs/PHASE4.md "S"): about 20 s in, the movement break; in the chair 25 s after it at the latest
-  const o = CHAPTERS[1].office;
-  assert.equal(o.breakAt, 20);
-  assert.equal(o.seated, 25);
-  assert.equal(o.reach, 'cooler');
-  assert.ok(o.max >= o.breakAt + o.seated, 'someone on their feet gets longer than someone who never stood');
+test('the office waits on the work, never on a clock: every stretch asks for tasks and has no longest time', () => {
+  // docs/PHASE5.md "Lane pace": 3, 2, 3, 3 and 2 tasks before each arrival
+  assert.deepEqual(CHAPTERS.slice(1).map(c => c.office.work), [3, 2, 3, 3, 2]);
+  const TIMEOUTS = ['max', 'seated', 'wait', 'wantAt', 'wantFrom', 'errandBy', 'errandFrom', 'breakAt', 'offerAt', 'min'];
+  const KNOWN = ['work', 'first', 'then', 'reach', 'into', 'beat'];
+  for (const c of CHAPTERS.slice(1)) {
+    for (const k of TIMEOUTS) assert.equal(c.office[k], undefined, 'office ' + c.n + ' has no ' + k + ': nothing starts an arrival without the work');
+    for (const k of Object.keys(c.office)) assert.ok(KNOWN.includes(k), 'office ' + c.n + ': a field the director reads (' + k + ')');
+    assert.ok(Number.isInteger(c.office.work) && c.office.work >= 2 && c.office.work <= 3, 'two or three tasks');
+    // exactly one way for the arrival to start
+    assert.equal([c.office.reach, c.office.into, c.office.beat].filter(v => v != null).length, 1, 'office ' + c.n);
+  }
+  // stretch 1: the movement break, then the cooler
+  assert.deepEqual(CHAPTERS[1].office, { work: 3, then: 'break', reach: 'cooler' });
   assert.equal(STORY.reach, 2, 'within 2 m of the cooler');
-  // the opening and stretch 1 come to about 75 s (docs/STORY.md "Pacing"): the worst case is not far over it
-  const worst = STORY.opening.lines + STORY.opening.dark + STORY.opening.lights + STORY.opening.after + o.max;
-  assert.ok(worst < 75, 'the first colour starts within ' + worst.toFixed(1) + ' s');
+  // the staged task is asked for a moment after the last task, before lane D's own next one (1.3 s)
+  assert.ok(STORY.wantAfter > 0 && STORY.wantAfter < 1.3);
+  assert.equal(STORY.workPulse, 25, 'the work line breathes after 25 s without a finished task');
 });
 
-test('stretch 2 is one short task, then "Print the report.": the printer starts when you get there, or after 20 s', () => {
-  const o = CHAPTERS[2].office;
-  assert.equal(o.errand, 'print');
-  assert.equal(o.reach, 'printer');
-  assert.equal(o.wait, 20);
-  assert.ok(o.errandFrom < o.errandBy && o.errandBy <= 10, 'a short task first');
-  assert.ok(o.max >= o.errandBy + o.wait, 'the longest time is a guard, not the plan');
+test('stretch 2 is two tasks, then "Print the report.": the printer starts when you get there', () => {
+  assert.deepEqual(CHAPTERS[2].office, { work: 2, then: 'print', reach: 'printer' });
   assert.equal(STORY.printer.pages, 8);
 });
 
@@ -226,23 +227,14 @@ test('nothing waits long: Play pulls you in after 15 s, the last close button bl
   assert.ok(STORY.autoPlayAlone < STORY.autoPlay);
 });
 
-test('stretches 3 to 5 offer "Shred the report." and are short: the spreadsheet, Sync, then the morning', () => {
-  for (const n of [3, 4, 5]) {
-    const o = CHAPTERS[n].office;
-    assert.equal(o.offer, 'shred', 'stretch ' + n);
-    assert.ok(o.offerAt > 0 && o.offerAt < 4);
-  }
-  assert.equal(CHAPTERS[3].office.want, 'sheet');
-  assert.equal(CHAPTERS[4].office.want, 'sync');
-  for (const n of [3, 4]) {
-    const o = CHAPTERS[n].office;
-    assert.ok(o.task.test(o.want), 'the task it waits for is the one it lines up');
-    assert.ok(o.offerAt < o.wantFrom && o.wantFrom < o.wantAt && o.wantAt + o.into <= o.max, 'stretch ' + n + ' in order');
-    assert.ok(o.min <= o.wantAt + o.into);
-  }
-  // docs/STORY.md "Pacing": office 3 is 30 s, office 4 is 25, office 5 is 15, each with its arrival and dive
-  assert.ok(CHAPTERS[3].office.max <= 20 && CHAPTERS[4].office.max <= 16 && CHAPTERS[5].office.max <= 6);
-  assert.ok(CHAPTERS[3].office.max > CHAPTERS[4].office.max && CHAPTERS[4].office.max > CHAPTERS[5].office.max, 'each shorter than the last');
+test('stretches 3 to 5: print and shred first, then the spreadsheet; three tasks, then Sync; two, then the morning', () => {
+  assert.deepEqual(CHAPTERS[3].office, { first: 'print', work: 3, then: 'sheet', into: 4 });
+  assert.deepEqual(CHAPTERS[4].office, { work: 3, then: 'sync', into: 3 });
+  assert.deepEqual(CHAPTERS[5].office, { work: 2, beat: 1.5 });
+  // the staged tasks are asked for by name (they are not in lane D's round any more)
+  for (const n of [3, 4]) assert.ok(['sheet', 'sync'].includes(CHAPTERS[n].office.then));
+  assert.ok(CHAPTERS[3].office.into > CHAPTERS[4].office.into, 'the cells take a moment longer than the bar');
+  assert.ok(CHAPTERS[5].office.beat < 3, 'the morning comes a short beat after the last task');
 });
 
 test('a step may drag on for 25 s before its line breathes, longer for the steps that are long by nature', () => {

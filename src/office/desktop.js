@@ -3,8 +3,9 @@
 // createDesktop(game) -> desktop
 //   open() / close() / isOpen      show or hide the desktop (a DOM page fitted onto the monitor)
 //   nextTask(name?)                start the next useless task now (or the named one); work never runs out.
-//                                  Names: the round (inbox, sheet, files, restore, approve, sync, captcha) and
-//                                  the two errands, 'print' and 'shred', which only finishTask ends.
+//                                  Names: the round (desktop-words.js TASKS), the staged tasks, and the two
+//                                  errands, 'print' (a print dialog with a Print button) and 'shred', which
+//                                  only finishTask ends (src/office/errand.js does, in the room).
 //   finishTask(name?)              complete the current task from outside (an errand done in the room). With a
 //                                  name, only if that task is the one that is up. Returns whether it did.
 //   showBreak() / hideBreak()      the mandatory movement break: a system pop-up nobody can dismiss
@@ -31,6 +32,7 @@
 // 'island': what the screen is showing, for whoever draws its stand-in in the room), debug helpers.
 // Events: desktop:task {name, done, message?}, desktop:play {variant}, desktop:window {variant, open, bloomed?},
 //         desktop:closed {free}, desktop:break {open}, desktop:sync {below} (the Sync bar has passed zero),
+//         desktop:print {file} (Print was clicked in the print dialog: the job waits at the printer),
 //         desktop:opening {variant} (the moment an arrival's colour first shows: the story starts its music),
 //         desktop:screen {mode} (whenever screenMode changes, and once when the desktop is made),
 //         desktop:soak {seconds, u, v, variant, kind} (the moment an arrival's soak starts to move: its length
@@ -342,6 +344,7 @@ export function createDesktop(game) {
     round: rounds[name] || 0, stage: stageNow(), screen, toLocal, inputOK,
     play: sound,
     done: message => finishTask(name, message),
+    tell: (event, payload) => emit(event, payload),
   });
   function clearTask(animateOut) {
     if (!task) return;
@@ -941,7 +944,9 @@ export function createDesktop(game) {
     finishTask(name) { return name != null && !T.isTask(name) ? false : finishTask(name || null); },
     get isOpen() { return isOpen; },
     get covering() { return shown() && (overGame || free) && layerNow() === 'game'; },
-    get task() { return taskName ? { name: taskName, round: rounds[taskName] || 0 } : null; },
+    // the task on the computer: its name and round; done once it is finished (the next one is on its way);
+    // sent for the print dialog once Print was clicked (the job waits at the printer)
+    get task() { return taskName ? { name: taskName, round: rounds[taskName] || 0, done: taskDone, sent: !!(task && task.sent) } : null; },
     get gameWindow() { return gw.state; },
     get breakOpen() { return breakOpen; },
     get away() { return away(); },
@@ -961,6 +966,7 @@ export function createDesktop(game) {
     setQuad(q) { quadPin = q || null; lastQ = null; if (shown()) fit(true); },
     debug: {
       finishTask() { if (task && taskName) finishTask(taskName, 'debug'); },
+      finish() { if (task && taskName) finishTask(taskName, 'debug'); },   // the name docs/PHASE5.md uses
       pressPlay() { playBtn.click(); },
       get current() { return task; },
       get screen() { return screen; },
