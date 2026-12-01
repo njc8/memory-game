@@ -1,6 +1,6 @@
 # Story mode (v3)
 
-Status: direction from Nolan, with one note added after the first draft: the story must be finishable in 15 minutes.
+Status: direction from Nolan, with one note added after the first draft: the story should be finishable in roughly 15 minutes (a target, not a hard guarantee).
 The direction: a bigger, duller office you can walk around but never leave, a sentence or two of exposition, a far more supernatural arrival for Memory Game, and chapters where the next step is always obvious (including a fix for chapter 3, which asked you to build a house beside a house).
 Details designed by the orchestrator.
 Edit anything; the build follows this page.
@@ -20,9 +20,8 @@ Edit anything; the build follows this page.
 5. **Chapter 3 repairs the kid's old house** instead of building a shelter next to a perfectly good cabin.
    The cabin is now a ruin from the first minute, and the missing blocks are sketched in pencil for you to fill.
 6. **Chapter 4 gives you something to do in the night:** block the doorway, wait, and open it yourself in the morning.
-7. **The whole story fits in 15 minutes, always.**
-   A first-time player takes about 12.
-   Nobody can run over: when a step takes too long the island does it for you, the way memories skip (see Pacing).
+7. **The whole story runs about 15 minutes.**
+   That is a target to design and tune toward, not a timer the game enforces (see Pacing).
 
 ## The shape
 
@@ -280,10 +279,10 @@ You are standing next to the empty desk at golden hour, with everything the stor
 From here it is the whole game, free: the doodle notebook from v1 appears as "Things to do", and the computer on the desk, if you click it, just shows the inbox counting up quietly.
 You can walk away.
 
-## Pacing: 15 minutes, always
+## Pacing: about 15 minutes
 
-The story can be finished in 15 minutes by anyone, and a first-time player who follows the step line takes about 12.
-The ending never starts later than 14:00 on the story's clock, which stops only while the game is paused.
+A first-time player who follows the step line reaches the ending in roughly 12 to 15 minutes.
+That is a target to design and tune toward, not a timer the game enforces.
 
 | Part | Target |
 |---|---|
@@ -302,22 +301,18 @@ The ending never starts later than 14:00 on the story's clock, which stops only 
 
 Each target includes its own transitions (the arrival, the dive in, the thought, "Back to work.").
 
-### Keeping time
+### What keeps it moving
 
-- **Every step has an allowance.**
-  Past it, the help gets louder: the step line pulses and the crayon ring grows.
-- **Then the island does it for you, the way memories skip.**
-  The trunk comes apart in a burst of paint; the sketched blocks fill themselves in one by one; a wash of paint crosses the view and you are standing at the cave mouth.
-  It always reads as the island helping, never as you failing, and the chapter still ends with its thought.
-- **The allowances move with the clock.**
-  A player who is ahead gets more room to wander; one who is behind is carried sooner.
-  That is what guarantees the ending starts by 14:00 however the first chapters went.
 - **The office never waits on you.**
   An arrival comes on time whether or not you finished the task or took the walk.
 - **No long waits.**
   *Play* pulls you in after 15 seconds; the close button at the ending blooms by itself after 10.
-- **Dying costs nothing but the seconds it took.**
-  You wake in the yard, the chapter carries on, and the clock keeps running.
+- **Nothing is far.**
+  The tree, the coal boulder and the cave are each a short painted walk from where the chapter puts you.
+- **Help gets louder when a step drags.**
+  The step line pulses and the crayon ring grows.
+- **Dying costs only the seconds it took.**
+  You wake in the yard and the chapter carries on.
 
 Every chapter can be finished by someone who has never played a block game: the step line says what to do, the ring shows where, the path shows the way.
 
