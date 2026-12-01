@@ -24,7 +24,7 @@ import { shapeTerrain, fillTerrain } from './gen-terrain.js';
 import { carveCaves } from './gen-caves.js';
 import { placeOres } from './gen-ores.js';
 import { buildPlaces, placeYard } from './gen-places.js';
-import { furnishCabin, ruinHouse, placeMeadowDesk } from './gen-story.js';
+import { furnishCabin, ruinHouse, storyChests, placeMeadowDesk } from './gen-story.js';
 import { digMine, mineNote } from './gen-mine.js';
 import { growPlants } from './gen-plants.js';
 import { FLAT, fillFlat, digPond, plantFlat, placeFlatSpawn } from './gen-flat.js';
@@ -73,7 +73,7 @@ function createContext(world, seed) {
 
 // generate(world, seed, { mode }) builds the world for a launch mode:
 //   'story' (default): the island; story mode itself begins in the office (src/office), not here.
-//     -> { spawn, notes, cabin: {x0, z0, x1, z1}, house, yard, mine, meadowDesk, info }
+//     -> { spawn, notes, cabin: {x0, z0, x1, z1}, house, chests, yard, mine, meadowDesk, info }
 //     spawn   {x, y, z, yaw, pitch} the yard point, looking at the cabin (also world.spawn)
 //     notes   [{x, y, z, text, by}]: one, the words on the sign in the kid's mine (main.js writes it
 //             into world.notes)
@@ -86,6 +86,8 @@ function createContext(world, seed) {
 //               sketch [{x, y, z, id}]  the missing cells (air) and the block each one had; filled in,
 //                                   the four walls and the roof's lowest layer are whole
 //               inside {x0, y0, z0, x1, y1, z1}  the room's air, inclusive block coordinates
+//     chests  [{x, y, z, items: [item keys], once: true}] what the story's chests hold: the house's
+//             the kid's torch, the mine's the kid's diamond (main.js loads them into world.chests)
 //     yard    {x, y, z, yaw} a wake point on the yard, looking at the cabin
 //     mine    the kid's old mine (gen-mine.js), every position a block cell:
 //               entrance {x, y, z}  the doorway cut in the cave wall, at feet height (y is the floor + 1)
@@ -147,5 +149,5 @@ export function generate(world, seed, { mode = 'story' } = {}) {
   finish(spawn, 'island');
   const { cabin, house, mine, meadowDesk } = ctx.info.story;
   const notes = mine ? [mineNote(mine)] : [];
-  return { spawn, notes, cabin, house, yard, mine, meadowDesk, info: ctx.info };
+  return { spawn, notes, cabin, house, chests: storyChests(house, mine), yard, mine, meadowDesk, info: ctx.info };
 }

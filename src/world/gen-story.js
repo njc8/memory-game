@@ -65,7 +65,7 @@ const GRASS_FLOOR = [[-1, -1], [0, -1], [1, -1], [0, 1], [1, 1]];
 //   x0, z0, x1, z1   the footprint, walls included, inclusive block coordinates (the same as story.cabin)
 //   floorY           the height your feet are at on the floor (the floor's blocks are one below)
 //   door {x, y, z}   the doorway's lower cell, in the east wall
-//   chest {x, y, z}  the kid's chest
+//   chest {x, y, z}  the kid's chest (it holds the torch; see storyChests)
 //   sketch [{x, y, z, id}]  the missing cells, each air now, with the block it holds in the whole house
 //                    (planks, a log, roof bricks); filled in, the four walls and the roof's lowest layer are whole
 //   inside {x0, y0, z0, x1, y1, z1}  the room's air as inclusive block coordinates: within the walls, from
@@ -111,6 +111,15 @@ export function ruinHouse(ctx) {
     inside: { x0: X - 1, y0: hb + 1, z0: Z - 1, x1: X + 1, y1: hb + 3, z1: Z + 1 },
   };
   (ctx.info.story || (ctx.info.story = {})).house = house;
+}
+
+// What the story's two chests hold (lane K's world.chests; main.js loads them): the kid's torch in the
+// house, the kid's diamond in the mine. `once`: a thing taken from one of these leaves the chest.
+export function storyChests(house, mine) {
+  const chests = [];
+  if (house) chests.push({ ...house.chest, items: ['torch'], once: true });
+  if (mine) chests.push({ ...mine.chest, items: ['diamond'], once: true });
+  return chests;
 }
 
 // ---------------------------------------------------------------- the ending

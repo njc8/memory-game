@@ -1,5 +1,5 @@
 // Story mode's island: the paper block (kept: block ids never move), the kid's old house in ruins
-// (docs/STORY.md "The old house", docs/PHASE4.md lane W) and the yard point.
+// (docs/STORY.md "The old house", docs/PHASE4.md lane W), what the story's chests hold, and the yard point.
 // Run with `node --test 'tests/*.test.js'`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -117,9 +117,10 @@ test('story is the default mode and returns its places', () => {
   assert.ok(same, 'generate(world, seed) builds the story island');
   assert.deepEqual(res2.spawn, res.spawn);
   assert.deepEqual(res2.house, res.house, 'the same seed ruins the house the same way');
+  assert.deepEqual(res2.chests, res.chests);
   assert.deepEqual(res2.info.cabin, res.info.cabin, 'the same rubble and grass');
   assert.deepEqual(res.notes.map(n => n.text), ['DONT TELL ANYONE'], 'the one generated note is the kid\'s sign');
-  for (const k of ['spawn', 'cabin', 'house', 'yard', 'mine', 'meadowDesk']) assert.ok(res[k], 'returns ' + k);
+  for (const k of ['spawn', 'cabin', 'house', 'chests', 'yard', 'mine', 'meadowDesk']) assert.ok(res[k], 'returns ' + k);
   for (const k of ['desk', 'papers', 'flower']) assert.equal(res[k], undefined, 'no phase 2 prologue: ' + k);
   for (const k of ['x0', 'z0', 'x1', 'z1']) assert.equal(typeof res.cabin[k], 'number');
   assert.equal(res.info.mode, 'story');
@@ -128,6 +129,7 @@ test('story is the default mode and returns its places', () => {
   assert.throws(() => generate(new World(CONFIG.world, 1), 1, { mode: 'moon' }), /unknown world mode/);
   const flat = generate(new World(CONFIG.world, 5), 5, { mode: 'flat' });
   assert.equal(flat.house, undefined, 'the flat world has no old house');
+  assert.equal(flat.chests, undefined, 'and no filled chests');
 });
 
 eachSeed('places.house: the footprint, the floor, the doorway, the chest and the room', seed => {
@@ -324,6 +326,25 @@ eachSeed('the chest and the crafting table are inside, the chest where someone i
   let paper = 0;
   for (let i = 0; i < world.data.length; i++) if (world.data[i] === BLOCK.paper.id) paper++;
   assert.equal(paper, 0, 'seed ' + seed + ': no paper desk');
+});
+
+eachSeed('places.chests: the kid\'s torch in the house chest, the kid\'s diamond in the mine\'s, each there once', seed => {
+  const { world, res } = story(seed);
+  assert.deepEqual(res.chests, [
+    { x: res.house.chest.x, y: res.house.chest.y, z: res.house.chest.z, items: ['torch'], once: true },
+    { x: res.mine.chest.x, y: res.mine.chest.y, z: res.mine.chest.z, items: ['diamond'], once: true },
+  ]);
+  let chests = 0;
+  for (let i = 0; i < world.data.length; i++) if (world.data[i] === BLOCK.chest.id) chests++;
+  assert.equal(chests, 2, 'the island is generated with two chests, and both are filled');
+  for (const ch of res.chests) {
+    assert.equal(world.get(ch.x, ch.y, ch.z), BLOCK.chest.id);
+    for (const k of ch.items) assert.ok(items.has(k), 'an item: ' + k);
+    // what main.js does with them (lane K's world.chests)
+    const shelf = world.setChest(ch.x, ch.y, ch.z, ch.items, ch.once);
+    assert.deepEqual(shelf, { items: ch.items, once: true });
+  }
+  world.chests.clear();
 });
 
 eachSeed('the island\'s spawn is the yard point outside the house, looking at it', seed => {

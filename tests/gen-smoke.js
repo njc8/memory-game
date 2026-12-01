@@ -10,6 +10,7 @@ const out = {
   seed: game.seed, mode: info.mode, genMs: info.ms, phases: info.phases, spawn: s,
   house: house && { door: house.door, chest: house.chest, sketch: house.sketch.length, inside: house.inside },
   cabin: c && { table: c.table, rubble: c.rubble, grass: c.grass },
+  chests: game.places && game.places.chests,
 };
 const story = game.story;
 if (story && story.debug && story.debug.goto) story.debug.goto(6); else game.layer = 'game';
