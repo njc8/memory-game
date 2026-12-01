@@ -14,11 +14,12 @@
 // Two presentation numbers come from the behaviour code (lane E2 sets them on the entity):
 //   e.leap   0..1  the spider crouching before it jumps; at 1 it is in the air with its legs flung back
 //   e.swell  0..1  the blot swelling and trembling before it bursts
-// Unset, both creatures draw at rest.
+// Unset, both creatures draw at rest. 'entity:burst' {x, y, z} on the bus throws the blot's ink splash.
 import * as THREE from 'three';
 import { displayOut, makeOutlineMaterial, palette, GLSL_NOISE } from '../render/shared.js';
 import { MODELS } from './models.js';
 import { TYPES, WOOL_HEX } from './types.js';
+import { BLOCKS } from '../world/blocks.js';
 import { createParticles } from './particles.js';
 import { paintAround } from '../render/colour.js';
 
@@ -439,7 +440,10 @@ export function createView(game) {
   shadows.frustumCulled = false; shadows.count = 0; shadows.renderOrder = 1; shadows.name = 'entities:shadows';
   scene.add(shadows);
 
-  const particles = createParticles(scene, camera);
+  const solidAt = (x, y, z) => { const bl = BLOCKS[game.world.get(Math.floor(x), Math.floor(y), Math.floor(z))]; return !!(bl && bl.solid); };
+  const particles = createParticles(scene, camera, { solidAt });
+  // the blot bursting (lane E2 emits it): ink thrown outward, no light
+  game.bus.on('entity:burst', ev => { if (ev && Number.isFinite(ev.x) && Number.isFinite(ev.y) && Number.isFinite(ev.z)) particles.burst(ev.x, ev.y, ev.z); });
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eu = new THREE.Euler(0, 0, 0, 'YXZ');
   const around = paintAround(1);
