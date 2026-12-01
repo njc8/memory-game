@@ -1,0 +1,134 @@
+// The five arrivals by themselves (src/story/arrivals.js): each one played against a recording context, so
+// the choreography can be read as a list of calls. The director around them (the clock, the guards, the
+// stretches, Play) is tests/story-engine.test.js's.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ARRIVALS } from '../src/story/arrivals.js';
+import { CHAPTERS, STORY } from '../src/story/chapters.js';
+
+const SEAT = { x: 6, y: 2, z: 6, yaw: 0, pitch: -0.1 };
+const LANES = {
+  desktop: ['showGameWindow', 'hideGameWindow', 'dot', 'blackout', 'showBreak', 'hideBreak', 'nextTask', 'finishTask', 'setStage'],
+  cinema: ['look', 'lookAt', 'seat'],
+  props: ['blindsGlow', 'cupFlower', 'drips', 'lamp', 'dawn', 'lightsOut', 'lightsOn', 'blackout', 'monitors'],
+  haunt: ['bleed', 'pathTo', 'clearPath', 'live', 'leaves', 'pages', 'grass', 'sheep', 'fireflies', 'wallGlow', 'sunlight', 'rush', 'setStage'],
+  walker: ['sitDown', 'standUp', 'lock'],
+  audio: ['play'],
+  ui: ['say', 'showOpening'],
+  office: ['setStage'],
+};
+
+// A context like the director's, with nothing behind it: waits and tweens pass at once (their seconds are
+// added up), lane calls are recorded as ['lane.method', ...args] and resolve at once. `without` names lanes
+// that are not there at all.
+function context({ without = [], feet = null } = {}) {
+  const log = [], held = new Map(), near = [];
+  let waited = 0;
+  const rec = (...a) => { log.push(a); };
+  const lanes = {};
+  for (const [name, methods] of Object.entries(LANES)) {
+    if (without.includes(name)) { lanes[name] = null; continue; }
+    const o = name === 'office' ? { seat: { ...SEAT }, blinds: { x: 6, y: 3, z: 10 } } : {};
+    for (const m of methods) o[m] = (...a) => { rec(name + '.' + m, ...a); return Promise.resolve(); };
+    lanes[name] = o;
+  }
+  const get = name => () => lanes[name];
+  const c = {
+    STORY, state: { chapter: 1, step: 'window' }, bus: { emit() {}, on() { return () => {}; } },
+    cue: async (g, name, args = []) => { const o = g(); if (!o || typeof o[name] !== 'function') return false; await o[name](...args); return true; },
+    poke: (g, name, ...args) => { const o = g(); return o && typeof o[name] === 'function' ? o[name](...args) : undefined; },
+    wait: async seconds => { waited += seconds; },
+    tween: async (fn, from, to, seconds) => { fn(from); fn(to); },
+    hold: (key, undo) => { held.set(key, undo); },
+    release: key => { held.delete(key); },
+    putAway: key => { const u = held.get(key); if (u) { held.delete(key); u(); } },
+    office: get('office'), desktop: get('desktop'), cinema: get('cinema'), props: get('props'),
+    haunt: get('haunt'), walker: get('walker'), audio: get('audio'), ui: get('ui'),
+    standing: () => !!feet, feet: () => feet,
+    followPath: seconds => rec('followPath', seconds),
+    whenNearChair: (r, fn) => { rec('whenNearChair', r); near.push(fn); },
+  };
+  return {
+    c, log, held, lanes,
+    get waited() { return waited; },
+    names: () => log.map(a => a[0]),
+    of: name => log.filter(a => a[0] === name),
+    comeNear: () => { for (const fn of near.splice(0)) fn(); },
+    play: n => ARRIVALS[n](c, CHAPTERS[n].window),
+  };
+}
+const before = (k, a, b) => {
+  const n = k.names(), i = n.indexOf(a), j = n.indexOf(b);
+  assert.ok(i >= 0 && j > i, a + ' before ' + b + ': ' + n.join(' '));
+};
+
+test('there is an arrival for each chapter, and each opens the window lane D calls by its name', async () => {
+  assert.equal(ARRIVALS.length, 6);
+  assert.equal(ARRIVALS[0], null);
+  for (let n = 1; n <= 5; n++) {
+    const k = context();
+    await k.play(n);
+    assert.deepEqual(k.of('desktop.showGameWindow'), [['desktop.showGameWindow', CHAPTERS[n].window]], 'arrival ' + n);
+  }
+});
+
+test('arrival 1, the first colour: hush, the lights, a dot on every monitor, the bloom, the bleed, the path, the leaves', async () => {
+  const k = context({ feet: { x: 1.5, y: 1, z: 15.5 } });
+  k.c.hold('break', () => k.log.push(['the break is put away']));
+  await k.play(1);
+  const A = STORY.first;
+  assert.deepEqual(k.log, [
+    ['the break is put away'],
+    ['audio.play', 'office:hush', { seconds: A.hush }],
+    ['props.lightsOut', 4],
+    ['props.monitors', 'dot'],
+    ['desktop.dot', true],
+    ['props.monitors', 'off', { seconds: 2.5, order: 'far' }],
+    ['haunt.live', true],
+    ['desktop.showGameWindow', 'first'],
+    ['haunt.bleed', 3],
+    ['followPath', 3],
+    ['whenNearChair', 4],
+  ]);
+  // stillness first: nothing but the hush for a moment, and the whole thing is over in about a quarter of a minute
+  const total = k.waited + A.lightsOut + A.othersOff;
+  assert.ok(A.still >= 1, 'a full second of real silence');
+  assert.ok(total > 12 && total < 22, 'arrival 1 takes ' + total.toFixed(1) + ' s before Play');
+  // what it leaves up, for the director to put away: the live island; the dot has become the window
+  assert.deepEqual([...k.held.keys()], ['live']);
+  // leaves only once you are close; and they are put away with the scene
+  assert.equal(k.of('haunt.leaves').length, 0);
+  k.comeNear();
+  assert.deepEqual(k.of('haunt.leaves'), [['haunt.leaves', 1]]);
+  k.c.putAway('leaves');
+  assert.deepEqual(k.of('haunt.leaves').pop(), ['haunt.leaves', 0]);
+  k.c.putAway('live');
+  assert.deepEqual(k.of('haunt.live').pop(), ['haunt.live', false]);
+});
+
+test('arrival 1 cut off while the dot is up: the dot is put away', async () => {
+  const k = context();
+  let stop = null;
+  const waits = [];
+  k.c.wait = seconds => { waits.push(seconds); return waits.length === 2 ? new Promise((_, reject) => { stop = reject; }) : Promise.resolve(); };
+  const playing = k.play(1).catch(e => e);
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(k.of('desktop.dot'), [['desktop.dot', true]]);
+  assert.ok(k.held.has('dot'));
+  stop('cancelled');
+  assert.equal(await playing, 'cancelled');
+  k.c.putAway('dot');
+  assert.deepEqual(k.of('desktop.dot').pop(), ['desktop.dot', false]);
+  assert.equal(k.of('desktop.showGameWindow').length, 0);
+});
+
+test('every arrival plays with no haunt, no walker, no room, or nothing at all', async () => {
+  for (let n = 1; n <= 5; n++) {
+    for (const without of [['haunt'], ['walker'], ['props', 'office'], ['audio', 'ui'], Object.keys(LANES)]) {
+      const k = context({ without });
+      await k.play(n);
+      if (!without.includes('desktop')) assert.equal(k.of('desktop.showGameWindow').length, 1, 'arrival ' + n + ' without ' + without);
+      else assert.equal(k.log.filter(a => /\./.test(a[0])).length, 0);
+    }
+  }
+});

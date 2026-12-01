@@ -189,10 +189,20 @@ test('the chapter table matches docs/STORY.md, in plain words', () => {
     assert.ok(!s.includes('\u2014'), 'no em dash: ' + s);
     assert.ok(s.length <= 60, 'one short line: ' + s);
   }
-  // office stretches of 30 to 60 s; the first one is "halfway through the inbox" (its first task), and the
-  // one after the night is the window coming back by itself
-  for (const c of CHAPTERS.slice(1)) assert.ok(c.office.min < c.office.max && c.office.max <= 60, 'office ' + c.n);
-  for (const c of CHAPTERS.slice(2, 5)) assert.ok(c.office.min >= 30, 'office ' + c.n);
+});
+
+test('the office never waits on you: every stretch has a longest time, and the first has its break and its cooler', () => {
+  for (const c of CHAPTERS.slice(1)) assert.ok(c.office.max > 0 && c.office.max <= 60, 'office ' + c.n + ' ends by itself');
+  // stretch 1 (docs/PHASE4.md "S"): about 20 s in, the movement break; in the chair 25 s after it at the latest
+  const o = CHAPTERS[1].office;
+  assert.equal(o.breakAt, 20);
+  assert.equal(o.seated, 25);
+  assert.equal(o.reach, 'cooler');
+  assert.ok(o.max >= o.breakAt + o.seated, 'someone on their feet gets longer than someone who never stood');
+  assert.equal(STORY.reach, 2, 'within 2 m of the cooler');
+  // the opening and stretch 1 come to about 75 s (docs/STORY.md "Pacing"): the worst case is not far over it
+  const worst = STORY.opening.lines + STORY.opening.lights + STORY.opening.after + o.max;
+  assert.ok(worst < 75, 'the first colour starts within ' + worst.toFixed(1) + ' s');
 });
 
 test('nothing waits long: Play pulls you in after 15 s, the last close button blooms by itself after 10', () => {

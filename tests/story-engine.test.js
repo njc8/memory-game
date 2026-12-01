@@ -267,25 +267,116 @@ test('the opening waits with the game, and the debug hooks cut it short', async 
   assert.equal(calls(c, 'showOpening').length, 0);
 });
 
-test('the first window comes halfway through the inbox, or after 40 s of any work', async () => {
+test('stretch 1: twenty seconds in, the movement break; the first colour starts when you reach the cooler', async () => {
+  const s = setup();
+  await boot(s);
+  const t0 = s.story.debug.clock;
+  await run(s, CHAPTERS[1].office.breakAt - 0.5);
+  assert.equal(calls(s, 'showBreak').length, 0);
+  // the cooler before the break is only a cooler
+  use(s, 'cooler');
+  await run(s, 1);
+  assert.equal(calls(s, 'showBreak').length, 1, 'the break, ' + CHAPTERS[1].office.breakAt + ' s in');
+  assert.equal(step(s), 'office');
+  // up, and across the floor: not there yet
+  walkTo(s, { x: 4, z: 12 });
+  await run(s, 3);
+  assert.equal(step(s), 'office');
+  walkTo(s, { x: SPOTS.cooler.x + 1.2, z: SPOTS.cooler.z - 1.2 });      // within 2 m of the cooler
+  await run(s, 0.2);
+  assert.equal(step(s), 'window');
+  assert.ok(s.story.debug.clock - t0 < CHAPTERS[1].office.breakAt + 6);
+  assert.deepEqual(calls(s, 'hideBreak'), [['hideBreak']], 'the pop-up goes as the room does');
+
+  // using the cooler counts as being there, however the crosshair reached it
+  const u = setup();
+  await boot(u);
+  await run(u, CHAPTERS[1].office.breakAt + 0.5);
+  walkTo(u, { x: SPOTS.cooler.x + 2.4, z: SPOTS.cooler.z });           // just out of the 2 m, in reach of a click
+  await run(u, 0.5);
+  assert.equal(step(u), 'office');
+  use(u, 'cooler');
+  await run(u, 0.1);
+  assert.equal(step(u), 'window');
+  assert.equal(calls(u, 'say').pop()[1], 'Lukewarm.');
+});
+
+test('stretch 1 never waits on you: in the chair 25 s after the break, on your feet 60 s in at the latest', async () => {
+  const O = CHAPTERS[1].office;
+  // never stands up: it comes for you in the chair
   const a = setup();
   await boot(a);
   const a0 = a.story.debug.clock;
-  a.bus.emit('desktop:task', { name: 'Inbox (12)', done: false });
-  await until(a, () => step(a) === 'window', 30);
-  assert.ok(a.story.debug.clock - a0 >= CHAPTERS[1].office.min - 0.1 && a.story.debug.clock - a0 < CHAPTERS[1].office.max, 'early, in the inbox');
-  await run(a, 0.2);
-  assert.ok(a.rec.calls.some(c => c[0] === 'show' && c[1] === 'first'));
-  assert.ok(a.events.some(([n, e]) => n === 'story:music' && e.name === 'first-colour' && e.full === false));
-  assert.ok(a.rec.sounds.some(([n]) => n === 'story:first-colour'));
+  await run(a, O.breakAt + O.seated - 1);
+  assert.equal(step(a), 'office');
+  await run(a, 1.5);
+  assert.equal(step(a), 'window');
+  assert.ok(Math.abs(a.story.debug.clock - a0 - (O.breakAt + O.seated)) < 1);
+  await until(a, () => a.story.debug.arrived, 40);
+  await run(a, 0.1);
+  assert.equal(calls(a, 'pathTo').length, 0, 'no path for someone who never left the chair');
+  assert.deepEqual(calls(a, 'leaves'), [['leaves', 1]], 'the leaves come anyway');
+  assert.equal(calls(a, 'sitDown').length, 0);
 
+  // stands up, wanders, never goes near the cooler
   const b = setup();
   await boot(b);
-  b.bus.emit('desktop:task', { name: 'Archive the FINAL files', done: false });
-  await run(b, CHAPTERS[1].office.max - 1);
-  assert.equal(step(b), 'office', 'not while archiving');
-  await run(b, 1.2);
-  assert.equal(step(b), 'window');
+  await run(b, O.breakAt + 1);
+  walkTo(b, { x: 12, z: 8 });
+  await run(b, O.seated + 5);
+  assert.equal(step(b), 'office', 'you got up: it waits a little longer');
+  await until(b, () => step(b) === 'window', O.max);
+  assert.ok(b.story.debug.clock <= O.max + 12, 'by ' + O.max + ' s into the stretch');
+
+  // no walker at all, no break on the desktop: still on time
+  const c = setup({ walker: false });
+  delete c.game.desktop.showBreak;
+  await boot(c);
+  await until(c, () => step(c) === 'window', O.breakAt + O.seated + 1);
+});
+
+test('arrival 1, the first colour, on your feet at the cooler: every call in order', async () => {
+  const s = setup();
+  await boot(s);
+  await run(s, CHAPTERS[1].office.breakAt + 0.5);
+  const from = s.rec.calls.length;
+  walkTo(s, SPOTS.cooler);
+  await until(s, () => step(s) === 'window', 2);
+  assert.ok(!s.rec.sounds.some(([n]) => n === 'story:first-colour'), 'no music yet: stillness first');
+  await until(s, () => calls(s, 'show').length === 1, 30);
+  s.bus.emit('desktop:opening', { variant: 'first' });           // lane D: the colour first shows
+  assert.equal(s.rec.sounds.filter(([n]) => n === 'story:first-colour').length, 1, 'the lullaby starts as the colour shows');
+  await until(s, () => s.story.debug.arrived, 30);
+  const A = STORY.first;
+  assert.deepEqual(s.rec.sounds.find(([n]) => n === 'office:hush'), ['office:hush', { seconds: A.hush }]);
+  assert.ok(s.rec.sounds.findIndex(([n]) => n === 'office:hush') < s.rec.sounds.findIndex(([n]) => n === 'story:first-colour'));
+  const seq = s.rec.calls.slice(from).filter(c => !/setStage/.test(c[0]));
+  assert.deepEqual(seq, [
+    ['hideBreak'],
+    ['lightsOut', 4],
+    ['monitors', 'dot', undefined],
+    ['dot', true],
+    ['monitors', 'off', { seconds: 2.5, order: 'far' }],
+    ['live', true],
+    ['show', 'first'],
+    ['bleed', 3],
+    ['pathTo', { x: SPOTS.cooler.x, z: SPOTS.cooler.z }, 3],
+  ]);
+  assert.deepEqual(calls(s, 'haunt.setStage').pop(), ['haunt.setStage', 1, { instant: false }]);
+  // walk back: leaves once you are within 4 m of the chair, the path goes when you sit, then Play
+  assert.equal(calls(s, 'leaves').length, 0, 'not from across the room');
+  walkTo(s, { x: SEAT.x + 3, z: SEAT.z + 2 });
+  await run(s, 0.2);
+  assert.deepEqual(calls(s, 'leaves'), [['leaves', 1]]);
+  s.game.walker.posture = 'seated'; s.bus.emit('office:posture', { posture: 'seated' });
+  await run(s, 0.2);
+  assert.equal(calls(s, 'clearPath').length, 1);
+  s.bus.emit('desktop:play', {});
+  await until(s, () => step(s) === 'play', 30);
+  const n = s.names();
+  assert.ok(n.lastIndexOf('leaves') > n.indexOf('dolly'), 'the leaves stop once the island is all you see');
+  assert.deepEqual(calls(s, 'leaves').pop(), ['leaves', 0]);
+  assert.deepEqual(calls(s, 'live').pop(), ['live', false]);
 });
 
 test('before the spreadsheet paints itself, the spreadsheet is the task you are on', async () => {
@@ -758,7 +849,7 @@ test('Play while you are somehow still standing: seated first, and a walker that
   const s = setup({ never: ['sitDown'] });
   await boot(s);
   s.story.debug.office();
-  await until(s, () => step(s) === 'window' && calls(s, 'show').length === 1, 30);
+  await until(s, () => s.story.debug.arrived, 40);
   walkTo(s, { x: 9, z: 9 });
   await run(s, 0.2);
   s.story.debug.play();

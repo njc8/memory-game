@@ -233,6 +233,7 @@ export function createStory(game, places = game.places) {
     if (text) poke(ui, 'say', text, STORY.sayHold);
     if (e.kind === 'printer') poke(desktop, 'finishTask', 'print');
     else if (e.kind === 'shredder') poke(desktop, 'finishTask', 'shred');
+    reachedBy(e.kind);
   }
   // Back into the chair if you are on your feet (the walker glides the view there).
   async function sitYou() {
@@ -399,7 +400,10 @@ export function createStory(game, places = game.places) {
   }
 
   // ---------------------------------------------------------------- the office stretch
+  // Each stretch is a few numbers in chapters.js (CHAPTERS[n].office). The office never waits on you: every
+  // stretch has a longest time (`max`) after which its arrival starts anyway.
   let officeTime = 0, task = null, taskSince = 0, forceOffice = false, played = false, wantAt = 0;
+  let breakAt = -1, stood = false, reached = false;     // stretch 1: the break is up, you got up, you got there
   // The office as the arrivals so far have left it: the room (lane R), the computer (lane D) and what
   // crossed over from the island (lane H; `instant` when the story starts there, nothing to watch arrive).
   function stage(n, instant = false) {
@@ -414,6 +418,7 @@ export function createStory(game, places = game.places) {
     state.done = false;
     state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
     officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false; wantAt = 0;
+    breakAt = -1; stood = false; reached = false;
     flip('office');
     stage(ch - 1, true);
     if (standing()) poke(walker, 'sitDown');
@@ -431,16 +436,40 @@ export function createStory(game, places = game.places) {
     const o = state.step === 'office' && CHAPTERS[state.chapter] && CHAPTERS[state.chapter].office;
     if (o && o.want && o.want !== name && officeTime >= o.min * 0.4) wantAt = clock + STORY.wantAfter;
   }
+  // A place on the floor the stretch sends you to (lane R's office.spots): you are there within STORY.reach
+  // of it on your feet, or once you have used the thing that stands there.
+  const atSpot = name => {
+    if (reached) return true;
+    const f = feet(), O = office(), p = O && O.spots && O.spots[name];
+    return !!f && !!p && finite(p.x, p.z) && Math.hypot(f.x - p.x, f.z - p.z) <= STORY.reach;
+  };
+  function reachedBy(kind) {
+    const o = state.step === 'office' && CHAPTERS[state.chapter] && CHAPTERS[state.chapter].office;
+    if (o && o.reach === kind && breakAt >= 0) reached = true;
+  }
+  function arrivalDue(o) {
+    // stretch 1: at the cooler on your break; or in the chair, if you never got up for it
+    if (o.breakAt != null) return breakAt >= 0 && (atSpot(o.reach) || (!stood && officeTime - breakAt >= o.seated));
+    return officeTime >= o.min && taskReady(o);
+  }
   function updateOffice(dt) {
     officeTime += dt;
     const o = CHAPTERS[state.chapter].office;
+    // the mandatory movement break: a pop-up nobody can dismiss, and how the game teaches walking
+    if (o.breakAt != null && breakAt < 0 && officeTime >= o.breakAt) {
+      breakAt = officeTime; stood = standing(); reached = false;
+      poke(desktop, 'showBreak');
+      hold('break', () => poke(desktop, 'hideBreak'));
+    }
+    if (breakAt >= 0 && !stood && standing()) stood = true;
     if (wantAt && clock >= wantAt) { wantAt = 0; if (!task || !o.task || !o.task.test(task)) poke(desktop, 'nextTask', o.want); }
-    if (forceOffice || officeTime >= o.max || (officeTime >= o.min && taskReady(o))) startWindow(state.chapter);
+    if (forceOffice || officeTime >= o.max || arrivalDue(o)) startWindow(state.chapter);
   }
 
   // ---------------------------------------------------------------- the five ways the window comes back
+  let arrived = false;      // the arrival has played: the window is open and the story waits for Play
   function startWindow(ch) {
-    played = false; windowMusic = false;
+    played = false; windowMusic = false; arrived = false;
     setStep('window');
     hold('window', () => poke(desktop, 'hideGameWindow'));
     run(async () => {
@@ -460,6 +489,7 @@ export function createStory(game, places = game.places) {
   async function arrive(ch) {
     await ARRIVALS[ch](ctx, CHAPTERS[ch].window);
     windowAppears();
+    arrived = true;
   }
   // Play is yours to click, from the chair (the computer ignores you on your feet). While the window waits
   // and you are standing, the way back to the chair is painted; after STORY.autoPlay seconds the window
@@ -915,6 +945,7 @@ export function createStory(game, places = game.places) {
       },
       get route() { return route ? { key: route.key, ready: route.ready, length: route.path.length, i: route.i, targets: route.targets } : null; },
       get clock() { return clock; },
+      get arrived() { return state.step === 'window' && arrived; },   // the arrival has played; waiting for Play
       get shelter() { return shelterLit || shelter; },
     },
 

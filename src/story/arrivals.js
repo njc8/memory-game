@@ -9,17 +9,56 @@
 //   c.poke(get, name, ...args)        call it and carry on
 //   c.wait(seconds, pred?)            the story's own clock (it stops with the game)
 //   c.tween(fn, from, to, seconds)    fn(value) every frame, on the same clock
-//   c.office, c.desktop, c.cinema, c.props, c.audio    the lane getters (each may return nothing)
+//   c.office, c.desktop, c.cinema, c.props, c.haunt, c.walker, c.audio, c.ui
+//                                     the lane getters (each may return nothing)
+//   c.hold(key, undo)                 something is up that is not part of a stage; `undo` puts it away if the
+//                                     arrival is cut off. c.putAway(key) does it now, c.release(key) hands it on.
+//   c.standing(), c.feet()            are you on your feet, and where (null in the chair)
+//   c.followPath(seconds)             paint the way from the chair to your feet, and keep it while you stand
+//   c.whenNearChair(metres, fn)       fn once you are that close to your chair (at once if you never left it)
 //   c.state, c.bus, c.STORY
-// So nothing here can stall the story: every lane call is guarded, and every wait is the story's.
-// An arrival that is cancelled (a new scene takes over) rejects out of its next wait.
+// So nothing here can stall the story: every lane call is guarded, every wait is the story's, and none of
+// them waits on the player. An arrival made for someone standing somewhere plays just the same for someone
+// who never left the chair. An arrival that is cancelled rejects out of its next wait.
 
 const finite = (...v) => v.every(Number.isFinite);
 
-// 1. The first colour: an email with no subject, the screen dims, a painted window in the corner. Its tune is
-// the first sound that is not a keyboard (the director starts it as the window appears).
+// The island on your own screen, live (lane H renders it; lane D's window is transparent over it).
+function live(c) {
+  c.poke(c.haunt, 'live', true);
+  c.hold('live', () => c.poke(c.haunt, 'live', false));
+}
+
+// 1. The first colour. Stillness first: the hum cuts out and the lights die row by row toward your desk.
+// In the dark every monitor on the floor shows one dot of colour; they go dark again one by one until only
+// yours is left, and its dot blooms into a window on the island. The colour does not stop at the edge of the
+// screen: it runs over the desk and across the carpet to your feet, a painted path back to your chair, and
+// leaves drift out of the screen as you come close. The lullaby is the first sound that is not the office
+// (the director starts it as the colour first shows: desktop:opening).
 export async function firstColour(c, variant) {
-  await c.cue(c.desktop, 'showGameWindow', [variant], 6);
+  const A = c.STORY.first;
+  c.putAway('break');                                               // the pop-up goes with everything else
+  c.poke(c.audio, 'play', 'office:hush', { seconds: A.hush });
+  await c.wait(A.still);
+  await c.cue(c.props, 'lightsOut', [A.lightsOut], A.lightsOut);
+  c.poke(c.props, 'monitors', 'dot');
+  c.poke(c.desktop, 'dot', true);
+  c.hold('dot', () => c.poke(c.desktop, 'dot', false));
+  await c.wait(A.dots);
+  await c.cue(c.props, 'monitors', ['off', { seconds: A.othersOff, order: 'far' }], A.othersOff);
+  await c.wait(A.alone);
+  live(c);
+  const shown = c.cue(c.desktop, 'showGameWindow', [variant], A.bloom);
+  c.release('dot');                                                 // the window grows out of the dot
+  await c.wait(A.bleedAfter);
+  c.poke(c.haunt, 'bleed', A.bleed);
+  await c.wait(A.pathAfter);
+  c.followPath(A.path);
+  c.whenNearChair(A.leavesNear, () => {
+    c.poke(c.haunt, 'leaves', 1);
+    c.hold('leaves', () => c.poke(c.haunt, 'leaves', 0));
+  });
+  await shown;
 }
 
 // 2. Light at the blinds: the glow rises and the birds start, the head turns to look; meanwhile the window

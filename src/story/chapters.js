@@ -12,9 +12,11 @@ export const CHAPTERS = [
   {
     n: 1, gives: 'curiosity', window: 'first',
     goal: 'Punch a tree.', thought: '...huh.',
-    // "Halfway through the inbox, an email arrives with no subject." The inbox is the desktop's first task
-    // (12 emails, a newcomer reads one every second or so), so this stretch is the shortest.
-    office: { min: 10, max: 40, task: /inbox|mail|email|read/i, into: 6 },
+    // Seated at the inbox; `breakAt` seconds in, the mandatory movement break (lane D's pop-up: "Walk to the
+    // water cooler and back."). The first colour comes when you reach the cooler (office.spots[reach], or
+    // using it); if you never got up, `seated` seconds after the break appeared, in your chair; and whatever
+    // you do, `max` seconds into the stretch.
+    office: { breakAt: 20, seated: 25, reach: 'cooler', max: 60 },
     time: { t: 0.1 },
   },
   {
@@ -92,6 +94,21 @@ export const STORY = {
   meadow: { from: 3, to: 30, ahead: 9 },
   // where you stand after it: the chair is this far behind the desk's cell, the spot this far to its side
   chairBack: 1, aside: 1.6,
+  // arrival 1, the first colour (seconds, in order):
+  first: {
+    hush: 14,          // office:hush: the room tone and the fan stay cut this long (lane A)
+    still: 1.2,        // real silence, before the first row of lights goes
+    lightsOut: 4,      // lane R: the rows die one at a time toward your desk, the lamp last
+    dots: 1.6,         // every monitor on the floor shows its one dot this long
+    othersOff: 2.5,    // then the other eleven go dark one by one, the farthest first
+    alone: 0.9,        // only yours is left, this long, before its dot blooms
+    bloom: 6,          // the longest lane D's bloom into the window is waited for
+    bleedAfter: 1.8,   // this far into the bloom the colour runs out of the screen ...
+    bleed: 3,          // ... over the desk, down its legs and onto the carpet (lane H), taking this long
+    pathAfter: 1.4,    // then the painted path sets out from the chair toward your feet ...
+    path: 3,           // ... and reaches them this much later
+    leavesNear: 4,     // metres from your chair where leaves start to drift out of the screen
+  },
   // interruption 2: the blinds
   blindsRise: 2.6, blindsLook: 2.4,
   // interruption 3: the spreadsheet
@@ -118,6 +135,8 @@ export const STORY = {
   shelterCall: 12,
 
   // ---- story mode v3: the office floor (docs/STORY.md "The office", docs/PHASE4.md "S")
+  // you have walked to a thing (the cooler, the printer) within this many metres of its spot on the floor
+  reach: 2,
   // the opening (a fresh story only): the two lines on black are waited for no longer than `lines` (the page
   // takes about 3 s a line: src/ui/office-ui.js), then lane R's strip lights stutter on over `lights`, and
   // the computer wakes `after` that
