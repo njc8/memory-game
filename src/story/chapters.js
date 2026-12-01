@@ -138,8 +138,9 @@ export const STORY = {
   // coming back into the island for chapters 1 (resumed), 3 and 5: turned toward the way, looking a little down
   // at the ground it is painted on (chapter 5: this many steps along the old walk from its nearest step)
   aimPitch: -0.12, aimAhead: 8,
-  // chapter 5: you are in the old mine within this many blocks of its doorway, at the chest within this
-  mineNear: 9, chestNear: 4.5,
+  // chapter 5: you are at the old mine's doorway within mineNear blocks of it and no more than mineLevel above
+  // or below it (the meadow over the mine is not the doorway); at the chest within chestNear
+  mineNear: 9, mineLevel: 3, chestNear: 4.5,
   // the painted path
   path: {
     every: 0.25,                 // seconds between stamps

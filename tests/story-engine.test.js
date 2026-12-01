@@ -1762,3 +1762,91 @@ test('a save from the middle of the fight resumes chapter 4 with its strokes', a
   assert.equal(u.game.time.speed, 1);
   assert.deepEqual(u.story.toJSON().track.tally, { zombie: 0, skeleton: 0, spider: 0, blot: 3 }, 'the strokes stay in the save');
 });
+
+test('chapter 5, step by step: the colour to the cave, the rubble in the doorway, the old torches, the chest, the diamond', async () => {
+  const s = setup();
+  await boot(s);
+  afterTwo(s);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  await run(s, 0.2);
+  const st = s.story.state, facts = () => s.story.debug.facts;
+  assert.equal(st.goal, 'Go down into the cave and find something that shines.');
+  assert.equal(line(s), 'cave');
+  assert.equal(st.stepLine.text, 'Follow the colour to the cave.');
+  assert.deepEqual([st.ring, st.satchelRing, st.tallies], [null, null, null], 'the painted path leads; nothing is circled');
+  assert.deepEqual([facts().mineStage, facts().rubbleLeft], ['cave', 2]);
+  // walking the meadow over the mine is not being at its doorway
+  s.standAt(40.5, 82.5, G + 1 + STORY.mineLevel + 2);
+  await run(s, 0.1);
+  assert.equal(facts().mineStage, 'cave');
+  // at the doorway: it has fallen in
+  s.standAt(40.5, 81.5);
+  await run(s, 0.1);
+  assert.equal(line(s), 'rubble');
+  assert.match(st.stepLine.text, /blocked: hold your pickaxe, then hold left click on the rubble\.$/);
+  assert.deepEqual(ring(s), ['block', 40, G + 1, 84, 0], 'the lower block of rubble');
+  // with a block in hand, breaking needs something else: the ring stays on the rubble
+  s.hold('cobblestone');
+  await run(s, 0.1);
+  assert.equal(line(s), 'scroll');
+  assert.equal(st.stepLine.instead, 'rubble');
+  assert.deepEqual(ring(s), ['block', 40, G + 1, 84, 0]);
+  s.hold('wood_pickaxe');
+  assert.equal(s.game.authority.breakBlock('local', 40, G + 1, 84), true);
+  await run(s, 0.1);
+  assert.equal(line(s), 'rubble');
+  assert.equal(facts().rubbleLeft, 1);
+  assert.deepEqual(ring(s), ['block', 40, G + 2, 84, 0], 'the one that is left');
+  // walk off again: the line does not go back to "follow the colour"
+  s.standAt(70.5, 64.5);
+  await run(s, 0.1);
+  assert.equal(line(s), 'rubble');
+  s.standAt(40.5, 81.5);
+  assert.equal(s.game.authority.breakBlock('local', 40, G + 2, 84), true);
+  await run(s, 0.1);
+  assert.equal(line(s), 'torches');
+  assert.equal(st.stepLine.text, 'Follow the old torches down.');
+  assert.equal(st.ring, null);
+  // by the chest
+  s.standAt(40.5, 87.5);
+  await run(s, 0.1);
+  assert.equal(line(s), 'chest');
+  assert.equal(st.stepLine.text, 'Open the old chest: click it.');
+  assert.deepEqual(ring(s), ['block', MINE.chest.x, MINE.chest.y, MINE.chest.z, 0]);
+  s.openChest(MINE.chest);
+  await run(s, 0.1);
+  assert.equal(line(s), 'take');
+  assert.equal(st.stepLine.text, 'Take what is inside.');
+  assert.equal(st.satchelRing, 'diamond');
+  s.closeCard();
+  await run(s, 0.1);
+  assert.equal(line(s), 'chest', 'shut without it: open it again');
+  s.openChest(MINE.chest);
+  assert.equal(s.game.authority.chestTake('local', MINE.chest.x, MINE.chest.y, MINE.chest.z, 'diamond'), true);
+  s.closeCard();
+  await until(s, () => step(s) === 'thought', 1);
+  assert.deepEqual([st.stepLine, st.ring, st.satchelRing], [null, null, null]);
+  assert.equal(st.thought, '', 'no words in chapter 5');
+  assert.equal(calls(s, 'collect').length, 0, 'taken, not handed over');
+  // ... and broken afterwards the chest gives nothing more
+  assert.equal(s.game.authority.breakBlock('local', MINE.chest.x, MINE.chest.y, MINE.chest.z), true);
+  assert.equal(calls(s, 'collect').length, 0);
+  await until(s, () => step(s) === 'ending', STORY.wonder + 2);
+});
+
+test('the rubble still stands when you reach the chest some other way: the line says break it only until the chest is open', async () => {
+  const s = setup();
+  await boot(s);
+  afterTwo(s);
+  s.story.debug.goto(5);
+  await intoChapter(s);
+  s.standAt(41.5, 88.5);                                 // dug round the doorway
+  await run(s, 0.1);
+  assert.equal(s.story.debug.facts.mineStage, 'rubble', 'the doorway is still shut');
+  assert.equal(line(s), 'rubble');
+  s.openChest(MINE.chest);
+  await run(s, 0.1);
+  assert.equal(line(s), 'take', 'the chest is open: take what is inside');
+  assert.equal(s.story.state.satchelRing, 'diamond');
+});

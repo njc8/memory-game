@@ -586,6 +586,7 @@ export function createStory(game, places = game.places) {
     lookChests();
     if (ch === 3) { lookHouse(); setSketch(sketchOpen.length > 0); }      // the missing blocks sketch themselves in
     if (ch === 4) dawn.fromJSON(null);
+    if (ch === 5) { inMine = false; atChest = false; }
     setGoal(CHAPTERS[ch].goal);
   }
   function goalMet(ch, p) {
@@ -656,8 +657,31 @@ export function createStory(game, places = game.places) {
       f.swordHeld = !!held && held.endsWith('_sword');
       f.tallies = fightOn || tally.done ? tally.list() : undefined;
       f.fightDone = tally.done;
+    } else if (ch === 5) {
+      f.rubbleLeft = rubbleCells().length;
+      f.mineStage = mineStage(p, f.rubbleLeft);
+      f.chestOpen = chestOpenAt(P.mine && P.mine.chest);
+      f.diamondTaken = remembers('diamond');
     }
     return f;
+  }
+  // Chapter 5, how far the way has brought you (each stage, once reached, is kept): on the painted path to
+  // the cave; at the kid's doorway, which has fallen in (while any of its rubble still stands); along the old
+  // torches; by the chest. "At the doorway" is within STORY.mineNear of it and about level with it, so
+  // walking the meadow over the mine does not count.
+  let inMine = false, atChest = false;
+  const rubbleCells = () => {
+    const r = P.mine && P.mine.rubble;
+    return Array.isArray(r) ? r.filter(c => isCell(c) && BLOCKS[world.get(c.x, c.y, c.z)].solid) : [];
+  };
+  function mineStage(p, rubbleLeft) {
+    const m = P.mine, b = p.body.pos;
+    const near = (c, r) => isCell(c) && Math.hypot(b.x - c.x - 0.5, b.y - c.y, b.z - c.z - 0.5) <= r;
+    if (m && !atChest && near(m.chest, STORY.chestNear)) atChest = true;
+    if (m && !inMine && (atChest || (near(m.entrance, STORY.mineNear) && Math.abs(b.y - m.entrance.y) <= STORY.mineLevel))) inMine = true;
+    if (!inMine) return 'cave';
+    if (rubbleLeft > 0) return 'rubble';
+    return atChest ? 'chest' : 'torches';
   }
   // Lane K's card is showing this chest.
   const chestOpenAt = c => { const card = game.inventoryScreen; return isCell(c) && !!card && !!card.isChestOpen && sameCell(card.chestAt, c); };
@@ -672,6 +696,12 @@ export function createStory(game, places = game.places) {
       if (id === 'chest') return cellRing(h && h.chest, 'block');
       // where the torch goes: the middle of the room's floor
       if (id === 'place' && h && h.inside) { const b = h.inside; return { x: (b.x0 + b.x1 + 1) / 2, y: b.y0, z: (b.z0 + b.z1 + 1) / 2, kind: 'point', r: STORY.placeRing }; }
+    }
+    if (ch === 5) {
+      // the lowest block of rubble still in the doorway; then the kid's chest (nothing while the path or the
+      // torches lead the way)
+      if (id === 'rubble') return cellRing(rubbleCells().sort((a, b) => a.y - b.y)[0], 'block');
+      if (id === 'chest') return cellRing(P.mine && P.mine.chest, 'block');
     }
     return null;
   }
