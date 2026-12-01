@@ -12,47 +12,12 @@
 // No task takes the keys W, A, S, D or Space: at the desk those stand you up (lane C's walker).
 import { h } from '../ui/hud-dom.js';
 import * as T from './desktop-words.js';
-import { CHROME_SVG, CHECK_SVG, ICON_SVG, TILE_SVG, fileSvg, pixelColour } from './desktop-art.js';
+import { CHECK_SVG, ICON_SVG, TILE_SVG, fileSvg, pixelColour } from './desktop-art.js';
+import { breakable, wait, osWindow, chrome, shake, statusLine, localRect } from './desktop-kit.js';
 import { trackPress } from '../ui/press.js';
 
-// A file name that may wrap only after an underscore or before its extension (never mid-word).
-export function breakable(name) {
-  const f = document.createDocumentFragment();
-  String(name).split(/(?<=_)|(?=\.[a-z]+$)/i).forEach((part, i) => { if (i) f.append(document.createElement('wbr')); f.append(part); });
-  return f;
-}
-
-const wait = s => new Promise(r => setTimeout(r, s * 1000));
-
-// An ordinary window of the grey OS: a title bar (with buttons that do nothing) and a body. Sizes live in
-// office.css (one place for the page's layout); w and hgt are optional overrides.
-export function osWindow(cls, title, w, hgt) {
-  const body = h('div.dk-win-body');
-  const el = h('section.dk-win.' + cls, { role: 'dialog', 'aria-label': title },
-    h('header.dk-win-bar', null, h('span.dk-win-title', null, title), chrome()), body);
-  if (w) el.style.width = w + 'px';
-  if (hgt) el.style.height = hgt + 'px';
-  return { el, body };
-}
-export function chrome(closeEl) {
-  return h('span.dk-chrome', { 'aria-hidden': closeEl ? null : 'true' },
-    h('i.dk-cb', { html: CHROME_SVG.min }), h('i.dk-cb', { html: CHROME_SVG.max }), closeEl || h('i.dk-cb', { html: CHROME_SVG.close }));
-}
-const shake = el => { try { el.animate([{ transform: 'none' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(-2px)' }, { transform: 'none' }], { duration: 320, easing: 'ease-out' }); } catch (e) { /* no shake */ } };
-// A status line at the foot of a window that says one thing at a time.
-function statusLine() {
-  const el = h('div.dk-status', { role: 'status', 'aria-live': 'polite' });
-  let timer = 0;
-  return {
-    el,
-    say(text, { keep = false, kind = '' } = {}) {
-      clearTimeout(timer);
-      el.textContent = text; el.dataset.kind = kind;
-      if (!keep && text) timer = setTimeout(() => { el.textContent = ''; el.dataset.kind = ''; }, 2600);
-    },
-    stop() { clearTimeout(timer); },
-  };
-}
+// The grey OS's building blocks live in desktop-kit.js; desktop.js still reads these from here.
+export { breakable, osWindow, chrome, localRect };
 
 export function makeTask(name, ctx) {
   const make = {
@@ -465,11 +430,4 @@ function makeCaptcha(ctx) {
     deal();
   });
   return { el, get tiles() { return tiles; }, destroy() { status.stop(); } };
-}
-
-// The layout rectangle of `el` in page coordinates of `screen` (offsets ignore the fit transform).
-export function localRect(el, screen) {
-  let x = 0, y = 0, n = el;
-  while (n && n !== screen) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
-  return { x, y, w: el.offsetWidth, h: el.offsetHeight };
 }
