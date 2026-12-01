@@ -128,14 +128,21 @@ export async function dark(c, variant) {
   await drips;
 }
 
-// 5. The morning after the night comes to the office too: light through the blinds again, the birds, and the
-// window opens by itself once more.
+// 5. The morning. It is the morning after the night, in the office too: real sunlight comes through the
+// blinds and across the floor, the first warm light the room has had; birds; the sheep is asleep beside your
+// chair; every monitor on the floor shows the island, one after another, and the window opens on yours by
+// itself.
 export async function morning(c, variant) {
-  const S = c.STORY;
+  const A = c.STORY.morning;
+  live(c);
   c.poke(c.audio, 'play', 'story:birds');
-  await c.tween(v => c.poke(c.props, 'dawn', v), 0, 1, S.dawnRise);
-  await c.wait(S.dawnHold);
-  await c.cue(c.desktop, 'showGameWindow', [variant], 8);
+  c.poke(c.haunt, 'sheep', 'sleep');
+  const rise = c.tween(v => { c.poke(c.props, 'dawn', v); c.poke(c.haunt, 'sunlight', v); }, 0, 1, A.rise);
+  await c.wait(A.monitorsAfter);
+  await c.cue(c.props, 'monitors', ['island', { seconds: A.monitors }], A.monitors);
+  await rise;
+  await c.wait(A.hold);
+  await c.cue(c.desktop, 'showGameWindow', [variant], A.open);
 }
 
 // By chapter: ARRIVALS[n] opens chapter n's window.

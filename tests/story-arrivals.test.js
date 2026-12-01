@@ -221,6 +221,22 @@ test('arrival 4 cut off in the dark: the lights and the screen come back', async
   assert.equal(k.of('office.setStage').length, 0, 'the room keeps the stage it had');
 });
 
+test('arrival 5, the morning: sunlight with the dawn, birds, the sheep asleep, the island on every monitor, the window', async () => {
+  const k = context();
+  await k.play(5);
+  assert.deepEqual(k.log, [
+    ['haunt.live', true],                                  // the other monitors show lane H's live island
+    ['audio.play', 'story:birds'],
+    ['haunt.sheep', 'sleep'],
+    ['props.dawn', 0], ['haunt.sunlight', 0], ['props.dawn', 1], ['haunt.sunlight', 1],   // rising together
+    ['props.monitors', 'island', { seconds: 3 }],
+    ['desktop.showGameWindow', 'final'],
+  ]);
+  const A = STORY.morning;
+  assert.ok(A.monitorsAfter < A.rise, 'the screens start to turn while the light is still coming');
+  assert.ok(Math.max(A.rise, A.monitorsAfter + A.monitors) + A.hold < 8, 'a short arrival: the morning is 15 s all told');
+});
+
 test('every arrival plays with no haunt, no walker, no room, or nothing at all', async () => {
   for (let n = 1; n <= 5; n++) {
     for (const without of [['haunt'], ['walker'], ['props', 'office'], ['audio', 'ui'], Object.keys(LANES)]) {

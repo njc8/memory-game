@@ -137,8 +137,14 @@ export const STORY = {
     drips: 4,          // paint drips from the bottom of your screen onto the keys over this long
     open: 12,          // the longest lane D's window is waited for, from the bar's first step backwards
   },
-  // interruption 5: the morning comes through the blinds, then the window opens
-  dawnRise: 3, dawnHold: 1.2,
+  // arrival 5, the morning (seconds):
+  morning: {
+    rise: 3,           // sunlight through the blinds and across the floor, rising with the room's own dawn
+    monitorsAfter: 1.5, // this far into it the other monitors start to show the island ...
+    monitors: 3,       // ... one after another, over this long (lane R)
+    hold: 0.8,         // every screen on the floor shows the island this long before the window opens on yours
+    open: 8,           // the longest lane D's window is waited for
+  },
   // coming back into the island for chapters 1 (resumed), 3 and 5: turned toward the way, looking a little down
   // at the ground it is painted on (chapter 5: this many steps along the old walk from its nearest step)
   aimPitch: -0.12, aimAhead: 8,

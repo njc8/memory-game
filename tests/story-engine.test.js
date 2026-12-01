@@ -685,6 +685,10 @@ test('chapter 5 opens on the morning after the night: the light comes back throu
   s.story.debug.office();
   await until(s, () => s.rec.calls.some(c => c[0] === 'show' && c[1] === 'final'), 15);
   assert.equal(s.rec.dawn, 1, 'the blinds glow in full before the window opens');
+  assert.equal(s.rec.sunlight, 1, 'and real sunlight lies across the floor');
+  assert.deepEqual(calls(s, 'sheep'), [['sheep', 'sleep']]);
+  assert.deepEqual(calls(s, 'monitors'), [['monitors', 'island', { seconds: STORY.morning.monitors }]]);
+  assert.ok(s.names().indexOf('monitors') < s.names().lastIndexOf('show'), 'every screen shows the island before the window opens on yours');
   assert.equal(s.rec.sounds.filter(([n]) => n === 'story:birds').length, birds + 1);
   assert.ok(s.rec.sounds.some(([n]) => n === 'story:window'), 'a window with no opening event still has its notes');
 });
