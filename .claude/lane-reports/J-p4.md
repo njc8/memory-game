@@ -37,7 +37,7 @@ Every field is optional; a missing one reads as "not yet".
 | `swordHeld` | boolean | chapter 4: a sword is in hand |
 | `tallies` | `[{type, n, of}]` | chapter 4: `tally.list()` |
 | `fightDone` | boolean | chapter 4: `tally.done` |
-| `mineStage` | `'cave' \| 'torches' \| 'rubble' \| 'chest'` | chapter 5: on the painted path above ground; inside the cave where the torches lead down; at the fallen doorway; past it |
+| `mineStage` | `'cave' \| 'rubble' \| 'torches' \| 'chest'` | chapter 5, in the order you reach them: on the painted path above ground; in the cave at the mine's fallen doorway; through the doorway, where the torches lead down the tunnel; at the end of it, by the chest |
 | `rubbleLeft` | number | chapter 5: rubble blocks still in the doorway (0 when clear) |
 | `diamondTaken` | boolean | chapter 5: the diamond has left the mine's chest |
 
@@ -85,7 +85,9 @@ Keycap words the UI draws: a letter or word is a paper key (`'W'`, `'E'`, `'Esc'
 - **Tallies are SVG strokes in `var(--ink)`** with ten faint strokes already there, so "ten of each" reads before the first hit; a new stroke draws itself in; a full tally gets a crayon tick over its creature, which dims.
 - **Creatures at 28 px:** one bold shape each (arms held out; a skull over ribs with a bow; eight legs; a splat on stubs with drops flying off). Eyes and sockets are in the colour layer so they stay dark when the ink turns to chalk.
 - **`insideBox` uses whole cells, inclusive at both ends,** the convention of `places.house.inside` (lane W). A test holds the three checks against the generated house.
-- **Chapter 5's rubble step is decided by `rubbleLeft`, never by `mineStage`:** the chest stands right behind the rubble, so "near the chest" must not skip it.
+- **Chapter 5 runs cave, rubble, torches, chest, take** (the orchestrator's change: the rubble fills the doorway, which you reach before the tunnel's torches).
+  The rubble step is decided by `rubbleLeft` alone, never by `mineStage`: only the rubble being gone means the way in is open, so a stage that says you are further along does not skip it.
+  The cave step ends at stage `'rubble'` or later, the torches step at stage `'chest'`.
 
 ## Dead ends
 
@@ -108,15 +110,17 @@ Keycap words the UI draws: a letter or word is a paper key (`'W'`, `'E'`, `'Esc'
 
 ## Proof
 
-- Unit: `node --test 'tests/*.test.js'` 950 of 951 pass. The one failure is `tests/office-props.test.js` (lane R, being edited). Story tests: steps 14, fight 8, triggers 29.
+- Unit: `node --test 'tests/*.test.js'` 956 of 956 pass. Story tests: steps 14, fight 8, triggers 29.
   The step sentences are checked word for word against the chapter table of `docs/STORY.md`.
-- Smoke: `node tests/smoke.mjs --lane J4 --port 8417 --out /private/tmp/claude-501/gallery-J4/shots3 --eval tests/story-ui.eval.js`: 30 of 30 checks, no page errors, boot 594 ms, 61 fps.
+- Smoke: `node tests/smoke.mjs --lane J4 --port 8417 --out /private/tmp/claude-501/gallery-J4/shots4 --eval tests/story-ui.eval.js`: 30 of 30 checks, no page errors, boot 600 ms, 61 fps (run with the line read from `state.stepLine`).
 - Cost: `storyUi.update` median 0 ms, p95 0.1 ms, max 0.2 ms with the ring and the tallies showing, the same with the arrow, and with the view turning every frame (the bar is p95 0.2 ms).
-- Screenshots: `/private/tmp/claude-501/gallery-J4/shots3/`, `j-day-*` and `j-night-*` (01 step with an E key, 02 ring on the trunk, 03 scroll, 04 counting step and ring on an air cell, 05 tick, 06 slide, 07 ring on the chest, 08 arrow left / right / behind, 09 to 11 tallies at 0 / part way / full), plus by day 12 pulse, 13 a done step, 14 and 15 the step line above the satchel, 16 a point ring, 17 the struck goal and the thought.
+- Screenshots: `/private/tmp/claude-501/gallery-J4/shots4/`, `j-day-*` and `j-night-*` (01 step with an E key, 02 ring on the trunk, 03 scroll, 04 counting step and ring on an air cell, 05 tick, 06 slide, 07 ring on the chest, 08 arrow left / right / behind, 09 to 11 tallies at 0 / part way / full), plus by day 12 pulse, 13 a done step, 14 and 15 the step line above the satchel, 16 a point ring, 17 the struck goal and the thought.
 
 ## For the orchestrator (outside lane J)
 
-- **"Put the torch inside the house." needs the torch in hand.** If taking it from the chest does not leave it in hand, a newcomer will click with something else. Suggest lane S selects the torch's slot when `chest:taken` says the torch was taken (`authority.selectSlot`).
+- "Put the torch inside the house." needs the torch in hand.
+  Settled by the orchestrator's rule in `src/items/`: a thing you craft or take from a chest lands in your hand, and a thing you gather never lands in an empty hand.
+  So `holdsBlock` is true less often, and the "Scroll to something that is not a block." step stays for when it is.
 - **`nearTree` should have a little slack** (say true within 3.5 blocks, false beyond 5), or the line can flicker between "Walk to the tree." and "Hold left click on its trunk." at the boundary.
 - Chapter 3's goal in `src/story/chapters.js` still reads "Build a little shelter before dark, and light it."; the spec's is "Fix up the old house before dark, and light it."
 - `state.nudge` is still drawn (under the tallies) until lane S stops setting it.
