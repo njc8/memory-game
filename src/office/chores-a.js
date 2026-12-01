@@ -8,7 +8,9 @@
 // input, clicks with 'office:click', and calls ctx.done(message) exactly once. Each takes 10 to 20 seconds
 // and nothing in it can go wrong for long; ctx.round changes the details, never the length.
 import { h } from '../ui/hud-dom.js';
-import { osWindow, statusLine } from './desktop-kit.js';
+import { osWindow, statusLine, shake } from './desktop-kit.js';
+import { CHECK_SVG } from './desktop-art.js';
+import { trackPress } from '../ui/press.js';
 import * as A from './chores-a-words.js';
 
 export { TODO_A, CHORES_A_NAMES } from './chores-a-words.js';
@@ -151,6 +153,99 @@ function makeCalendar(ctx) {
   };
 }
 
+// ---------------------------------------------------------------- policy: scroll to the end, tick, accept
+// A long policy in a pane: 25 short clauses. The wheel scrolls it (the browser's own scrolling), and so does
+// the grey scrollbar beside it: drag the thumb, or click the track to page. The tick box refuses until the
+// end has been reached; once ticked, Accept finishes it. "Read n%" counts up as you go.
+function makePolicy(ctx) {
+  const { el, body } = osWindow('dk-a-policy', A.POLICY_TITLE);
+  const p = A.policyRound(ctx.round);
+  const read = h('span.dk-a-read');
+  const doc = h('div.dk-a-doc', null,
+    h('h2.dk-a-doc-title', null, p.title),
+    h('p.dk-a-doc-version', null, p.version),
+    h('ol.dk-a-clauses', null, ...p.clauses.map(c => h('li', null, c))),
+    h('p.dk-a-doc-end', null, 'End of policy.'));
+  const thumb = h('i.dk-a-thumb');
+  const track = h('div.dk-a-track', { 'aria-hidden': 'true' }, thumb);
+  const box = h('i.dk-a-box', { 'aria-hidden': 'true' });
+  const tick = h('button.dk-a-tick.is-off', { type: 'button', role: 'checkbox', 'aria-checked': 'false', 'aria-disabled': 'true' }, box, h('span', null, A.POLICY_TICK));
+  const accept = h('button.dk-btn.dk-a-policy-accept.is-off', { type: 'button', 'aria-disabled': 'true' }, A.POLICY_ACCEPT);
+  const foot = h('div.dk-a-policy-foot', null, tick, accept);
+  const status = statusLine();
+  body.append(h('div.dk-tools', null, h('strong.dk-a-policy-name', null, p.code), h('span.dk-hint', null, p.name), read),
+    h('div.dk-a-doc-wrap', null, doc, track), foot, status.el);
+  status.say(A.POLICY_HINT, { keep: true });
+
+  let reached = false, ticked = false, finished = false, drag = null, shownPct = -1;
+  const max = () => Math.max(1, doc.scrollHeight - doc.clientHeight);
+  // the thumb's size and place, and the percentage read, from where the pane is scrolled to
+  function draw() {
+    const th = track.clientHeight, sh = Math.max(1, doc.scrollHeight);
+    const hgt = Math.max(30, Math.round(th * doc.clientHeight / sh));
+    const k = Math.min(1, doc.scrollTop / max());
+    thumb.style.height = hgt + 'px';
+    thumb.style.transform = 'translateY(' + Math.round(k * (th - hgt)) + 'px)';
+    const pct = Math.round(k * 100);
+    if (pct !== shownPct) { shownPct = pct; read.textContent = A.policyRead(pct); }
+    if (!reached && doc.scrollTop >= max() - 3) {
+      reached = true;
+      tick.classList.remove('is-off'); tick.setAttribute('aria-disabled', 'false');
+      status.say(A.POLICY_END, { keep: true });
+    }
+  }
+  doc.addEventListener('scroll', draw, { passive: true });
+  // the first layout: the pane has its size only once the window is on the page
+  requestAnimationFrame(() => requestAnimationFrame(draw));
+
+  // drag the thumb: the pane follows the pointer, a pixel of track being a page's worth of pixels of text
+  thumb.addEventListener('pointerdown', e => {
+    if (drag || !ctx.inputOK() || e.button !== 0) return;
+    e.preventDefault();
+    ctx.play('office:click');
+    const y0 = ctx.toLocal(e.clientX, e.clientY).y, from = doc.scrollTop;
+    const scale = max() / Math.max(1, track.clientHeight - thumb.offsetHeight);
+    thumb.classList.add('is-held');
+    drag = trackPress(thumb, e, {
+      move: ev => { if (ctx.inputOK()) doc.scrollTop = from + (ctx.toLocal(ev.clientX, ev.clientY).y - y0) * scale; },
+      end: () => { drag = null; thumb.classList.remove('is-held'); },
+    });
+  });
+  // click the track above or below the thumb: a page up or down
+  track.addEventListener('pointerdown', e => {
+    if (e.target !== track || drag || !ctx.inputOK() || e.button !== 0) return;
+    ctx.play('office:click');
+    const r = thumb.getBoundingClientRect();
+    doc.scrollBy({ top: (e.clientY < r.top ? -1 : 1) * doc.clientHeight * 0.9, behavior: 'smooth' });
+  });
+  tick.addEventListener('click', () => {
+    if (!ctx.inputOK() || finished) return;
+    ctx.play('office:click');
+    if (!reached) { status.say(A.POLICY_TICK_NO, { kind: 'no' }); shake(tick); setTimeout(() => { if (!reached) status.say(A.POLICY_HINT, { keep: true }); }, 2400); return; }
+    ticked = !ticked;
+    tick.setAttribute('aria-checked', String(ticked));
+    box.innerHTML = ticked ? CHECK_SVG : '';
+    accept.classList.toggle('is-off', !ticked); accept.classList.toggle('is-main', ticked);
+    accept.setAttribute('aria-disabled', String(!ticked));
+  });
+  accept.addEventListener('click', () => {
+    if (!ctx.inputOK() || finished) return;
+    ctx.play('office:click');
+    if (!ticked) { status.say(reached ? A.POLICY_ACCEPT_NO : A.POLICY_TICK_NO, { kind: 'no' }); shake(accept); return; }
+    finished = true;
+    tick.classList.add('is-done');
+    status.say(A.POLICY_DONE, { keep: true });
+    ctx.done(A.POLICY_DONE);
+  });
+  return {
+    el, doc, thumb, track, tick, accept,
+    get reached() { return reached; },
+    get ticked() { return ticked; },
+    cancel() { if (drag) drag.cancel(); },
+    destroy() { status.stop(); },
+  };
+}
+
 // ---------------------------------------------------------------- placeholders until each chore lands
 function placeholder(ctx, name) {
   const { el, body } = osWindow('dk-chore-stub', A.TODO_A[name]);
@@ -163,6 +258,6 @@ function placeholder(ctx, name) {
 export const CHORES_A = {
   stamp: makeStamp,
   calendar: makeCalendar,
-  policy: ctx => placeholder(ctx, 'policy'),
+  policy: makePolicy,
   timesheet: ctx => placeholder(ctx, 'timesheet'),
 };

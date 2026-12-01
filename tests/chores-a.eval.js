@@ -124,5 +124,43 @@ await chore('calendar', async (t, el) => {
   return 6 * 0.8;         // reading each invitation, and looking across to see its block fill in on the week
 });
 
+// ---------------------------------------------------------------- policy
+// A press that is not part of the plain path (a probe of what refuses): real, but not counted.
+async function probe(el) { const c = centre(el); await input('move', c.x, c.y, 3); await input('down'); await sleep(35); await input('up'); pointer = c; await sleep(150); }
+await chore('policy', async (t, el) => {
+  await sleep(200);
+  const said = () => el.querySelector('.dk-status').textContent;
+  check('policy: the box starts disabled, and Accept too', t.tick.classList.contains('is-off') && t.accept.classList.contains('is-off') && /Scroll to the end/.test(said()), said());
+  await probe(t.tick);
+  check('policy: ticking before the end refuses, and says why', !t.ticked && said() === 'Scroll to the end of the policy first.', said());
+  // the track below the thumb pages down
+  const tr = t.track.getBoundingClientRect(), before = t.doc.scrollTop;
+  await input('move', tr.left + tr.width / 2, tr.bottom - 8, 3); await input('down'); await sleep(35); await input('up');
+  await sleep(600);
+  check('policy: a click on the track pages down', t.doc.scrollTop > before + 100, { before, after: t.doc.scrollTop });
+  // drag the thumb from where it is to the bottom of the track, a screenshot on the way
+  const max = t.doc.scrollHeight - t.doc.clientHeight;
+  const a = centre(t.thumb), endY = tr.bottom - 3;
+  moves.push(Math.hypot(a.x - pointer.x, a.y - pointer.y)); clicks++;
+  await input('move', a.x, a.y, 3); await input('down');
+  for (let i = 1; i <= 10; i++) { await input('move', a.x, a.y + (endY - a.y) * 0.5 * i / 10); await sleep(16); }
+  await sleep(250);
+  const half = t.doc.scrollTop;
+  await shot('a-policy-1-half');
+  for (let i = 1; i <= 10; i++) { await input('move', a.x + (i % 2), a.y + (endY - a.y) * (0.5 + 0.5 * i / 10) + 30); await sleep(16); }
+  await input('up');
+  pointer = { x: a.x, y: endY };
+  await sleep(300);
+  const pct = el.querySelector('.dk-a-read').textContent;
+  check('policy: dragging the thumb scrolls the pane, all the way to the end', half > before && t.doc.scrollTop >= max - 3 && t.reached && pct === 'Read 100%', { half, top: t.doc.scrollTop, max, pct });
+  check('policy: the end opens the box', !t.tick.classList.contains('is-off') && said() === 'You have reached the end of the policy.', said());
+  await click(t.tick, 'the tick box');
+  check('policy: the box is ticked, Accept is ready', t.ticked && t.accept.classList.contains('is-main'));
+  await click(t.accept, 'Accept');
+  // a first-timer scrolls with the wheel rather than dragging: about 100 px a notch, a notch every 0.2 s, plus
+  // a few seconds skimming the first clauses and noticing the box at the foot (no click for any of it)
+  return +(max / 100 * 0.2 + 3).toFixed(1);
+});
+
 S.update = keep;
 return { results, log };

@@ -135,3 +135,41 @@
 .dk-a-block.is-invite.is-accepted { border-style: solid; border-color: rgba(30, 34, 40, 0.14); color: var(--dk-strong); }
 .dk-a-block.is-invite.is-accepted::after { transform: scaleY(1); transition: transform 0.34s cubic-bezier(0.3, 0.7, 0.3, 1); }
 
+/* ---------------------------------------------------------------- policy: the pane, its scrollbar, the tick */
+.dk-a-policy { width: 470px; height: 420px; }
+.dk-a-policy-name { flex: none; font-size: 14px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-read { flex: none; min-width: 64px; text-align: right; font-size: 12.5px; font-weight: 600; color: var(--dk-text); font-variant-numeric: tabular-nums; }
+.dk-a-doc-wrap { position: relative; flex: 1; min-height: 0; background: #fff; }
+.dk-a-doc {
+  position: absolute; inset: 0 18px 0 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 14px 16px 18px 20px; scrollbar-width: none;
+  font-size: 12.5px; line-height: 1.42; color: var(--dk-text);
+}
+.dk-a-doc::-webkit-scrollbar { display: none; }
+.dk-a-doc-title { margin: 0; font-size: 15px; font-weight: 650; color: var(--dk-strong); }
+.dk-a-doc-version { margin: 2px 0 12px; font-size: 12px; color: var(--dk-quiet); }
+.dk-a-clauses { margin: 0; padding: 0 0 0 26px; display: grid; gap: 9px; }
+.dk-a-clauses li { padding-left: 4px; text-wrap: pretty; }
+.dk-a-clauses li::marker { color: var(--dk-quiet); font-variant-numeric: tabular-nums; }
+.dk-a-doc-end { margin: 16px 0 0; font-size: 12px; color: var(--dk-quiet); }
+/* the grey scrollbar, always there */
+.dk-a-track { position: absolute; top: 4px; right: 4px; bottom: 4px; width: 10px; border-radius: 99px; background: #e6e8eb; }
+.dk-a-thumb { position: absolute; left: 1px; right: 1px; top: 0; min-height: 30px; border-radius: 99px; background: #9fa4ab; transition: background-color 0.15s; touch-action: none; }
+.dk-a-thumb:hover, .dk-a-thumb.is-held { background: #7d828a; }
+/* the tick box and Accept */
+.dk-a-policy-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-top: 1px solid var(--dk-line); }
+.dk-a-tick {
+  -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; margin: 0; padding: 4px 6px 4px 2px;
+  display: flex; align-items: center; gap: 8px; border: 0; border-radius: 4px; background: none; text-align: left;
+  font: 500 13px/1.25 var(--dk-font); color: var(--dk-strong);
+}
+.dk-a-tick:hover { background: var(--dk-sel); }
+.dk-a-box { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border: 1.5px solid var(--dk-accent); border-radius: 3.5px; background: #fff; color: #fff; transition: background-color 0.12s; }
+.dk-a-box svg { width: 12px; height: 12px; }
+.dk-a-tick[aria-checked="true"] .dk-a-box { background: var(--dk-accent); }
+.dk-a-tick.is-off { color: var(--dk-faint); }
+.dk-a-tick.is-off:hover { background: none; }
+.dk-a-tick.is-off .dk-a-box { border-color: var(--dk-faint); background: #f1f2f4; }
+.dk-a-policy-accept { min-width: 72px; }
+.dk-a-tick.is-done { pointer-events: none; }
+
