@@ -94,7 +94,7 @@ test('dashes every metre with an arrowhead in place of every fourth, pointing th
   }
   // the hand's wobble stays close to the walk, and flat ground is drawn flat
   for (const s of strokes) for (const p of s.pts) {
-    assert.ok(Math.abs(p[2] - 10.5) <= TRAIL.wobble + TRAIL.spread + 1e-6);
+    assert.ok(Math.abs(p[2] - 10.5) <= TRAIL.wobble + Math.max(TRAIL.spread, TRAIL.skew / 2) + 1e-6);
     assert.ok(near(p[1], G + L));
   }
   assert.deepEqual(trailStrokes(line, 7), strokes, 'the same walk is drawn the same way every time');
@@ -125,8 +125,12 @@ test('the buffers: every stroke twice, the paper first and wider, the crayon ove
   for (let q = 0; q < B.quads; q++) assert.equal(B.kind[q * 4], q < half ? 0 : 1, 'quad ' + q);
   const width = q => Math.hypot(B.position[q * 12] - B.position[q * 12 + 3], B.position[q * 12 + 2] - B.position[q * 12 + 5]);
   assert.ok(near(width(0), TRAIL.halo, 1e-5) && near(width(half), TRAIL.width, 1e-5));
-  // across runs -1..1, along runs 0..the stroke's length
-  assert.ok(B.uv[1] === -1 && B.uv[4] === 1 && B.uv[0] === 0);
+  // across runs -1..1; along runs from half a width before the stroke to half a width after it (its
+  // rounded ends), and the quad reaches that far
+  assert.ok(B.uv[1] === -1 && B.uv[4] === 1);
+  assert.ok(near(B.uv[0], -TRAIL.halo / 2, 1e-6) && near(B.uv[half * 12], -TRAIL.width / 2, 1e-6));
+  const first = strokes[0].pts[0], q0 = [(B.position[0] + B.position[3]) / 2, (B.position[2] + B.position[5]) / 2];
+  assert.ok(near(Math.hypot(q0[0] - first[0], q0[1] - first[2]), TRAIL.halo / 2, 1e-5), 'the quad runs on past the stroke\'s start');
   for (let i = 0; i < B.index.length; i++) assert.ok(B.index[i] < B.quads * 4);
 });
 
@@ -134,4 +138,15 @@ test('the window: from just behind you to twenty metres ahead, never past the en
   assert.deepEqual(trailWindow(10, 100), [10 - TRAIL.behind, 30]);
   assert.deepEqual(trailWindow(90, 100), [90 - TRAIL.behind, 100]);
   assert.equal(TRAIL.ahead, 20);
+});
+
+test('a walk with a stretch left out: the pen lifts over the gap, nothing is drawn across it', () => {
+  const cells = [...east(8), ...Array.from({ length: 8 }, (_, i) => ({ x: 14 + i, y: G + 2, z: 10 }))];
+  const line = trailLine(cells);
+  const gap = line.pts.filter(p => p.gap);
+  assert.equal(gap.length, 1);
+  assert.ok(near(gap[0].x, 14.5) && !line.pts.some(p => p.rise), 'no climb drawn into the gap');
+  const before = line.pts[line.pts.indexOf(gap[0]) - 1];
+  for (const st of trailStrokes(line, 5)) for (const p of st.pts) assert.ok(p[0] <= before.x + 0.4 || p[0] >= gap[0].x - 0.4, 'a stroke across the gap at x ' + p[0]);
+  assert.ok(trailStrokes(line, 5).some(st => st.pts[0][0] > 14), 'it goes on after the gap');
 });

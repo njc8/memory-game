@@ -16,7 +16,13 @@
 //                metres), placed every frame from the camera's own matrices. Off screen or behind you, a
 //                crayon arrow at the edge of the view points the way to turn instead. Never both. Hidden
 //                while the satchel, a chest, the pause card or a thought is showing. It grows while the
-//                step pulses.
+//                step pulses. `min` (optional): the least radius in px, for a place that has to read from
+//                far off (the cave's mouth). `sight` (optional): circled only while nothing solid stands
+//                between your eye and it (leaves aside), so it never circles a hill or a wall in front of it.
+//   trail        {id, cells, end} (src/ui/story-trail.js): the walk the story leads you along, drawn as a
+//                crayon line on the ground for the next twenty metres ahead of you. While it shows, the edge
+//                arrow points at its next stretch (not at a far place behind a hill), and when that stretch
+//                is in view there is no arrow: the line itself is the way.
 //   tallies      [{type, n, of}]: the fight's four tallies under the step, five-bar gates in ink with a
 //                tiny crayon drawing of each creature; a full tally gets a crayon tick
 //   satchelRing  an item key or null, passed on to game.inventoryScreen.highlight when it changes
@@ -30,9 +36,13 @@
 //
 // Anything that is already so on the first frame it can be seen is a load from a save, drawn as it stands;
 // after that, changes animate. Cost: update() compares a few strings and flags, and with a ring showing
-// projects nine points and writes one transform; canvases are redrawn only while a tick or the goal's
-// strike is moving. The doodles are drawn once.
+// projects nine points and writes one transform (a trail adds where you are along it, one uniform and three
+// more points projected); canvases are redrawn only while a tick or the goal's strike is moving. The doodles
+// are drawn once.
+import * as THREE from 'three';
 import { h, uiRoot, play } from './hud-dom.js';
+import { createTrail } from './story-trail.js';
+import { BLOCKS } from '../world/blocks.js';
 import { ITEM_IDS, BOOK_TITLE } from './story-words.js';
 import {
   paintDoodle, paintBox, tickStroke, crayonStroke, grain, seedOf, PENCIL, RING_COLOUR,
@@ -59,7 +69,7 @@ const RING = {
   near: 0.12, edgeOut: 22, edgeIn: 60, pad: 1.24, extra: 7, min: 14, max: 0.44,
   boil: 0.22, loud: 1.2, breathe: 0.09,
   // where the arrow sits: clear of the controls panel, the goal and the hotbar
-  marginX: 300, marginTop: 118, marginBottom: 176, bob: 5, arrow: 1.5, arrowLoud: 1.85,
+  marginX: 340, marginTop: 118, marginBottom: 176, bob: 5, arrow: 1.5, arrowLoud: 1.85,
 };
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -184,6 +194,14 @@ export function createStoryUi(game) {
   const ringSvg = svgEl('svg', { class: 'st-ring', 'aria-hidden': 'true' }, loop, arrow);
   ringSvg.style.setProperty('--st-crayon', RING_COLOUR);
   ringSvg.style.display = 'none';
+
+  // ---------------------------------------------------------------- the crayon trail on the ground
+  // (the same red crayon as the ring, over the paper's own colour)
+  const paperRgb = (() => {
+    try { const v = getComputedStyle(document.documentElement).getPropertyValue('--paper-rgb').split(',').map(Number); if (v.length === 3 && v.every(Number.isFinite)) return v; } catch (e) { /* the default below */ }
+    return [245, 235, 219];
+  })();
+  const trail = createTrail(THREE, game, { colour: RING_COLOUR, paper: '#' + paperRgb.map(c => Math.round(c).toString(16).padStart(2, '0')).join('') });
 
   // ---------------------------------------------------------------- the thought
   const thought = h('p.st-thought', { hidden: true, role: 'status', 'aria-live': 'polite' });
@@ -483,7 +501,7 @@ export function createStoryUi(game) {
   }
 
   // ---------------------------------------------------------------- the ring and the arrow
-  const ring = { mode: '', variant: -1, t: 0, last: '', loud: false, side: 0 };
+  const ring = { mode: '', variant: -1, t: 0, last: '', loud: false, side: 0, trail: false };
   function ringMode(mode) {
     if (ring.mode === mode) return;
     ring.mode = mode; ring.last = '';
@@ -496,27 +514,61 @@ export function createStoryUi(game) {
     ring.last = transform;
     group.setAttribute('transform', transform);
   }
-  // Where the place is on screen, from the camera's matrices (three.js column-major arrays) and the view
-  // size cached on resize. Nothing here reads the DOM.
-  function moveRing(R, dt, loud) {
-    const cam = game.renderer && game.renderer.camera;
-    const V = cam && cam.matrixWorldInverse && cam.matrixWorldInverse.elements, P = cam && cam.projectionMatrix && cam.projectionMatrix.elements;
-    const cell = R.kind !== 'point';
-    const x = cell ? R.x + 0.5 : R.x, y = cell ? R.y + 0.5 : R.y, z = cell ? R.z + 0.5 : R.z;
-    if (!V || !P || !(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z))) { ringMode(''); return; }
-    ring.t += dt;
-    if (ring.loud !== loud) { ring.loud = loud; ringSvg.classList.toggle('is-loud', loud); }
-    // into the camera's space: +x right, +y up, the view down -z
+  // Where a place is on screen, from the camera's matrices (three.js column-major arrays) and the view
+  // size cached on resize. Nothing here reads the DOM. Fills `spot` and returns it.
+  const spot = { ex: 0, ey: 0, ez: 0, depth: 0, sx: 0, sy: 0, inView: false };
+  function look(V, P, x, y, z, margin) {
     const ex = V[0] * x + V[4] * y + V[8] * z + V[12], ey = V[1] * x + V[5] * y + V[9] * z + V[13], ez = V[2] * x + V[6] * y + V[10] * z + V[14];
     const depth = -ez, halfW = vw / 2, halfH = vh / 2;
-    let sx = 0, sy = 0, inView = false;
+    spot.ex = ex; spot.ey = ey; spot.ez = ez; spot.depth = depth; spot.inView = false;
     if (depth > RING.near) {
-      sx = halfW + ((P[0] * ex + P[8] * ez) / depth) * halfW;
-      sy = halfH - ((P[5] * ey + P[9] * ez) / depth) * halfH;
-      const m = ring.mode === 'arrow' ? RING.edgeIn : RING.edgeOut;
-      inView = sx >= m && sx <= vw - m && sy >= m && sy <= vh - m;
+      spot.sx = halfW + ((P[0] * ex + P[8] * ez) / depth) * halfW;
+      spot.sy = halfH - ((P[5] * ey + P[9] * ez) / depth) * halfH;
+      spot.inView = spot.sx >= margin && spot.sx <= vw - margin && spot.sy >= margin && spot.sy <= vh - margin;
     }
-    if (inView) {
+    return spot;
+  }
+  // A ring with `sight`: is there nothing solid (leaves aside) between the eye and its place? Looked along
+  // every third frame, a quarter metre at a time; it has to stay hidden (or seen) a quarter second before
+  // the answer changes, so walking past a trunk does not make it blink.
+  const sight = { clear: true, want: true, t: 0, frame: 0, key: '' };
+  function canSee(x, y, z, dt) {
+    const W = game.world, cam = game.renderer && game.renderer.camera;
+    if (!W || !cam || typeof W.get !== 'function') return true;
+    const key = x + ',' + y + ',' + z, fresh = key !== sight.key;
+    if (fresh) { sight.key = key; sight.frame = 0; }
+    if (sight.frame++ % 3 === 0) {
+      const o = cam.position, dx = x - o.x, dy = y - o.y, dz = z - o.z, n = Math.min(400, Math.ceil(Math.hypot(dx, dy, dz) / 0.25));
+      let clear = true;
+      for (let i = 2; i < n - 2 && clear; i++) {
+        const k = i / n, b = BLOCKS[W.get(Math.floor(o.x + dx * k), Math.floor(o.y + dy * k), Math.floor(o.z + dz * k))];
+        if (b && b.solid && b.opaque && b.sound !== 'leaf') clear = false;
+      }
+      sight.want = clear;
+      if (fresh) sight.clear = clear;              // a new place: as it is now, at once
+    }
+    if (sight.want === sight.clear) sight.t = 0;
+    else if ((sight.t += dt) >= 0.25) { sight.clear = sight.want; sight.t = 0; }
+    return sight.clear;
+  }
+  // R: the ring's place (or null); T: the trail's next stretch, a few points along it nearest first (or
+  // null). The ring when its place is in view; else, while a trail shows, nothing when any of those points
+  // is in view, and an arrow toward the middle one when none is; else an arrow toward the place.
+  function moveRing(R, T, dt, loud) {
+    const cam = game.renderer && game.renderer.camera;
+    const V = cam && cam.matrixWorldInverse && cam.matrixWorldInverse.elements, P = cam && cam.projectionMatrix && cam.projectionMatrix.elements;
+    const cell = !!R && R.kind !== 'point';
+    const x = R ? (cell ? R.x + 0.5 : R.x) : NaN, y = R ? (cell ? R.y + 0.5 : R.y) : NaN, z = R ? (cell ? R.z + 0.5 : R.z) : NaN;
+    const placed = Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z);
+    const along = Array.isArray(T) && T.length > 0 && T.every(q => q && Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z));
+    if (!V || !P || (!placed && !along)) { ringMode(''); return; }
+    ring.t += dt;
+    if (ring.loud !== loud) { ring.loud = loud; ringSvg.classList.toggle('is-loud', loud); }
+    const halfW = vw / 2, halfH = vh / 2;
+    const s = placed ? look(V, P, x, y, z, ring.mode === 'arrow' && !ring.trail ? RING.edgeIn : RING.edgeOut) : null;
+    if (s && R.sight && !canSee(x, y, z, dt)) s.inView = false;
+    if (s && s.inView) {
+      const { ex, ey, ez, depth, sx, sy } = s;
       // how big: a block's eight corners on screen, or r metres at that depth
       const focal = P[5] * halfH;
       let rx, ry, cx = sx, cy = sy;
@@ -536,8 +588,8 @@ export function createStoryUi(game) {
       }
       if (!boxed) rx = ry = ((cell ? 0.9 : Math.max(0.2, +R.r || 0.6)) * focal) / depth;
       const grow = loud ? RING.loud + (still() ? 0 : RING.breathe * Math.sin(ring.t * 3.7)) : 1;
-      const cap = Math.min(vw, vh) * RING.max;
-      rx = Math.max(RING.min, Math.min(cap, rx * grow)); ry = Math.max(RING.min, Math.min(cap, ry * grow));
+      const cap = Math.min(vw, vh) * RING.max, least = Math.max(RING.min, Math.min(cap, +R.min || 0));
+      rx = Math.max(least, Math.min(cap, rx * grow)); ry = Math.max(least, Math.min(cap, ry * grow));
       ringMode('ring');
       const v = still() ? 0 : Math.floor(ring.t / RING.boil) % loops.length;
       if (v !== ring.variant) {
@@ -548,6 +600,18 @@ export function createStoryUi(game) {
       place(loop, 'translate(' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ') scale(' + rx.toFixed(1) + ' ' + ry.toFixed(1) + ')');
       return;
     }
+    // Off screen with a trail showing: the arrow points at the trail's next stretch, and goes once that
+    // stretch is in view (the line on the ground is the way then).
+    let a = s;
+    if (along) {
+      const m = ring.mode === 'arrow' && ring.trail ? RING.edgeIn : RING.edgeOut;
+      for (let i = 0; i < T.length; i++) if (i !== T.length >> 1 && look(V, P, T[i].x, T[i].y, T[i].z, m).inView) { ring.trail = false; ringMode(''); return; }
+      const q = T[T.length >> 1];
+      a = look(V, P, q.x, q.y, q.z, m);
+      if (a.inView) { ring.trail = false; ringMode(''); return; }
+    }
+    ring.trail = along;
+    const { ex, ey, ez, depth, sx, sy } = a;
     // the way to turn: toward where it is on screen when it is ahead of you, else by how far round it is
     let dx, dy;
     if (depth > RING.near) { dx = sx - halfW; dy = sy - halfH; }
@@ -562,7 +626,7 @@ export function createStoryUi(game) {
     ring.side = dx < 0 ? -1 : 1;
     const len = Math.hypot(dx, dy);
     if (len < 1e-6) { dx = 1; dy = 0; } else { dx /= len; dy /= len; }
-    const mx = Math.min(RING.marginX, vw * 0.24), mt = Math.min(RING.marginTop, vh * 0.18), mb = Math.min(RING.marginBottom, vh * 0.24);
+    const mx = Math.min(RING.marginX, vw * 0.27), mt = Math.min(RING.marginTop, vh * 0.18), mb = Math.min(RING.marginBottom, vh * 0.24);
     const reach = Math.min(Math.abs(dx) > 1e-6 ? (halfW - mx) / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-6 ? (halfH - (dy < 0 ? mt : mb)) / Math.abs(dy) : Infinity);
     const bob = still() ? 0 : RING.bob * Math.sin(ring.t * 6.5) * (loud ? 1.6 : 1);
     ringMode('arrow');
@@ -585,7 +649,7 @@ export function createStoryUi(game) {
     reveal(nudge, false, false); shown.nudge = '';
     reveal(thought, false, false); shown.thought = '';
     book.hidden = true; book.classList.remove('is-in');
-    hideSteps(); setTallies(null, false); ringMode(''); setSatchelRing(null);
+    hideSteps(); setTallies(null, false); ringMode(''); setSatchelRing(null); trail.update(1, null, false);
   }
 
   function update(dt) {
@@ -624,9 +688,11 @@ export function createStoryUi(game) {
     setTallies(playing && !card && Array.isArray(st.tallies) && st.tallies.length ? st.tallies : null, animate);
     moveTallies(dt);
 
-    // the ring in the world, or the arrow that points to it
-    const R = st.ring;
-    if (R && inGame && mode === 'play' && !card && !st.thought) moveRing(R, dt, !!(line && line.pulse));
+    // the crayon trail on the ground; the ring in the world, or the arrow that points to it (or along the trail)
+    const free = inGame && mode === 'play' && !card && !st.thought;
+    trail.update(dt, st.trail || null, free);
+    const R = st.ring, T = trail.ahead;
+    if ((R || T) && free) moveRing(R, T, dt, !!(line && line.pulse));
     else ringMode('');
 
     setSatchelRing(inGame ? st.satchelRing : null);
@@ -665,7 +731,7 @@ export function createStoryUi(game) {
   }
 
   // ending: kept for the HUD's older check (it now hushes its goal line whenever the story has a chapter)
-  return { update, get el() { return book; }, get ending() { return false; } };
+  return { update, trail, get el() { return book; }, get ending() { return false; } };
 }
 
 // A page torn from a notebook: a ragged top edge, cut once with clip-path at its laid-out size.
