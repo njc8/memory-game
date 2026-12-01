@@ -5,6 +5,10 @@
 // sandboxed frame, or two real failures in a row) input switches to drag mode for the rest of the
 // session: drag with the left button to look, a still press is a held left button, a tap is a left
 // click, and right / middle buttons work as usual. Esc leaves drag mode's "lock" like it leaves a real one.
+//
+// main.js enables the input wherever the mouse is the view's: the island, and story mode's office while
+// you are on your feet (seated there, the real cursor works the computer and the input is off). Both a real
+// lock and drag mode come and go with that: requestLock() on standing up, releaseLock() on sitting down.
 
 const BUTTONS = ['left', 'middle', 'right'];
 const KEEP_FROM_PAGE = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
@@ -52,6 +56,9 @@ export function createInput(game, canvas) {
     requestLock,
     releaseLock,
     endFrame,
+    // True when requestLock() would ask the browser for a real pointer lock, which it only grants inside a
+    // user gesture. Drag mode and a pointer that is already locked need none.
+    get needsGesture() { return !input.drag && doc.pointerLockElement !== canvas && typeof canvas.requestPointerLock === 'function'; },
     get enabled() { return enabled; },
     set enabled(v) {
       v = !!v;
