@@ -8,7 +8,13 @@
 //   iAnim  walk phase, walk swing (rad), head yaw, head pitch (relative to the body)
 //   iMisc  dissolve 0..1, fleece 0..1, outline jitter seed, paint (1 near, 0 sketched far away)
 //   iDye   rgb dye colour (fleece, scarf, mittens), w noise seed
-//   iArm   arm/wing amount (lunge, flap, aim), sway phase, graze dip 0..1, unused
+//   iArm   arm/wing amount (lunge, flap, aim; the spider's crouch), sway phase, graze dip 0..1,
+//          the spider's legs flung back 0..1
+//
+// Two presentation numbers come from the behaviour code (lane E2 sets them on the entity):
+//   e.leap   0..1  the spider crouching before it jumps; at 1 it is in the air with its legs flung back
+//   e.swell  0..1  the blot swelling and trembling before it bursts
+// Unset, both creatures draw at rest.
 import * as THREE from 'three';
 import { displayOut, makeOutlineMaterial, palette, GLSL_NOISE } from '../render/shared.js';
 import { MODELS } from './models.js';
@@ -18,10 +24,11 @@ import { paintAround } from '../render/colour.js';
 
 // ------------------------------------------------------------------ textures
 function atlasTexture() {
+  // four tiles across, two down: tile t sits at column t % 4, row floor(t / 4)
   const S = 128, c = document.createElement('canvas');
-  c.width = c.height = S * 2;
+  c.width = S * 4; c.height = S * 2;
   const g = c.getContext('2d');
-  g.fillStyle = '#ffffff'; g.fillRect(0, 0, S * 2, S * 2);
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, S * 4, S * 2);
   let seed = 7;
   const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   // Draw fn(x, y) at every wrapped copy inside tile (tx, ty) so the tile repeats seamlessly.
@@ -52,7 +59,7 @@ function atlasTexture() {
   // 2: charcoal hatching and scribbles
   const hatches = [];
   for (let i = 0; i < 46; i++) hatches.push([R() * S, R() * S, R() < 0.5 ? 0.75 : -0.6 + R() * 0.3, 4 + Math.floor(R() * 5), 10 + R() * 18, 0.34 + R() * 0.36]);
-  tiled(0, 1, () => {
+  tiled(2, 0, () => {
     g.lineCap = 'round';
     for (const [x, y, ang, n, len, a] of hatches) {
       g.strokeStyle = 'rgba(38,32,28,' + a.toFixed(2) + ')';
@@ -64,12 +71,29 @@ function atlasTexture() {
     }
   });
   // 3: knit stitches
-  tiled(1, 1, () => {
+  tiled(3, 0, () => {
     g.lineWidth = 2;
     for (let y = 0; y < S; y += 8) for (let x = 0; x < S; x += 8) {
       g.strokeStyle = (x / 8 + y / 8) % 2 ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.2)';
       g.beginPath(); g.moveTo(x + 1, y + 1); g.lineTo(x + 4, y + 7); g.lineTo(x + 7, y + 1); g.stroke();
     }
+  });
+  // 4: an ink wash: dark pigment pooled on the paper, paler where it ran thin, a wet edge here and there
+  const pools = [], thin = [], edges = [];
+  for (let i = 0; i < 14; i++) pools.push([R() * S, R() * S, 14 + R() * 24, 0.22 + R() * 0.26]);
+  for (let i = 0; i < 9; i++) thin.push([R() * S, R() * S, 9 + R() * 17, 0.3 + R() * 0.3]);
+  for (let i = 0; i < 7; i++) edges.push([R() * S, R() * S, 10 + R() * 16, R() * 6.28]);
+  const blotch = (x, y, r, rgb, a) => {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(' + rgb + ',' + a.toFixed(3) + ')'); gr.addColorStop(0.55, 'rgba(' + rgb + ',' + (a * 0.7).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.283); g.fill();
+  };
+  g.fillStyle = 'rgba(30,26,40,0.5)'; g.fillRect(0, S, S, S);
+  tiled(0, 1, () => {
+    for (const [x, y, r, a] of pools) blotch(x, y, r, '18,15,26', a);
+    for (const [x, y, r, a] of thin) blotch(x, y, r, '255,250,240', a);
+    g.lineWidth = 1.4;
+    for (const [x, y, r, a] of edges) { g.strokeStyle = 'rgba(12,10,18,0.3)'; g.beginPath(); g.arc(x, y, r, a, a + 2.4); g.stroke(); }
   });
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -93,7 +117,7 @@ function buildModel(model) {
   const col = new THREE.Color(), off = new THREE.Vector3(), sgn = new THREE.Vector3(), nrm = new THREE.Vector3(), eul = new THREE.Euler();
   let k = 0;
   for (const b of model.boxes) {
-    const hs = [b.s[0] / 2, b.s[1] / 2, b.s[2] / 2];
+    const hs = [b.s[0] / 2, b.s[1] / 2, b.s[2] / 2], olw = b.olw ?? 1;
     if (b.rot) eul.set(b.rot[0], b.rot[1], b.rot[2]);
     col.set(b.col);
     const su0 = (k * 0.37) % 1, sv0 = (k * 0.61) % 1;
@@ -113,7 +137,7 @@ function buildModel(model) {
         B.pos.push(px, py, pz); B.nrm.push(nrm.x, nrm.y, nrm.z);
         B.uv.push(su0 + (su + 1) * hs[ui] * b.dens, sv0 + (sv + 1) * hs[vi] * b.dens);
         B.col.push(col.r, col.g, col.b); B.part.push(b.p); B.tile.push(b.tile); B.dye.push(b.dye);
-        if (b.ol) { O.pos.push(px, py, pz); O.nrm.push(nrm.x, nrm.y, nrm.z); O.off.push(sgn.x, sgn.y, sgn.z); O.part.push(b.p); }
+        if (b.ol) { O.pos.push(px, py, pz); O.nrm.push(nrm.x, nrm.y, nrm.z); O.off.push(sgn.x * olw, sgn.y * olw, sgn.z * olw); O.part.push(b.p); }
       }
       B.idx.push(bb, bb + 1, bb + 2, bb, bb + 2, bb + 3);
       if (b.ol) O.idx.push(ob, ob + 1, ob + 2, ob, ob + 2, ob + 3);
@@ -154,6 +178,9 @@ uniform float uJitter;
 #endif
 uniform vec3 uPivot[9];
 uniform float uArmMode;
+uniform float uLimp;
+uniform vec4 uGait;   // the spider: hip, foot (m from the middle line), stride, lift (m); stride 0 for everyone else
+uniform vec4 uLeap;   // the spider: body drop (m), knee (m from the middle line), hip height, fling (m)
 uniform vec3 uSun;
 varying vec4 vTint;
 varying vec4 vMisc;
@@ -179,11 +206,14 @@ vec3 eN = normal;
 int part = int(aPart + 0.5);
 mat3 R = mat3(1.0);
 bool turned = false;
+bool scuttles = uGait.z > 0.0;
 if (part == 1) {
   R = eRotY(iAnim.z) * eRotX(iAnim.w); turned = true;
+} else if (scuttles) {
+  // set below: a spider's legs slide their feet, they do not turn about a pivot
 } else if (part >= 2 && part <= 5) {
   float legOff = (part == 3 || part == 4) ? 3.14159 : 0.0;
-  R = eRotX(sin(iAnim.x + legOff) * iAnim.y); turned = true;
+  R = eRotX(sin(iAnim.x + legOff) * iAnim.y * (part == 3 ? 1.0 - uLimp : 1.0)); turned = true;
 } else if (part == 6 || part == 7) {
   float side = part == 6 ? 1.0 : -1.0;
   float swing = sin(iAnim.x + (part == 6 ? 3.14159 : 0.0)) * iAnim.y * 0.85;
@@ -197,6 +227,24 @@ if (turned) {
   vec3 pv = uPivot[part];
   transformed = R * (transformed - pv) + pv;
   eN = R * eN;
+}
+if (scuttles) {
+  // iArm.x: the crouch before a leap (the body sinks between knees that stay up); iArm.w: the jump itself
+  // (the legs flatten and trail behind). Legs weigh by how far along they are from hip (0) to foot (1).
+  if (part >= 2 && part <= 7) {
+    float along = abs(position.x) - uGait.x;
+    float reach = clamp(along / (uGait.y - uGait.x), 0.0, 1.0);
+    float ph = iAnim.x + ((part == 3 || part == 4 || part == 6) ? 3.14159 : 0.0);
+    float pace = iAnim.y * (1.0 - iArm.w) * reach;
+    transformed.z -= sin(ph) * uGait.z * pace;
+    transformed.y += max(0.0, cos(ph)) * uGait.w * pace;
+    float knee = clamp(along / (uLeap.y - uGait.x), 0.0, 1.0);
+    transformed.y -= uLeap.x * iArm.x * (1.0 - knee - 0.4 * knee * (1.0 - reach));
+    transformed.y = mix(transformed.y, uLeap.z + (transformed.y - uLeap.z) * 0.38, iArm.w);
+    transformed.z += uLeap.w * iArm.w * reach;
+  } else {
+    transformed.y -= uLeap.x * iArm.x;
+  }
 }
 if (part == 1) transformed += vec3(0.0, -0.34, -0.06) * iArm.z;
 if (part == 8) { float fl = mix(0.66, 1.0, iMisc.y); transformed = (transformed - uPivot[8]) * fl + uPivot[8]; }
@@ -229,7 +277,7 @@ const FRAG_MAIN = `
 #ifndef ENT_OUTLINE
   if (vDyeOn > 0.5) diffuseColor.rgb *= vDyeC;
   // canvas textures upload flipped (flipY), so tile row 0 of the canvas is the upper half in v
-  vec2 tuv = (vec2(mod(vTile, 2.0), 1.0 - floor(vTile * 0.5 + 0.01)) + 0.02 + fract(vUv2) * 0.96) * 0.5;
+  vec2 tuv = (vec2(mod(vTile, 4.0), 1.0 - floor(vTile * 0.25 + 0.01)) + 0.02 + fract(vUv2) * 0.96) * vec2(0.25, 0.5);
   diffuseColor.rgb *= texture2D(uAtlas, tuv).rgb;
   diffuseColor.rgb *= 0.9 + 0.16 * mNoise(vObj * 3.7);
   diffuseColor.rgb *= vShade;
@@ -263,9 +311,14 @@ if (vMisc.x > 0.001 && mFbm(vObj * 3.1) < vMisc.x * 1.25 - 0.12) discard;
 `;
 
 // ------------------------------------------------------------------ the view
-const CAPACITY = { sheep: 32, pig: 24, cow: 24, chicken: 24, zombie: 16, skeleton: 16, player: 8, arrow: 32 };
-const STRIDE = { sheep: 1.5, pig: 1.2, cow: 1.9, chicken: 0.55, zombie: 1.5, skeleton: 1.7, player: 2.1 };
-const SWING = { sheep: 0.6, pig: 0.6, cow: 0.5, chicken: 0.9, zombie: 0.45, skeleton: 0.6, player: 0.7 };
+// The fight has many monsters at once, so each kind starts with room for 24 (a batch doubles when it fills).
+const CAPACITY = { sheep: 32, pig: 24, cow: 24, chicken: 24, zombie: 24, skeleton: 24, spider: 24, blot: 24, player: 8, arrow: 48 };
+// STRIDE: metres walked per turn of the walk cycle. SWING: how far the legs swing at full pace (radians;
+// for the spider, the share of its gait's stride and lift).
+const STRIDE = { sheep: 1.5, pig: 1.2, cow: 1.9, chicken: 0.55, zombie: 1.5, skeleton: 1.7, spider: 0.9, blot: 0.8, player: 2.1 };
+const SWING = { sheep: 0.6, pig: 0.6, cow: 0.5, chicken: 0.9, zombie: 0.45, skeleton: 0.6, spider: 1, blot: 0.7, player: 0.7 };
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const INST = ['iTint', 'iAnim', 'iMisc', 'iDye', 'iArm'];
 
 export function createView(game) {
@@ -283,11 +336,14 @@ export function createView(game) {
   function uniformsFor(model, outline) {
     const piv = [];
     for (let i = 0; i < 9; i++) { const p = model.pivots[i] || [0, 0, 0]; piv.push(new THREE.Vector3(p[0], p[1], p[2])); }
+    const g = model.gait;
     return {
       ...shared,
-      uPivot: { value: piv }, uArmMode: { value: model.armMode },
+      uPivot: { value: piv }, uArmMode: { value: model.armMode }, uLimp: { value: model.limp || 0 },
+      uGait: { value: g ? new THREE.Vector4(g.hip, g.foot, g.stride, g.lift) : new THREE.Vector4(0, 1, 0, 0) },
+      uLeap: { value: g ? new THREE.Vector4(g.drop, g.knee, g.hipY, g.fling) : new THREE.Vector4(0, 1, 0, 0) },
       uCharcoal: { value: outline ? model.charcoal * 0.9 : 0 },
-      uThick: { value: model.outline }, uJitter: { value: model.charcoal ? 1.5 : 0.6 },
+      uThick: { value: model.outline }, uJitter: { value: model.jitter ?? (model.charcoal ? 1.5 : 0.6) },
     };
   }
   function inject(sh, U, outline) {
@@ -435,6 +491,19 @@ export function createView(game) {
       const want = e.shorn > 0 ? 0 : 1;
       L.fleece += (want - L.fleece) * (1 - Math.exp(-dt * (want < L.fleece ? 12 : 0.8)));
     }
+    const M = MODELS[e.type];
+    if (M.gait) {
+      // the spider: it sinks as e.leap rises, and from the jump on (or whenever it is in the air) its legs trail
+      const leap = clamp01(e.leap || 0), jump = smooth(0.88, 1, leap);
+      const kl = 1 - Math.exp(-dt * 22);
+      L.arm += (smooth(0, 0.75, leap) * (1 - jump) - L.arm) * kl;
+      L.fling += (Math.max(jump, onFoot ? 0 : 0.8) - L.fling) * kl;
+    }
+    if (M.swell) {
+      // the blot: it trembles faster and faster as e.swell nears 1
+      L.swell += (clamp01(e.swell || 0) - L.swell) * (1 - Math.exp(-dt * 18));
+      L.tremble = (L.tremble + dt * (8 + 60 * L.swell * L.swell)) % 6283.19;
+    }
     if (T.kind === 'monster') {
       L.jitT -= dt;
       if (L.jitT <= 0) { L.jitT = 0.09 + Math.random() * 0.08; L.jit = Math.random() * 50; }
@@ -450,7 +519,7 @@ export function createView(game) {
       e.look = {
         phase: Math.random() * 6, speed: 0, amp: 0, headYaw: 0, headPitch: 0, dip: 0, arm: 0, sway: 0,
         fleece: 1, jit: Math.random() * 50, jitT: 0, seed: Math.random(), lastX: e.body.pos.x, lastZ: e.body.pos.z,
-        light: [1, 1, 1], ground: e.body.pos.y, paint: 1,
+        light: [1, 1, 1], ground: e.body.pos.y, paint: 1, fling: 0, swell: 0, tremble: Math.random() * 6,
       };
     },
 
@@ -476,33 +545,53 @@ export function createView(game) {
         const i = b.n++, L = e.look, p = e.body.pos;
 
         // matrix: position (+ tremble while dissolving), yaw, tilt, breathing, death shrink
-        let x = p.x, y = p.y, z = p.z, s = 1, sy = 1;
+        const M = b.model, walk = Math.min(1, L.amp / (SWING[e.type] || 0.6));
+        let x = p.x, y = p.y, z = p.z, s = 1, sy = 1, sw = 1, roll = 0, step = L.phase, fleece = L.fleece;
+        let pitch = e.type === 'arrow' ? e.pitch || 0 : -0.12 * L.dip;
         const diss = e.dissolve || 0;
         if (diss > 0) { const j = 0.03 + diss * 0.05; x += (Math.random() - 0.5) * j; z += (Math.random() - 0.5) * j; y += (Math.random() - 0.5) * j * 0.5; s = 1 - diss * 0.25; }
         if (e.dying) { const f = Math.min(1, e.dieT / 0.22); s = 1 - f * 0.9; sy = 1 + f * 0.25; }
         if (e.type !== 'arrow') sy *= 1 + 0.015 * Math.sin(now * 2.2 + L.seed * 9);
-        eu.set(e.type === 'arrow' ? e.pitch || 0 : -0.12 * L.dip, e.yaw, 0);
+        if (M.limp) {
+          // an uneven shuffle: one half of the step is quick and the other slow, and the body rocks over the good leg
+          step = L.phase + 0.45 * Math.sin(L.phase);
+          roll = (M.lurch || 0) * walk * Math.sin(step);
+          pitch += 0.04 * walk * Math.sin(step * 2);
+        }
+        if (M.wobble) {
+          const wob = M.wobble * (walk * Math.sin(L.phase * 2) + 0.35 * Math.sin(now * 2.6 + L.seed * 9));
+          sy *= 1 + wob; sw = 1 - wob * 0.6;
+          roll = 1.3 * M.wobble * walk * Math.sin(L.phase);
+        }
+        if (M.swell) {
+          const sv = L.swell;
+          if (sv > 0.01) { const a = 0.008 + 0.03 * sv; x += a * Math.sin(L.tremble); z += a * Math.cos(L.tremble * 1.31); }
+          // part 8 scales as mix(0.66, 1, iMisc.y), so a value above 1 swells it
+          fleece = 1 + ((M.swell - 1) * sv + 0.045 * sv * Math.sin(L.tremble * 2.3)) / 0.34;
+        }
+        if (M.gait) pitch += 0.26 * L.fling - 0.07 * L.arm;
+        eu.set(pitch, e.yaw, roll);
         q.setFromEuler(eu);
-        v3.set(x, y, z); sc.set(s, s * sy, s);
+        v3.set(x, y, z); sc.set(s * sw, s * sy, s * sw);
         m4.compose(v3, q, sc);
         b.body.setMatrixAt(i, m4);
 
         const A = b.attrs, o = i * 4;
         const flash = Math.max(0, 1 - (now - (e.hurtTime ?? -9)) / 0.3);
         A.iTint.array[o] = L.light[0]; A.iTint.array[o + 1] = L.light[1]; A.iTint.array[o + 2] = L.light[2]; A.iTint.array[o + 3] = flash;
-        A.iAnim.array[o] = L.phase; A.iAnim.array[o + 1] = L.amp; A.iAnim.array[o + 2] = L.headYaw; A.iAnim.array[o + 3] = L.headPitch;
+        A.iAnim.array[o] = step; A.iAnim.array[o + 1] = L.amp; A.iAnim.array[o + 2] = L.headYaw; A.iAnim.array[o + 3] = L.headPitch;
         const dist = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z), rk = around.radius;
         let paint = around.strength * (1 - Math.min(1, Math.max(0, (dist - 34 * rk) / (30 * rk))));
         if (memAt && paint < 1) paint = Math.max(paint, memAt(p.x, p.z));
-        A.iMisc.array[o] = diss; A.iMisc.array[o + 1] = L.fleece; A.iMisc.array[o + 2] = L.jit; A.iMisc.array[o + 3] = paint;
+        A.iMisc.array[o] = diss; A.iMisc.array[o + 1] = fleece; A.iMisc.array[o + 2] = L.jit; A.iMisc.array[o + 3] = paint;
         dye.copy(dyeOf(e.type === 'sheep' ? WOOL_HEX[e.wool] || '#ffffff' : e.type === 'player' ? e.scarf || '#c4574a' : '#ffffff'));
         A.iDye.array[o] = dye.r; A.iDye.array[o + 1] = dye.g; A.iDye.array[o + 2] = dye.b; A.iDye.array[o + 3] = L.seed;
-        A.iArm.array[o] = L.arm; A.iArm.array[o + 1] = L.sway; A.iArm.array[o + 2] = L.dip; A.iArm.array[o + 3] = 0;
+        A.iArm.array[o] = L.arm; A.iArm.array[o + 1] = L.sway; A.iArm.array[o + 2] = L.dip; A.iArm.array[o + 3] = L.fling;
 
         // blob shadow
         if (e.type !== 'arrow' && ns < shadowCap) {
           const above = Math.max(0, p.y - L.ground);
-          const r = (e.body.hw * 3.1 + 0.15) * Math.max(0.25, 1 - above / 4) * s * (1 - diss * 0.6);
+          const r = (e.body.hw * 3.1 + 0.15) * Math.max(0.25, 1 - above / 4) * s * (1 - diss * 0.6) * (M.swell ? 1 + (M.swell - 1) * L.swell : 1);
           v3.set(p.x, L.ground + 0.03, p.z); q.identity(); sc.set(r, 1, r * (e.type === 'chicken' ? 1 : 1.25));
           eu.set(0, e.yaw, 0); q.setFromEuler(eu);
           m4.compose(v3, q, sc);
