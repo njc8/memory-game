@@ -210,6 +210,25 @@ test('leanBack: from the screen into the chair, the chair pushed back past its r
   assert.ok(near(cam.position.z, s.z), 'no pull out by itself after it');
 });
 
+test('seat() in the chair already at its rest view is no move: nothing waits on the camera', async () => {
+  const game = makeGame({ layer: 'game' }), cin = createCinema(game);
+  flip(game, 'office');
+  cin.leanBack(1.8);
+  run(cin, 2);
+  assert.ok(!cin.active);
+  let ok = false;
+  cin.seat().then(() => { ok = true; });
+  assert.ok(!cin.active, 'not a move');
+  await Promise.resolve();
+  assert.ok(ok);
+  // turned away from the rest view (a drag), it glides back as ever
+  cin.view.yaw += 0.3;
+  cin.seat(null, 0.5);
+  assert.ok(cin.active);
+  run(cin, 0.6);
+  assert.ok(near(camOf(game).rotation.y, game.office.seat.yaw));
+});
+
 test('leanBack in the game layer, or with nothing to lean back from, settles at once', async () => {
   const game = makeGame({ layer: 'game' }), cin = createCinema(game);
   let ok = false;

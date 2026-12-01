@@ -183,6 +183,8 @@ export function createCinema(game) {
     const aspect = cam && cam.aspect > 0 ? cam.aspect : 1.6;
     return monitorView(monitor(), { fov, aspect, fill, toward: restView() });
   }
+  const atRest = r => Math.abs(view.x - r.x) < 1e-4 && Math.abs(view.y - r.y) < 1e-4 && Math.abs(view.z - r.z) < 1e-4
+    && Math.abs(wrapAngle(view.yaw - r.yaw)) < 1e-4 && Math.abs(view.pitch - r.pitch) < 1e-4 && Math.abs(view.fov - baseFov) < 1e-4;
   const copyPose = (to, from) => { to.x = from.x; to.y = from.y; to.z = from.z; to.yaw = from.yaw; to.pitch = from.pitch; return to; };
 
   // A chair where the game layer's player stands (the story puts them on its spot).
@@ -276,6 +278,9 @@ export function createCinema(game) {
       gameSeat = null;
       const r = restView();
       if (pose && Number.isFinite(pose.x)) { officeRest = copyPose({}, pose); return glide(officeRest, seconds); }
+      // already sitting in the rest view: there is nothing to move, and no move holds up what waits for the
+      // camera to be still (the office panel, the computer's next task)
+      if (!tween && atRest(r)) return Promise.resolve();
       return glide(r, seconds);
     }
     // the game layer: the given eye pose, else sit where the player stands
