@@ -155,6 +155,13 @@ function thinkZombie(e, T, ctx) {
   return null;
 }
 
+// Sidestep round a target that lies along (dx, dz), swapping sides every few seconds or when the way is shut.
+function circle(e, ctx, dx, dz, speed) {
+  e.strafeT = (e.strafeT || 0) - ctx.dt;
+  if (e.strafeT <= 0 || !e.strafe) { e.strafe = ctx.rand() < 0.5 ? -1 : 1; e.strafeT = between(ctx.rand, 2, 4); }
+  if (!steer(e, ctx.world, -dz * e.strafe, dx * e.strafe, speed, false)) { e.strafe = -e.strafe; e.moveSpeed = 0; }
+}
+
 function thinkSkeleton(e, T, ctx) {
   const p = e.body.pos, { rand, dt } = ctx;
   e.cool = (e.cool == null ? 1.2 : e.cool) - dt;
@@ -172,11 +179,7 @@ function thinkSkeleton(e, T, ctx) {
   const [lo, hi] = T.keep;
   if (d < lo) steer(e, ctx.world, -dx, -dz, T.chase);
   else if (d > hi) steer(e, ctx.world, dx, dz, T.chase);
-  else {
-    e.strafeT = (e.strafeT || 0) - dt;
-    if (e.strafeT <= 0 || !e.strafe) { e.strafe = rand() < 0.5 ? -1 : 1; e.strafeT = between(rand, 2, 4); }
-    if (!steer(e, ctx.world, -dz * e.strafe, dx * e.strafe, 0.9, false)) { e.strafe = -e.strafe; e.moveSpeed = 0; }
-  }
+  else circle(e, ctx, dx, dz, 0.9);
   e.aim = e.cool < 0.7 ? 1 : 0;
   if (e.cool <= 0) {
     if (ctx.los(e, t)) { e.cool = T.shootEvery * between(rand, 0.9, 1.1); return { shoot: t.id }; }
