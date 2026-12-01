@@ -15,6 +15,7 @@ import * as B from './chores-b-words.js';
 
 export { TODO_B, CHORES_B_NAMES } from './chores-b-words.js';
 
+const svg = (inner, box = 24) => '<svg viewBox="0 0 ' + box + ' ' + box + '" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + inner + '</svg>';
 const ease = k => k * k * (3 - 2 * k);
 // One click on the computer: the sound, and the answer to whether it counts.
 const clicked = ctx => { if (!ctx.inputOK()) return false; ctx.play('office:click'); return true; };
@@ -179,6 +180,115 @@ function makeCompress(ctx) {
   };
 }
 
+// ---------------------------------------------------------------- notifications: ten in a corner, and one more
+const NOTE_ICON = {
+  bell: svg('<path d="M6 16.5 V11 a6 6 0 0 1 12 0 V16.5 L19.5 18 H4.5 Z"/><path d="M10 20.5 a2 2 0 0 0 4 0"/>'),
+  lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5 V8 a4 4 0 0 1 8 0 V10.5"/>'),
+  calendar: svg('<rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M4 10 H20 M8.5 3.5 V7 M15.5 3.5 V7"/>'),
+  info: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 11 V16.5"/><circle cx="12" cy="7.8" r="0.6" fill="currentColor"/>'),
+  update: svg('<path d="M19 12 a7 7 0 1 1 -2.1 -5"/><path d="M17.5 3.5 V7.5 H13.5"/>'),
+  mail: svg('<rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M4 7 L12 13 L20 7"/>'),
+  drive: svg('<rect x="3.5" y="9" width="17" height="9" rx="2"/><path d="M3.5 13.5 H20.5 M6.5 9 L9 5 H15 L17.5 9"/>'),
+  person: svg('<circle cx="12" cy="8.5" r="3.6"/><path d="M5 20 a7 7 0 0 1 14 0"/>'),
+  chat: svg('<path d="M4.5 6 H19.5 V16 H10 L6 19.5 V16 H4.5 Z"/>'),
+  cap: svg('<path d="M2.5 10 L12 5.5 L21.5 10 L12 14.5 Z"/><path d="M6.5 12 V16.5 C9 18.5 15 18.5 17.5 16.5 V12"/>'),
+  door: svg('<path d="M6 20.5 V4 H18 V20.5"/><path d="M3.5 20.5 H20.5"/><circle cx="14.5" cy="12.5" r="0.7" fill="currentColor"/>'),
+};
+const APP_ICON = {
+  Reminders: 'bell', System: 'bell', Security: 'lock', Calendar: 'calendar', Tips: 'info', Updates: 'update',
+  Mail: 'mail', Drive: 'drive', Storage: 'drive', HR: 'person', Chat: 'chat', Learning: 'cap', Facilities: 'door',
+};
+const CLOSE_SVG = svg('<path d="M7.5 7.5 L16.5 16.5 M16.5 7.5 L7.5 16.5"/>');
+const NOTES_SHOWN = 5;          // the rest wait in the stack under the fifth
+const NOTE_LEAVE = 0.2;         // the card slides away, then the ones under it close up
+function makeNotifications(ctx) {
+  const queue = B.notesRound(ctx.round).map(n => ({ ...n }));
+  const el = h('div.dk-b-notes', { role: 'region', 'aria-label': 'Notifications' });
+  const list = h('ol.dk-b-note-list');
+  const more = h('p.dk-b-notes-more');
+  el.append(list, more);
+  let lastSent = false, finished = false, beat = -1;
+  const leaving = [];
+  function card(n, delay) {
+    const x = h('button.dk-b-note-x', { type: 'button', 'aria-label': B.NOTES_CLEAR, html: CLOSE_SVG });
+    const li = h('li.dk-b-note.is-new', null,
+      h('i.dk-b-note-icon', { html: NOTE_ICON[APP_ICON[n.app] || 'bell'] }),
+      h('span.dk-b-note-app', null, n.app), h('time.dk-b-note-when', null, n.when), x,
+      h('span.dk-b-note-text', null, n.text));
+    if (delay) li.style.animationDelay = delay + 's';
+    // the x answers on the press, so a quick hand never loses a click to the cards moving up
+    x.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || finished || li.classList.contains('is-leaving') || !clicked(ctx)) return;
+      clear(li);
+    });
+    li.addEventListener('click', e => {
+      if (e.target.closest('.dk-b-note-x') || finished || li.classList.contains('is-leaving') || !clicked(ctx)) return;
+      // the card itself does nothing: it nudges and shows where its x is
+      shake(li);
+      x.classList.remove('is-hint'); void x.offsetWidth; x.classList.add('is-hint');
+    });
+    return li;
+  }
+  const visible = () => [...list.children].filter(li => !li.classList.contains('is-leaving'));
+  function drawMore() {
+    const n = queue.length;
+    list.classList.toggle('has-more', n > 0);
+    more.textContent = n ? B.notesMore(n) : '';
+  }
+  function fill(delay = 0) {
+    let i = 0;
+    while (queue.length && visible().length < NOTES_SHOWN) list.append(card(queue.shift(), delay + 0.06 * i++));
+    drawMore();
+  }
+  // Cleared: the card slides away out of the flow, the ones under it close up at once (moved back to where
+  // they were, then let go), and the next one comes out of the stack.
+  function clear(li) {
+    const before = new Map([...list.children].filter(c => c !== li && !c.classList.contains('is-leaving')).map(c => [c, c.offsetTop]));
+    li.style.top = li.offsetTop + 'px';
+    li.classList.add('is-leaving');
+    leaving.push({ li, t: 0 });
+    for (const [c, top] of before) {
+      const dy = top - c.offsetTop;
+      if (!dy) continue;
+      c.style.transition = 'none';
+      c.style.transform = 'translateY(' + dy + 'px)';
+    }
+    void list.offsetHeight;
+    for (const c of before.keys()) { c.style.transition = ''; c.style.transform = ''; }
+    fill(0.08);
+  }
+  // Gone for good. When there are none left at all the last one is on its way; when that one goes, it is done.
+  function gone(li) {
+    li.remove();
+    if (list.children.length || queue.length) return;
+    if (!lastSent) { beat = B.NOTES_SECONDS; return; }
+    finished = true;
+    more.textContent = B.NOTES_DONE;
+    more.classList.add('is-done');
+    ctx.done(B.NOTES_DONE);
+  }
+  fill(0.1);
+  return {
+    el,
+    update(dt) {
+      for (let i = leaving.length - 1; i >= 0; i--) {
+        const l = leaving[i];
+        if ((l.t += dt) < NOTE_LEAVE) continue;
+        leaving.splice(i, 1);
+        gone(l.li);
+      }
+      if (beat >= 0 && (beat -= dt) < 0) {
+        lastSent = true;
+        const [app, text, when] = B.NOTES_LAST;
+        list.append(card({ app, text, when }));
+      }
+    },
+    get left() { return visible().length + queue.length + (lastSent ? 0 : 1); },
+    get cards() { return visible(); },
+    destroy() {},
+  };
+}
+
 // PLACEHOLDERS for the chores still to come: a plain window whose one button finishes the task.
 function placeholder(ctx, name) {
   const { el, body } = osWindow('dk-chore-stub', B.TODO_B[name]);
@@ -191,6 +301,6 @@ function placeholder(ctx, name) {
 export const CHORES_B = {
   survey: makeSurvey,
   compress: makeCompress,
-  notifications: ctx => placeholder(ctx, 'notifications'),
+  notifications: makeNotifications,
   training: ctx => placeholder(ctx, 'training'),
 };

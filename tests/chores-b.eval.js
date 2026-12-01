@@ -187,6 +187,40 @@ function common(name, el) {
   common(name + ' (done)', t.el);
 }
 
+// ---------------------------------------------------------------- notifications
+{
+  const name = 'notifications';
+  const t = await open(name), t0 = performance.now() - 500;
+  common(name, t.el);
+  check('notifications: ten waiting, five shown and the rest stacked', t.left === 11 && t.cards.length === 5 && /\+ 5 more/.test(t.el.textContent), { left: t.left, shown: t.cards.length });
+  check('notifications: the spec ones', /Reminder: you have 1 reminder/.test(t.el.textContent) && /Your password expires in 89 days/.test(t.el.textContent));
+  // a click on the card, not its x, does not clear it
+  const first = t.cards[0];
+  await click(first.querySelector('.dk-b-note-text'), 'card body');
+  check('notifications: clicking the card itself clears nothing', t.left === 11 && t.cards[0] === first);
+  let n = 0, waited = 0;
+  while (t.cards.length) {
+    await click(t.cards[0].querySelector('.dk-b-note-x'), 'x ' + n);
+    n++;
+    await until(() => !t.el.querySelector('.is-leaving'), 2000);
+    await sleep(150);
+    if (n === 4) await shots('notifications-1-half');
+    if (!t.cards.length && t.left > 0) {
+      const w0 = performance.now();
+      check('notifications: the last one is on its way when the ten are gone', !heard.some(e => e.name === name && e.done));
+      await until(() => t.cards.length, 3000);
+      waited += (performance.now() - w0) / 1000;
+      await sleep(350);
+      check('notifications: "You have cleared all notifications." needs clearing too', /You have cleared all notifications\./.test(t.cards[0] && t.cards[0].textContent));
+      await shots('notifications-2-last');
+    }
+  }
+  await sleep(350);
+  await shots('notifications-3-done');
+  check('notifications: eleven x clicks', n === 11, n);
+  finished(name, t0, 11, waited, LOOK + 11 * AIM + Math.max(0, waited - AIM));
+}
+
 // ---------------------------------------------------------------- the next round reads differently
 {
   const before = D.task && D.task.round;
