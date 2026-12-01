@@ -73,6 +73,7 @@ const noOffice = () => ({
     lightsOut: done, lightsOn: done, blackout() {}, monitors: done,
   },
   haunt: noHaunt(),
+  errand: noErrand(),
 });
 // The computer (lane D, src/office/desktop.js). screenMode is null, not 'work': no computer has said what its
 // screen shows, so the room and the haunt keep their own defaults (the island shows whenever it is live).
@@ -93,6 +94,8 @@ const noWalker = () => ({
   pos: null, eye: null, yaw: 0, pitch: 0, target: null, update() {},
 });
 const noOfficeUi = () => ({ isStub: true, opening: false, update() {}, showOpening: done, say() {}, dispose() {} });
+// The errands (phase 5, src/office/errand.js): nothing in the room answers, so the director shows its flat lines.
+const noErrand = () => ({ isStub: true, haunted: false, busy: false, prompt: '', use() { return false; }, reset() {}, update() {} });
 const OVERLAYS = new Set(['inventory', 'note', 'name']);
 // A client never loads or writes a save: its world lives with the host.
 const noSave = () => ({ load: () => null, write: () => false, clear() {} });
@@ -120,7 +123,7 @@ async function boot() {
   const seed = multi ? CONFIG.creative.seed : saved ? saved.seed : (Math.random() * 2147483647) | 0;
   let clockSec = 0;
 
-  const [genM, lightM, renderM, inputM, ctrlM, interM, handM, itemsM, memM, invM, iconM, invScreenM, hudM, menuM, notesM, entM, audioM, storyM, storyUiM, netM, officeM, deskM, cinemaM, walkerM, hauntM, officeUiM] = await Promise.all([
+  const [genM, lightM, renderM, inputM, ctrlM, interM, handM, itemsM, memM, invM, iconM, invScreenM, hudM, menuM, notesM, entM, audioM, storyM, storyUiM, netM, officeM, deskM, cinemaM, walkerM, hauntM, officeUiM, errandM] = await Promise.all([
     load('./world/gen.js', 'G'), load('./world/light.js', 'L'), load('./render/renderer.js', 'R'),
     load('./player/input.js', 'P'), load('./player/controller.js', 'P'), load('./player/interaction.js', 'P'), load('./player/hand.js', 'P'),
     load('./items/items.js', 'I'), load('./items/memories.js', 'I'), load('./items/inventory.js', 'I'), load('./items/icons.js', 'I'), load('./ui/inventoryScreen.js', 'I'),
@@ -131,6 +134,7 @@ async function boot() {
     story ? load('./office/officeWorld.js', 'O') : null, story ? load('./office/desktop.js', 'D') : null, story ? load('./office/cinema.js', 'C') : null,
     story ? load('./office/walker.js', 'C') : null,
     story ? load('./office/haunt.js', 'H') : null, story ? load('./ui/office-ui.js', 'S') : null,
+    story ? load('./office/errand.js', 'errand') : null,
   ]);
 
   const game = {
@@ -265,6 +269,9 @@ async function boot() {
     // what crosses over from the island belongs to the room: everyone finds it at game.office.haunt
     try { game.office.haunt = make('H', hauntM && hauntM.createHaunt, noHaunt, game, game.office); }
     catch (e) { console.error('[boot] lane H: the office would not take its haunt', e); }
+    // the errands happen in the room too: the printer, the page in your hand, the shredder
+    try { game.office.errand = make('errand', errandM && errandM.createErrand, noErrand, game, game.office); }
+    catch (e) { console.error('[boot] lane errand: the office would not take its errands', e); }
     game.desktop = make('D', deskM && deskM.createDesktop, noDesktop, game);
     game.cinema = make('C', cinemaM && cinemaM.createCinema, noCinema, game);
     game.walker = make('C', walkerM && walkerM.createWalker, noWalker, game);
@@ -533,7 +540,11 @@ async function boot() {
       // the office's props and what haunts them, then the cinema (its moves, its wipes, and the camera in
       // the chair), then the walker (you on your feet in the office: it places the camera there), then the
       // player's own controls in the game layer (held still while a cinema move or wipe runs)
-      if (game.office) { step('O', game.office, dt); if (game.office.haunt) step('H', game.office.haunt, dt); }
+      if (game.office) {
+        step('O', game.office, dt);
+        if (game.office.haunt) step('H', game.office.haunt, dt);
+        if (game.office.errand) step('errand', game.office.errand, dt);
+      }
       const cin = game.cinema;
       if (cin) step('C', cin, dt);
       if (game.walker && layer === 'office') step('C (walker)', game.walker, dt);
