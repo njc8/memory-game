@@ -1,7 +1,7 @@
 // The host's side of a multiplayer game. The host's page runs the real world, time, authority and creatures
 // exactly as single player does; this file lets other players into it:
 //   - opens a room on the relay and accepts joins (a Player per joiner, made with game.makePlayer)
-//   - sends each joiner the welcome: seed, time, notes, players, creatures, its own state, and every edit
+//   - sends each joiner the welcome: seed, time, notes, chests, players, creatures, its own state, and every edit
 //   - runs clients' intents through the real game.authority, with the sender as the acting player
 //   - mirrors every world change, the events everyone should see, players (15 Hz), creatures (10 Hz), time
 //   - keeps each player's state by name, so someone who reloads keeps their satchel (saved with the world)
@@ -98,6 +98,8 @@ export function startHost(game, net, { url, room, name }) {
   }
 
   // ------------------------------------------------------------------------------------------ mirroring
+  // What a chest holds as it is right now (a copy: messages are packed later), or null where there is none.
+  const shelfOf = (x, y, z) => { const c = world.chestAt(x, y, z); return c ? { items: c.items.slice(), once: !!c.once } : null; };
   offs.push(world.addListener((x, y, z, prev, id) => { if (peers.size) queue('*', { t: 'block', x, y, z, id }); }));
 
   for (const type of EVENTS.all) {
@@ -105,6 +107,7 @@ export function startHost(game, net, { url, room, name }) {
       if (!peers.size || !p) return;
       let payload = wireIds(p);
       if (type === 'note:changed') payload.note = world.notes.get(p.x + ',' + p.y + ',' + p.z) || null;
+      if (type === 'chest:changed') payload.chest = shelfOf(p.x, p.y, p.z);
       queue(origin ? '*!' + origin : '*', { t: 'ev', e: type, p: payload });
     }));
   }
@@ -188,7 +191,8 @@ export function startHost(game, net, { url, room, name }) {
     const welcome = {
       t: 'welcome', v: PROTOCOL, playerId: peer, name: pname, room: net.room, seed: game.seed, mode: 'flat',
       time: { t: game.time.t, day: game.time.day, speed: game.time.speed ?? 1 },
-      notes: [...world.notes.entries()], players: playersList(), entities: entityList(), you: you(rec, true),
+      notes: [...world.notes.entries()], chests: world.serializeChests(),
+      players: playersList(), entities: entityList(), you: you(rec, true),
     };
     transport.send(peer, encodeWelcome(welcome, world.serializeEdits()));
     upsertModels();
@@ -241,11 +245,14 @@ export function startHost(game, net, { url, room, name }) {
     try { ok = !!fn.apply(game.authority, args); }
     catch (e) { console.warn('[net] ' + m.m + ' from ' + rec.name + ' failed', e); }
     finally { origin = null; }
-    // The client already showed this change; tell it how the cells really are.
+    // The client already showed this change; tell it how the cells really are, and what the chest there
+    // still holds (the client's page dropped the shelf with the block).
     if (!ok && (m.m === 'breakBlock' || m.m === 'placeBlock')) {
       const [, x, y, z] = args;
       if ([x, y, z].every(Number.isInteger)) {
         for (const dy of [0, 1]) if (world.inBounds(x, y + dy, z)) queue(rec.id, { t: 'block', x, y: y + dy, z, id: world.get(x, y + dy, z) });
+        const chest = shelfOf(x, y, z);
+        if (chest) queue(rec.id, { t: 'ev', e: 'chest:changed', p: { x, y, z, chest } });
       }
     }
   }

@@ -3,8 +3,10 @@
 //   - puts a proxy in game.authority. Each call becomes an intent to the host. Breaking, placing, crafting,
 //     satchel moves, waking up and naming also run at once on this page through the real authority main.js
 //     made, so the game feels instant; the host's answer (blocks, `you`) corrects anything it refused.
+//     Words on signs and chests are the host's alone: asked for here, shown when the host says so.
 //   - joins the room, and on the welcome bulk-loads the host's edits (applyEdits, light.computeAll, a full
-//     remesh) before net.ready resolves; block messages that arrive earlier wait for it
+//     remesh) and takes its notes and chests before net.ready resolves; block messages that arrive earlier
+//     wait for it
 //   - applies blocks through world.set (lighting and meshing follow), replays the host's events on this
 //     page's bus with this player's id as 'local', shows other players with entities.upsertPlayer /
 //     removePlayer and creatures with entities.applySnapshot
@@ -15,6 +17,7 @@ import { connect } from './transport.js';
 import { remoteBlockFx } from './fx.js';
 import { knockback } from '../core/authority.js';
 import { BLOCKS } from '../world/blocks.js';
+import { CHEST_SLOTS } from '../world/world.js';
 
 const RETRY_MS = [500, 1000, 2000, 3000, 5000];
 const GIVE_UP_MS = 90000;          // a host reloading its page comes back within this
@@ -91,6 +94,23 @@ export function startClient(game, net, { url, room, name }) {
     intent('writeNote', [pid, x, y, z, String(text == null ? '' : text).slice(0, 200)]);
     return true;
   };
+  // Chests are the host's: a take or a leave is asked for, and comes back to everyone as chest:changed and
+  // chest:taken (and to this player as `you`: the satchel). A click that cannot work is refused here at once.
+  const chestHere = (pid, x, y, z) => pid === me.id && canAct() && !me.dead
+    && Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(z) && BLOCKS[world.get(x, y, z)].key === 'chest';
+  proxy.chestTake = (pid, x, y, z, key) => {
+    const chest = chestHere(pid, x, y, z) ? world.chestAt(x, y, z) : null;
+    if (!chest || !chest.items.includes(key)) return false;
+    intent('chestTake', [pid, x, y, z, key]);
+    return true;
+  };
+  proxy.chestPut = (pid, x, y, z, key) => {
+    if (!chestHere(pid, x, y, z) || !me.inventory.has(key)) return false;
+    const chest = world.chestAt(x, y, z);
+    if (chest && (chest.items.includes(key) || chest.items.length >= CHEST_SLOTS)) return false;
+    intent('chestPut', [pid, x, y, z, key]);
+    return true;
+  };
   proxy.damagePlayer = () => false;          // only the host hurts players
   for (const k of Object.keys(local || {})) {
     if (typeof local[k] === 'function' && !proxy[k]) proxy[k] = () => { warnOnce(k, '[net] authority.' + k + ' does not reach the host yet'); return false; };
@@ -139,6 +159,16 @@ export function startClient(game, net, { url, room, name }) {
     for (const k of new Set([...before, ...world.notes.keys()])) {
       const [x, y, z] = k.split(',').map(Number), n = world.notes.get(k);
       bus.emit('note:changed', { x, y, z, text: n ? n.text : '', by: n ? n.by : null });
+    }
+  }
+
+  // Every chest as the host has it (the welcome). Open chest screens hear about each one that may differ.
+  function applyChests(list) {
+    const before = new Set(world.chests.keys());
+    world.applyChests(list);
+    for (const k of new Set([...before, ...world.chests.keys()])) {
+      const [x, y, z] = k.split(',').map(Number);
+      bus.emit('chest:changed', { x, y, z });
     }
   }
 
@@ -208,6 +238,11 @@ export function startClient(game, net, { url, room, name }) {
       const key = p.x + ',' + p.y + ',' + p.z;
       if (p.note && p.note.text) world.notes.set(key, p.note); else world.notes.delete(key);
       delete p.note;
+    } else if (type === 'chest:changed') {
+      if (![p.x, p.y, p.z].every(Number.isInteger)) return;
+      if (p.chest && typeof p.chest === 'object') world.setChest(p.x, p.y, p.z, p.chest.items, p.chest.once);
+      else world.chests.delete(p.x + ',' + p.y + ',' + p.z);
+      delete p.chest;
     } else if (p.id === LOCAL_ID && type === 'player:damaged') {
       me.health = Math.max(0, me.health - (Number(p.amount) || 0));
       me.lastHurt = game.clock();
@@ -235,6 +270,7 @@ export function startClient(game, net, { url, room, name }) {
     if (obj.name) { me.name = obj.name; net.name = obj.name; }
     if (!welcomed) bulkLoad(edits); else resync(edits);
     applyNotes(obj.notes);
+    applyChests(obj.chests);
     applyTime(obj.time);
     applyYou(obj.you, true);
     seq = respawnSeq = 0;

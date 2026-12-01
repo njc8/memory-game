@@ -5,13 +5,14 @@
 //
 // client -> host
 //   {t:'join', v, name, token}                  once, right after the relay says the client is in the room
-//   {t:'intent', seq, m, a}                     an authority call: method name and its arguments
+//   {t:'intent', seq, m, a}                     an authority call: method name and its arguments (INTENTS below)
 //   {t:'state', tp, p:[x,y,z], v:[x,y,z], yaw, pitch, sn, sp}   the client's own body, up to 15 Hz
 // host -> client
-//   welcome (binary, see encodeWelcome)        seed, mode, time, notes, players, entities, you + the edits
+//   welcome (binary, see encodeWelcome)        seed, mode, time, notes, chests, players, entities, you + the edits
 //   {t:'reject', reason}                        the join was refused ('version')
 //   {t:'block', x, y, z, id}                    a cell changed on the host
-//   {t:'ev', e, p}                              a bus event the client should replay (EVENTS below)
+//   {t:'ev', e, p}                              a bus event the client should replay (EVENTS below); note:changed
+//                                               carries the sign's `note`, chest:changed the chest's `chest`
 //   {t:'you', ack, tp, health, maxHealth, dead, inventory, unlocked?, pos?, yaw?, pitch?}   only to that player
 //   {t:'players', list:[{id, name, x, y, z, yaw, pitch, held, health, dead, sneaking}]}     15 Hz
 //   {t:'entities', list:[entity snapshot]}       10 Hz
@@ -20,7 +21,9 @@
 // Player ids on the wire: the host's own player is 'host', a client is its relay peer id ('c3'). Each side
 // keeps its own player as 'local' in game.players, so ids are translated at the edges (wireIds, localIds).
 
-export const PROTOCOL = 1;
+// The version a join and a welcome carry. A page on another version is turned away in plain words
+// ('version') instead of half working. 2: chests (the welcome's `chests`, chestTake / chestPut, chest:*).
+export const PROTOCOL = 2;
 export const HOST_ID = 'host';
 export const LOCAL_ID = 'local';
 
@@ -29,15 +32,15 @@ export const RATE = { players: 1 / 15, entities: 1 / 10, time: 5, state: 1 / 15,
 
 // Bus events the host replays on clients. 'all' go to everyone; 'own' only to the player named by the field.
 export const EVENTS = {
-  all: ['block:broken', 'block:placed', 'note:changed', 'player:damaged', 'player:died', 'player:respawned',
-    'entity:hurt', 'entity:died', 'entity:sheared', 'entity:named'],
+  all: ['block:broken', 'block:placed', 'note:changed', 'chest:changed', 'chest:taken', 'player:damaged', 'player:died',
+    'player:respawned', 'entity:hurt', 'entity:died', 'entity:sheared', 'entity:named'],
   own: { 'item:unlocked': 'id', 'memory:group': 'id', 'hint': 'playerId', 'player:healed': 'id' },
 };
 
 // Authority methods a client may ask for (damagePlayer is the host's alone), and the ones the client also
 // runs on its own page at once so the game feels instant (client.js); the host never echoes their events
 // back to the client that predicted them.
-export const INTENTS = ['breakBlock', 'placeBlock', 'attackEntity', 'respawn', 'craft', 'setSlot', 'selectSlot', 'writeNote', 'nameEntity'];
+export const INTENTS = ['breakBlock', 'placeBlock', 'attackEntity', 'respawn', 'craft', 'setSlot', 'selectSlot', 'writeNote', 'nameEntity', 'chestTake', 'chestPut'];
 export const PREDICTED = ['breakBlock', 'placeBlock', 'respawn', 'craft', 'setSlot', 'selectSlot', 'nameEntity'];
 
 export const PLAYER_NAME_MAX = 20;
@@ -70,6 +73,7 @@ export const localIds = (payload, myId) => mapIds(payload, myId, LOCAL_ID);
 // ---------------------------------------------------------------------------------------------- welcome
 // Binary layout, little-endian:
 //   'MGW1' | u32 json byte length | json (UTF-8) | zero padding to a multiple of 4 | u32 n | idx u32 x n | ids u8 x n
+// The JSON part describes itself (and carries PROTOCOL as `v`), so new fields such as `chests` need no new layout.
 const MAGIC = [0x4d, 0x47, 0x57, 0x31];
 
 export function encodeWelcome(obj, { idx, ids }) {
