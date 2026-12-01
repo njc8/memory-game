@@ -470,9 +470,11 @@ export const M = {
   // the printer's job light (phase 5): lit, a soft white that glows by itself; dark, the grey of a lamp off
   jobOn: { color: '#f4f2ec', kind: K.NONE, emit: 1, sky: 1 },
   jobOff: { color: '#56534f', kind: K.NONE, emit: 1, sky: 1 },
-  // the lines of type on the printout: its heading, and the paragraphs a shade lighter
-  typeHead: { color: '#77736c', kind: K.NONE },
-  type: { color: '#aaa69e', kind: K.NONE },
+  // the printout (phase 5): a fresh sheet, the brightest thing under the strip lights, with its heading and
+  // lines of type in greys; all of it shows its own tone (a pencil-sketched sheet read as a grey slab)
+  printout: { color: '#eeede8', kind: K.NONE, emit: 1, sky: 1 },
+  typeHead: { color: '#7d7973', kind: K.NONE, emit: 1, sky: 1 },
+  type: { color: '#b4b0a8', kind: K.NONE, emit: 1, sky: 1 },
   pencil: { color: '#f2cf5b', kind: K.NONE },
   pencilTip: { color: '#3a3633', kind: K.NONE },
   cork: { color: '#c9a36b', accent: '#a8834f', kind: K.SAND },
@@ -768,11 +770,12 @@ export function buildJobLight(b, on, m = M) {
 }
 
 // The printout: one plain page (A4) with a heading and a few grey lines of type, built lying flat round the
-// origin (its face up, +y; its head toward -z), so officeWorld.js can stand it wherever it is.
+// origin (its face up, +y; its head toward -z), so officeWorld.js can stand it wherever it is. It glows by
+// itself like the light it is read by, so officeWorld.js hides it in a blackout.
 export const PAGE = { w: 0.21, l: 0.297, t: 0.0016 };
 export function buildPrintout(b, m = M) {
   const { w, l, t } = PAGE, y = t / 2, x0 = -w / 2 + 0.024;
-  b.box([-w / 2, -y, -l / 2], [w / 2, y, l / 2], m.paper, { tile: 0.3 });
+  b.box([-w / 2, -y, -l / 2], [w / 2, y, l / 2], m.printout, { tile: 0.3, edges: 0 });
   const line = (z, len, mat) => b.box([x0, y, z], [x0 + len, y + 0.0004, z + 0.0045], mat, { edges: 0, skip: 1 << 3 });
   line(-l / 2 + 0.03, 0.09, m.typeHead);
   const lens = [0.155, 0.16, 0.148, 0.158, 0.1, 0.156, 0.161, 0.152, 0.12, 0.159, 0.15, 0.07];
@@ -800,7 +803,7 @@ export function shredPage(k) {
 // bottom right of the view, tilted back to be read; raise 0 is down out of view, 1 held up. It is drawn a
 // little smaller than life and close to the eye, so it always reads as a held page; s is that scale. The
 // rotation here is in the 'XYZ' order: a small turn in the page's own plane (ry), then stood up (rx).
-export const HAND = { x: 0.118, y: -0.122, z: -0.25, drop: 0.2, tilt: 0.95, twist: -0.16, s: 0.55 };
+export const HAND = { x: 0.132, y: -0.112, z: -0.26, drop: 0.2, tilt: 1.05, twist: -0.18, s: 0.38 };
 export function handPage(raise) {
   const r = smoothstep(Math.min(1, Math.max(0, raise)));
   return { x: HAND.x, y: HAND.y - (1 - r) * HAND.drop, z: HAND.z, rx: HAND.tilt, ry: HAND.twist, rz: 0, s: HAND.s };

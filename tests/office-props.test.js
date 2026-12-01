@@ -679,7 +679,7 @@ test('the job light sits on the front of the printer, facing the room, inside wh
   }
   assert.notEqual(O.M.jobOn.color, O.M.jobOff.color);
   // grey: no colour in the office
-  for (const k of ['jobOn', 'jobOff', 'type', 'typeHead']) {
+  for (const k of ['jobOn', 'jobOff', 'printout', 'type', 'typeHead']) {
     const c = O.M[k].color, r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), bl = parseInt(c.slice(5, 7), 16);
     assert.ok(Math.max(r, g, bl) - Math.min(r, g, bl) <= 12, k + ' is grey');
   }
