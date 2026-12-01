@@ -94,6 +94,7 @@ import * as WORDS from './desktop-words.js';      // lane D's words, so every sc
 // and glowing things carry their own.
 const PROBE = () => [0, 255];
 const STATES_KEPT = 24;         // light states remembered per mesh
+const OPEN_AIR = { open: true };   // how the island's cells inside the room are hidden (render/chunks.js)
 const easeBack = t => { const c = 1.6; t = Math.min(1, Math.max(0, t)); return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp01 = v => Math.min(1, Math.max(0, Number(v) || 0));
@@ -834,6 +835,8 @@ export function createOffice(game) {
   // The island's own blocks inside the room (a hillside, a tree) are kept out of sight until the floor is
   // about to go there. A column with anything inside the room is hidden all the way up: a hilltop or a
   // crown left floating over the room once the ceiling has rolled away would give the island away.
+  // They are hidden as open air (chunks.hide's open): the hillside the room cuts is lit as the daylight it
+  // stands in, not as the inside of a hill.
   function hideIsland() {
     if (!R.chunks || !game.world) return;
     const gw = game.world, y0 = place.cell.y, y1 = y0 + (O.ROOM.y1 - O.ROOM.y0);
@@ -845,7 +848,7 @@ export function createOffice(game) {
       const band = O.revealBand(lx + 0.5, lz + 0.5), top = Math.min(gw.sy - 1, gw.topY(x, z) + 1);
       for (let y = y0; y <= top; y++) {
         if (!gw.get(x, y, z)) continue;
-        R.chunks.hide(x, y, z);
+        R.chunks.hide(x, y, z, OPEN_AIR);
         kept.push({ x, y, z, band, out: true });
         keptOut++;
       }
@@ -858,7 +861,7 @@ export function createOffice(game) {
       const out = !(tauFloor > 0 && c.band <= tauFloor + 1e-9);
       if (out === c.out) continue;
       c.out = out;
-      if (out) { R.chunks.hide(c.x, c.y, c.z); keptOut++; } else { R.chunks.unhide(c.x, c.y, c.z); keptOut--; }
+      if (out) { R.chunks.hide(c.x, c.y, c.z, OPEN_AIR); keptOut++; } else { R.chunks.unhide(c.x, c.y, c.z); keptOut--; }
     }
   }
 
