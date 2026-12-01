@@ -15,6 +15,10 @@
 // Changes ('look'):
 //   shader   the memory material works out its paint and its pencil lines only where they show
 //            (materials.js MEM_NEED: before = define MEM_NEED(c) as true)
+//   resolve  the frame's multisampled target resolved once, colour only (msaa.js); before = the same draws
+//            into a three.js multisampled render target, resolved by three after each render (colour and
+//            depth), as the renderer did before; it is drawn over the renderer's frame in the same task.
+//            Speed: the whole frame offscreen (world, hand or office, resolve, post pass), shadows held.
 const THREE = await import('three');
 const q = new URLSearchParams(location.search);
 const MODE = q.get('mode') || 'story';
@@ -22,6 +26,7 @@ const LOOK = q.get('look') || 'shader';
 const RATIO = Number(q.get('ratio')) || 1;
 const ONLY = (q.get('scenes') || '').split(',').filter(Boolean);
 const R = game.renderer, gl = R.gl, ctx = gl.getContext(), P = game.localPlayer, S = game.story && game.story.debug;
+const { createMsaa } = await import('/src/render/msaa.js');
 const out = { mode: MODE, look: LOOK, ratio: RATIO, scenes: {}, notes: [] };
 const r2 = v => Math.round(v * 100) / 100;
 const until = async (fn, ms = 5000, step = 50) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(step); } return null; };
@@ -44,10 +49,11 @@ function freezeAll() {
 }
 
 // ---------------------------------------------------------------- reading the frame back
-let want = null;
+let want = null, redraw = null;
 const rawRender = R.render;
 R.render = function (...a) {
   const r = rawRender.apply(this, a);
+  if (redraw) redraw();
   if (want) {
     const w = ctx.drawingBufferWidth, h = ctx.drawingBufferHeight, px = new Uint8Array(w * h * 4);
     gl.state.bindFramebuffer(ctx.FRAMEBUFFER, null);
@@ -95,8 +101,53 @@ function setShader(full) {
     m.needsUpdate = true;
   }
 }
+// the frame as the renderer draws it (renderer.js render()), into a target handle; the post pass from a texture
+let postScene = null, postCam = null;
+const glRender = gl.render.bind(gl);
+gl.render = (scene, cam) => { if (!gl.getRenderTarget()) { postScene = scene; postCam = cam; } return glRender(scene, cam); };
+function drawWorld(handle) {
+  gl.setRenderTarget(handle);
+  if (R.layer === 'office') {
+    if (R.reveal > 0) {
+      glRender(R.scene, R.camera);
+      const bg = R.officeScene.background;
+      R.officeScene.background = null; gl.autoClear = false;
+      glRender(R.officeScene, R.camera);
+      gl.autoClear = true; R.officeScene.background = bg;
+    } else glRender(R.officeScene, R.camera);
+  } else {
+    glRender(R.scene, R.camera);
+    gl.autoClear = false; gl.clearDepth(); glRender(R.handScene, R.handCamera); gl.autoClear = true;
+  }
+}
+function postFrom(tex, to) {
+  const u = postScene.children[0].material.uniforms.tCol, keep = u.value;
+  u.value = tex; gl.setRenderTarget(to); glRender(postScene, postCam); u.value = keep;
+  gl.setRenderTarget(null);
+}
+let oldRT = null, newMsaa = null, postOut = null;
+const held = fn => { const sm = gl.shadowMap, auto = sm.autoUpdate; sm.autoUpdate = false; fn(); sm.autoUpdate = auto; };
+function oldFrame(to) {
+  const w = ctx.drawingBufferWidth, h = ctx.drawingBufferHeight;
+  if (!oldRT || oldRT.width !== w || oldRT.height !== h) { if (oldRT) oldRT.dispose(); oldRT = new THREE.WebGLRenderTarget(w, h, { samples: 4 }); }
+  held(() => drawWorld(oldRT));
+  postFrom(oldRT.texture, to);
+}
+function newFrame(to) {
+  if (!newMsaa) newMsaa = createMsaa(gl, 4);
+  newMsaa.setSize(ctx.drawingBufferWidth, ctx.drawingBufferHeight);
+  held(() => drawWorld(newMsaa.target));
+  newMsaa.resolve();
+  postFrom(newMsaa.texture, to);
+}
+function framePass(side) {
+  const w = ctx.drawingBufferWidth, h = ctx.drawingBufferHeight;
+  if (!postOut || postOut.width !== w || postOut.height !== h) { if (postOut) postOut.dispose(); postOut = new THREE.WebGLRenderTarget(w, h); }
+  (side === 'before' ? oldFrame : newFrame)(postOut);
+}
 const CHANGES = {
   shader: { before: () => setShader(true), after: () => setShader(false) },
+  resolve: { before: () => { redraw = () => oldFrame(null); }, after: () => { redraw = null; }, pass: framePass, sync: () => postOut },
 };
 const change = CHANGES[LOOK];
 if (!change) return { error: 'no change ' + LOOK };
@@ -124,10 +175,11 @@ async function speed(rounds = 7, n = 12) {
   for (let r = 0; r < rounds; r++) {
     for (const side of (r % 2 ? ['after', 'before'] : ['before', 'after'])) {
       change[side]();
-      scenePass(); gl.readRenderTargetPixels(target, 0, 0, 1, 1, tiny);        // compile, settle
+      const pass = change.pass ? () => change.pass(side) : scenePass, sync = () => gl.readRenderTargetPixels(change.sync ? change.sync() : target, 0, 0, 1, 1, tiny);
+      pass(); sync();        // compile, settle
       const t0 = performance.now();
-      for (let i = 0; i < n; i++) scenePass();
-      gl.readRenderTargetPixels(target, 0, 0, 1, 1, tiny);
+      for (let i = 0; i < n; i++) pass();
+      sync();
       res[side].push((performance.now() - t0) / n);
       await sleep(20);
     }
@@ -171,6 +223,12 @@ const toPlay = async () => {
 if (MODE === 'story' && S) {
   S.goto(4); await sleep(3500);
   await prove('office');
+  if (LOOK === 'resolve') {
+    // the walls peeling away: the island first, then the office over it with the depth kept
+    game.office.props.peel(0.4); await sleep(1500);
+    await prove('reveal');
+    game.office.props.peel(0); await sleep(500);
+  }
   S.goto(1); await sleep(1500);
   out.notes.push('island reached: ' + await toPlay());
   game.time.t = 1 / 3; await sleep(2500);
