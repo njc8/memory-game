@@ -1,0 +1,31 @@
+# Render Blueprint: the shared world's server (relay/server.js, which runs server/world.js in the same process).
+# Connect the repository on render.com (New > Blueprint) and this file sets everything up; see README.md
+# "Multiplayer" for the steps. GitHub Pages serves the game itself (.github/workflows/pages.yml); pages there
+# reach this service at wss://memory-game-world.onrender.com/relay (src/config.js, net.relay).
+#
+# The free plan sleeps after 15 minutes without traffic and keeps no disk: the world is kept in memory and
+# written to the service's own disk every 30 s and on shutdown, which brings it back after a crash or a restart
+# on the same instance, but not after a sleep or a new deploy. Pages show "Waking the shared world..." while it
+# starts (30 to 60 s) and keep trying by themselves.
+services:
+  - type: web
+    name: memory-game-world
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node relay/server.js
+    healthCheckPath: /relay/health
+    autoDeploy: true
+    envVars:
+      # PORT is set by Render; the server listens on it, on every interface.
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_VERSION
+        value: "24"
+      # Players cannot hurt each other unless this is "on" (strangers share the world).
+      - key: PVP
+        value: "off"
+      # More sites whose pages may connect, comma separated. This service's own pages, localhost and
+      # https://njc8.github.io always may (relay/server.js DEFAULT_ORIGINS).
+      - key: ALLOWED_ORIGINS
+        value: ""

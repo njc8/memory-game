@@ -97,10 +97,10 @@ export function configFor(launch = parseLaunch(''), { debug = false, server = fa
     save: { key: server ? 'memory-game-world-v1' : multi || parkour ? null : 'memory-game-save-v4', autosaveSeconds: 30 },
     creative: multi ? creativeRules() : null,
     parkour: parkour ? parkourRules() : null,
-    // net.relay: the relay a page on static hosting (GitHub Pages has no /relay) uses when its URL names none,
-    // e.g. 'wss://memory-relay.example.org/relay' (relay/server.js on a small VM). A page served by
-    // relay/server.js always keeps its own /relay; null means always this server's /relay.
-    net: { relay: null },
+    // net.relay: the server a page on static hosting (GitHub Pages has no /relay) reaches when its URL names
+    // none: the shared world on Render (render.yaml, service memory-game-world). A page served by
+    // relay/server.js itself (npm run serve, or the Render URL) always keeps its own /relay.
+    net: { relay: 'wss://memory-game-world.onrender.com/relay' },
     debug,
     server: !!server,
   };

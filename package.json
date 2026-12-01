@@ -3,6 +3,9 @@
   "private": true,
   "description": "A first-person block-building survival game drawn like a memory. Plain ES modules, no build step.",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "python3 -m http.server 8000",
     "serve": "node relay/server.js",
