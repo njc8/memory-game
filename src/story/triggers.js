@@ -212,8 +212,15 @@ export function isPlaced(world, x, y, z) {
 // bad_house: is there a box of `span` cells per side that holds the cell x,y,z and at least `blocks`
 // placed blocks? (Per-axis distance is what "within 6 blocks of each other" means here: a set of blocks
 // is pairwise within 6 on every axis exactly when its bounding box is at most 7 cells wide.)
-// One placement scans a 13 x 13 x 13 neighbourhood with a prefix sum: about 2200 map lookups.
-export function houseCluster(world, x, y, z, { blocks = RULES.house.blocks, span = RULES.house.span } = {}) {
+export function houseCluster(world, x, y, z, opts) {
+  return houseClusterBox(world, x, y, z, opts) !== null;
+}
+
+// The same question, answered with the box: of the span x span x span boxes that hold the cell x,y,z, the
+// one with the most placed blocks, {x0, y0, z0, x1, y1, z1, n} (whole cells, inclusive; n the placed
+// blocks in it), if it holds at least `blocks`; else null. Chapter 3 asks it where you have been building.
+// One call scans a 13 x 13 x 13 neighbourhood with a prefix sum: about 2200 map lookups.
+export function houseClusterBox(world, x, y, z, { blocks = RULES.house.blocks, span = RULES.house.span } = {}) {
   const r = span - 1, n = 2 * r + 1, N = n + 1;
   const S = new Uint16Array(N * N * N);
   const at = (a, b, c) => (c * N + b) * N + a;
@@ -224,15 +231,30 @@ export function houseCluster(world, x, y, z, { blocks = RULES.house.blocks, span
     S[at(a, b, c)] = v + S[at(a - 1, b, c)] + S[at(a, b - 1, c)] + S[at(a, b, c - 1)]
       - S[at(a - 1, b - 1, c)] - S[at(a - 1, b, c - 1)] - S[at(a, b - 1, c - 1)] + S[at(a - 1, b - 1, c - 1)];
   }
-  if (total < blocks) return false;
+  if (total < blocks) return null;
   // windows [o, o + r] (1-based prefix coordinates) that contain the centre cell r + 1
+  let best = null;
   for (let oc = 1; oc <= r + 1; oc++) for (let ob = 1; ob <= r + 1; ob++) for (let oa = 1; oa <= r + 1; oa++) {
     const a1 = oa + r, b1 = ob + r, c1 = oc + r, a0 = oa - 1, b0 = ob - 1, c0 = oc - 1;
     const sum = S[at(a1, b1, c1)] - S[at(a0, b1, c1)] - S[at(a1, b0, c1)] - S[at(a1, b1, c0)]
       + S[at(a0, b0, c1)] + S[at(a0, b1, c0)] + S[at(a1, b0, c0)] - S[at(a0, b0, c0)];
-    if (sum >= blocks) return true;
+    if (sum >= blocks && (!best || sum > best.n)) {
+      const x0 = x - r + oa - 1, y0 = y - r + ob - 1, z0 = z - r + oc - 1;
+      best = { x0, y0, z0, x1: x0 + r, y1: y0 + r, z1: z0 + r, n: sum };
+    }
   }
-  return false;
+  return best;
+}
+
+// The middle of the placed blocks in a box of whole cells ({x0, y0, z0, x1, y1, z1}, inclusive), in
+// metres: where "your house" is. Null when nothing in it was placed.
+export function placedCentre(world, box) {
+  let n = 0, sx = 0, sy = 0, sz = 0;
+  for (let y = box.y0; y <= box.y1; y++) for (let z = box.z0; z <= box.z1; z++) for (let x = box.x0; x <= box.x1; x++) {
+    if (!isPlaced(world, x, y, z)) continue;
+    n++; sx += x + 0.5; sy += y + 0.5; sz += z + 0.5;
+  }
+  return n ? { x: sx / n, y: sy / n, z: sz / n } : null;
 }
 
 // pretty_thing: `run` placed wool or flower blocks in a line (along x, z or y) through x,y,z, every one

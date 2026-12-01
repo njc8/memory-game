@@ -7,7 +7,7 @@ import { makeBody } from '../src/player/physics.js';
 import { CONFIG } from '../src/config.js';
 import { generate } from '../src/world/gen.js';
 import {
-  ITEM_IDS, itemForKey, itemsForHarvest, houseCluster, prettyRow, onTower, onMountain, naturalSurface, dugDown,
+  ITEM_IDS, itemForKey, itemsForHarvest, houseCluster, houseClusterBox, placedCentre, prettyRow, onTower, onMountain, naturalSurface, dugDown,
   farFrom, createSunsetWatch, createNightWatch, createDiveWatch, isPlaced,
   sketchLeft, insideBox, lightInside, placedLights, sheltered,
 } from '../src/story/triggers.js';
@@ -68,6 +68,30 @@ test('bad_house: 15 placed blocks inside one 7 x 7 x 7 box', () => {
   }
   place(w, 12, 23, 12, 'oak_planks');
   assert.equal(houseCluster(w, 12, 23, 12), true, 'the 15th block');
+});
+
+test('houseClusterBox: the fullest 7 x 7 x 7 box round a cell, and the middle of what was placed in it', () => {
+  const w = flatWorld();
+  // walls round a 3 x 3 floor (outer 5 x 5, x and z 10..14), two high, and a roof over them at y 23
+  for (let y = 21; y <= 22; y++) for (let z = 10; z <= 14; z++) for (let x = 10; x <= 14; x++) {
+    if (x === 10 || x === 14 || z === 10 || z === 14) place(w, x, y, z, 'oak_planks');
+  }
+  assert.equal(houseClusterBox(w, 10, 21, 10).n, 32, 'the walls alone: 32 blocks');
+  for (let z = 10; z <= 14; z++) for (let x = 10; x <= 14; x++) place(w, x, 23, z, 'oak_planks');
+  const box = houseClusterBox(w, 12, 21, 14);
+  assert.equal(box.n, 57, 'walls and roof, all of it in one box');
+  assert.deepEqual([box.x1 - box.x0, box.y1 - box.y0, box.z1 - box.z0], [6, 6, 6]);
+  assert.ok(box.x0 <= 10 && box.x1 >= 14 && box.z0 <= 10 && box.z1 >= 14 && box.y0 <= 21 && box.y1 >= 23, JSON.stringify(box));
+  assert.ok(box.x0 <= 12 && box.x1 >= 12 && box.y0 <= 21 && box.y1 >= 21 && box.z0 <= 14 && box.z1 >= 14, 'it holds the cell asked about');
+  // the middle of the house: over the middle of the floor, a little up the walls
+  const mid = placedCentre(w, box);
+  assert.ok(Math.abs(mid.x - 12.5) < 1e-9 && Math.abs(mid.z - 12.5) < 1e-9, JSON.stringify(mid));
+  assert.ok(mid.y > 22 && mid.y < 23.5, 'between the walls and the roof: ' + mid.y);
+  assert.equal(houseCluster(w, 12, 21, 14), true, 'the same answer as bad_house');
+  // too few, or too far
+  assert.equal(houseClusterBox(flatWorld(), 12, 21, 12), null);
+  assert.equal(houseClusterBox(w, 30, 21, 30), null, 'nowhere near it');
+  assert.equal(placedCentre(w, { x0: 30, y0: 21, z0: 30, x1: 32, y1: 23, z1: 32 }), null, 'nothing placed there');
 });
 
 test('bad_house: 15 blocks strung out in a long line do not make a house', () => {
