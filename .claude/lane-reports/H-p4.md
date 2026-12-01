@@ -58,6 +58,13 @@ One extra job from the orchestrator: `erase(x, z, r)` on the island's memory map
   It also renders while the walls peel, because lane S keeps `live(true)` on through the ending.
   `live(on, view)` takes an optional eye `{x, y, z, yaw, pitch}` in island coordinates and draws from there instead (the ending looks out from the desk while the island player still stands in the mine); it lasts until the next `live()` call.
   From stage 5 the view stays on whether or not `live` is, because lane R's other monitors show `haunt.texture` then.
+- **Whether the island shows on your own screen is the computer's say.**
+  `live(true)` renders the view and feeds `haunt.texture`; the quad on your screen is drawn only while lane D's mode is `'island'` (`desktop:screen {mode}`, `game.desktop.screenMode`).
+  Until some computer has announced a mode, the quad shows whenever `live` is on, as it always did.
+  Seated, the quad is whole at once, because lane D's page is drawn over it and does the masking.
+  Standing, lane D draws no page (it would cover the chairs and screens in between), so on `desktop:soak {seconds, u, v}` the quad blooms by itself from that point: an uneven wet edge in slow lobes with a band of richer, darker pigment just behind it.
+  Sitting down mid-bloom shows it whole; when the mode leaves `'island'` it goes at once for a seated player and fades in 0.3 s for a standing one.
+  The rule is pure (`haunt-room.js screenRule`, `soakReach`) and node-tested; the shader is `haunt-mesh.js windowMaterial`.
 - **The texture holds finished display colours** (the island's materials tone-map and encode themselves).
   Draw it as it is: unlit, no `displayOut`. `haunt.screenMaterial()` gives such a material.
 - **The pages are kinematic, not simulated,** so the last one lands on your screen exactly at `seconds`.
@@ -92,6 +99,8 @@ One extra job from the orchestrator: `erase(x, z, r)` on the island's memory map
 - At the ending the island player stands in the kid's mine, so `live(true)` by itself shows the mine while the walls peel. Lane S passes the desk's view of the lake as `live(true, view)`.
 - `memory.erase`: near the camera the shader paints by distance whatever the map says (`uPaint`, 9 to 23 blocks), and walking repaints the trail. An erased disc shows as pencil only beyond that, or once you have left.
 - The proof evals hold or drive the story themselves; `haunt-proof.eval.js` ends in the game layer with the office placed.
+  It says the computer's mode itself (a stand-in `game.desktop.screenMode` and its own `desktop:screen` / `desktop:soak` events) and stands the player up with a stand-in `game.walker.posture`.
+- The haunt hides during lane R's blackout, and the story's opening leaves the room in one: an eval that forgets `props.blackout(false)` sees no quad at all.
 
 ## Numbers (headless Chrome, 1280 x 800)
 - Boot 536 to 705 ms. 61 to 63 fps in every part of the proof; 60 fps through each arrival played by the story.
@@ -99,8 +108,9 @@ One extra job from the orchestrator: `erase(x, z, r)` on the island's memory map
 - The live view, on the frames that render it: 0.37 to 0.74 ms of CPU on average (worst 2.2 ms), 100 to 126 draw calls, about 250k to 270k triangles.
   GPU, whole-frame average with it against without: 3.74 against 2.98 ms, 5.32 against 4.99 ms, and 8.53 against 7.61 ms on a busier run, so about 0.7 to 1.8 ms on the frames that render it.
 - Arrival 2 takes 8.01 s for `pages(8)`; the sheep's walk takes 10.4 s and stops 1.96 m from the chair.
-- The proof eval's 15 checks all pass in the last full run (after the two shader uniforms and `live(on, view)`).
-- Unit tests: 25 of mine (paint 9, room 12, shader 4) and the 9 memory map tests pass.
+- The proof eval's 21 checks all pass in the last full run (it now includes arrival 1 seen standing at the cooler, 14.2 m from the screen).
+  That run was on a busier machine: the live view averaged 0.7 to 1.4 ms of CPU (worst 3.1 ms) and one `haunt.update` took 3 ms while the grass grew.
+- Unit tests: 28 of mine (paint 9, room 15, shader 4) and the 9 memory map tests pass.
 
 ## Useful for
 Future work on anything that puts colour into the office (`officePaint.js`, `haunt.paint`), anything shown on a screen from the island (`renderer.islandView`), props drawn in the island's look that must move every frame (`PaintBatch`), walking something round the furniture (`findPath`), and the ending's hand-over from the office to the meadow.
