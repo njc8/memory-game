@@ -367,7 +367,9 @@ export const MODELS = {
   spider: spider(),
   blot: blot(),
 
-  // A remote player: a painted figure in a blue coat with a knitted scarf and mittens (dye colour).
+  // A remote player: a painted figure in a blue coat with a knitted scarf (dye colour) and bare, blocky
+  // fists. The fists are the skin of the first-person arm (SKIN in src/player/hand-blocktex.js; a test holds
+  // the two together), so what you see of yourself and what others see of you agree.
   player: {
     armMode: 0, outline: 0.03, charcoal: 0,
     pivots: { 1: [0, 1.42, 0], 2: [-0.11, 0.78, 0], 3: [0.11, 0.78, 0], 6: [-0.33, 1.38, 0], 7: [0.33, 1.38, 0] },
@@ -383,7 +385,7 @@ export const MODELS = {
       ...pair(s => box(1, [0.05, 0.06, 0.02], [s * 0.09, 1.64, -0.205], '#3b302a', DOT)),
       ...pair(s => box(1, [0.07, 0.04, 0.02], [s * 0.135, 1.57, -0.205], '#e8a49a', DOT)),
       ...pair(s => box(s < 0 ? 6 : 7, [0.15, 0.6, 0.16], [s * 0.33, 1.1, 0], '#7d8fb0')),
-      ...pair(s => box(s < 0 ? 6 : 7, [0.17, 0.15, 0.18], [s * 0.33, 0.78, 0], '#ffffff', KNIT)),
+      ...pair(s => box(s < 0 ? 6 : 7, [0.17, 0.15, 0.18], [s * 0.33, 0.78, 0], '#f1bc9b')),
     ],
   },
 

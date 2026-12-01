@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MODELS, TILES, cornersOf } from '../src/entities/models.js';
 import { TYPES } from '../src/entities/types.js';
+import { SKIN } from '../src/player/hand-blocktex.js';
 
 // How far a drawing may leave its body box: a cow's head and a spider's legs reach out sideways, horns and
 // a tilted head stand a little proud, a dragged foot dips a hair into the ground.
@@ -127,6 +128,21 @@ test('the skeleton has ribs with air between them and a bow; the zombie limps wi
   const skull = Z.boxes.filter(b => b.p === 1).sort((a, b) => b.s[0] * b.s[1] * b.s[2] - a.s[0] * a.s[1] * a.s[2])[0];
   assert.ok(skull.rot && Math.abs(skull.rot[2]) > 0.15, 'the head is tilted');
   assert.ok(Z.pivots[6][1] !== Z.pivots[7][1], 'one shoulder lower than the other');
+});
+
+test('a friend has bare fists in the skin of your own first-person arm', () => {
+  const P = MODELS.player;
+  for (const part of [6, 7]) {
+    const arm = P.boxes.filter(b => b.p === part).sort((a, b) => lowest(a) - lowest(b));
+    const fist = arm[0], sleeve = arm[arm.length - 1];
+    assert.equal(fist.col.toLowerCase(), SKIN.toLowerCase(), 'the fist is the colour lane N paints the first-person arm');
+    assert.equal(fist.dye, 0, 'a bare hand is not dyed like the scarf');
+    assert.equal(fist.tile, 0, 'nor knitted');
+    assert.ok(fist.ol, 'and it keeps its ink outline');
+    assert.ok(fist.s[0] >= sleeve.s[0] && fist.s[2] >= sleeve.s[2], 'a fist as wide as the sleeve it comes out of');
+    assert.notEqual(sleeve.col.toLowerCase(), SKIN.toLowerCase(), 'the coat sleeve stays');
+  }
+  assert.ok(P.boxes.some(b => b.p === 0 && b.dye === 1 && b.tile === 3), 'the knitted scarf stays, in the player\'s colour');
 });
 
 test('cornersOf follows a rotation', () => {

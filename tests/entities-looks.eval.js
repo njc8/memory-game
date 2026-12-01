@@ -2,7 +2,8 @@
 // four night creatures on the flat lawn as puppets (no AI, so they hold still by day too) and screenshots
 // them: side by side from 5 and from 20 blocks by day and at night, walking, each one close up, the spider
 // crouched and mid-leap, the blot swelling, the burst, the hurt tint and the death puff, and a crowd of 40
-// for the frame rate.
+// for the frame rate. A friend (the remote player model, bare fists in the first-person arm's skin) stands
+// for one close picture by day and one at night.
 //   node tests/smoke.mjs --lane E14 --port 8413 --query 'mode=host&relay=loopback' \
 //     --out /private/tmp/claude-501/gallery-E14/looks --eval tests/entities-looks.eval.js
 const { BLOCKS } = await import('/src/world/blocks.js');
@@ -110,6 +111,7 @@ const portrait = async (type, name, extra, dist = 3.2, lift = 0) => {
   await snap(name);
   return e;
 };
+await portrait('player', 'close-friend-day', { name: 'Ada', scarf: '#c4574a' });
 await portrait('zombie', 'close-zombie');
 await portrait('skeleton', 'close-skeleton');
 await portrait('skeleton', 'close-skeleton-aim', { aim: 1 });
@@ -147,6 +149,7 @@ await burstAt('burst-night', NIGHT);
 
 // ---------------------------------------------------------------- the hurt tint and the death puff
 await light(NIGHT);
+await portrait('player', 'close-friend-night', { name: 'Ada', scarf: '#c4574a' });
 clear();
 row = KINDS.map(k => put(k, at(0, SIDE[k]), facing + 0.45));
 await lookFrom(at(-5, 0), at(0, 0), G + 0.95);

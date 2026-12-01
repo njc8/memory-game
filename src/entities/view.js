@@ -7,7 +7,7 @@
 //   iTint  rgb light tint, a hurt flash 0..1
 //   iAnim  walk phase, walk swing (rad), head yaw, head pitch (relative to the body)
 //   iMisc  dissolve 0..1, fleece 0..1, outline jitter seed, paint (1 near, 0 sketched far away)
-//   iDye   rgb dye colour (fleece, scarf, mittens), w noise seed
+//   iDye   rgb dye colour (fleece, scarf), w noise seed
 //   iArm   arm/wing amount (lunge, flap, aim; the spider's crouch), sway phase, graze dip 0..1,
 //          the spider's legs flung back 0..1
 //
