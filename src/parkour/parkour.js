@@ -11,11 +11,16 @@
 // The whole island is painted from the first frame (the memory map, stamped once, for good), and the time of
 // day is held at config.parkour.time.
 //
-// API: { run, course, update(dt), restart(), finish(), teleport(n), wings, ui, fireworks }.
+// Everyone else on the course at the same time shows as a see-through ghost, with "3 others climbing" under the
+// clock and who else made it on the prize card (ghosts.js, over the relay's PARKOUR peer room; with no relay
+// the course is climbed alone, exactly as before). Ghosts never touch the climb: no collision, no rules.
+//
+// API: { run, course, update(dt), restart(), finish(), teleport(n), wings, ui, fireworks, ghosts }.
 import { flyRules } from '../config.js';
 import { createRun, rayBox } from './run.js';
 import { createParkourUi } from './ui.js';
 import { createFireworks } from './fireworks.js';
+import { createGhosts } from './ghosts.js';
 
 const CARD_DELAY = 2.6;       // seconds of fireworks before the prize card comes up
 const SPLASH = ['wool_red', 'wool_yellow', 'wool_blue', 'wool_green', 'wool_purple', 'wool_pink'];
@@ -38,6 +43,8 @@ export function createParkour(game) {
   const run = createRun(course, rules, bestStore(rules.bestKey || 'memory-game-parkour-v1'));
   const ui = createParkourUi(game);
   const fireworks = createFireworks(game, ui.fireworksCanvas);
+  let ghosts = null;
+  try { ghosts = createGhosts(game, { ui, run }); } catch (e) { console.warn('[parkour] no ghosts this time', e); }
   const sound = (name, opts) => { try { if (game.audio && game.audio.play) game.audio.play(name, opts); } catch (e) { /* optional */ } };
   let wings = false, backIn = -1, cardIn = -1, finished = null;
 
@@ -151,6 +158,7 @@ export function createParkour(game) {
     if (backIn >= 0) { backIn -= dt; if (backIn < 0) { teleport(run.checkpoint); run.respawned(); } }
     if (cardIn >= 0) { cardIn -= dt; if (cardIn < 0 && !openCard()) cardIn = 0.2; }   // behind the pause card: try again
     fireworks.update(dt);
+    if (ghosts) { try { ghosts.update(dt); } catch (e) { console.warn('[parkour] the ghosts stopped', e); ghosts.close(); ghosts = null; } }
     ui.update(dt, run, mode);
   }
 
@@ -162,6 +170,7 @@ export function createParkour(game) {
 
   return {
     run, course, ui, fireworks, update, restart, finish, teleport,
+    get ghosts() { return ghosts; },
     get wings() { return wings; },
   };
 }

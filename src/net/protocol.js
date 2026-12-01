@@ -8,7 +8,8 @@
 //   {t:'intent', seq, m, a}                     an authority call: method name and its arguments (INTENTS below)
 //   {t:'state', tp, p:[x,y,z], v:[x,y,z], yaw, pitch, sn, sp}   the client's own body, up to 15 Hz
 // host -> client
-//   welcome (binary, see encodeWelcome)        seed, mode, time, notes, chests, players, entities, you + the edits
+//   welcome (binary, see encodeWelcome)        seed, mode, rules {pvp}, time, notes, chests, players, entities,
+//                                               you + the edits
 //   {t:'reject', reason}                        the join was refused ('version')
 //   {t:'block', x, y, z, id}                    a cell changed on the host
 //   {t:'ev', e, p}                              a bus event the client should replay (EVENTS below); note:changed
@@ -26,6 +27,9 @@
 export const PROTOCOL = 2;
 export const HOST_ID = 'host';
 export const LOCAL_ID = 'local';
+// The shared world's room on the relay (server/world.js hosts it). Not a four-letter code, so no browser
+// that hosts can ever be given it.
+export const WORLD_ROOM = 'WORLD';
 
 // Seconds between periodic messages.
 export const RATE = { players: 1 / 15, entities: 1 / 10, time: 5, state: 1 / 15, stateIdle: 1 };

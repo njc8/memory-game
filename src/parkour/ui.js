@@ -4,9 +4,12 @@
 // the body class `is-parkour` (styles/parkour.css), so lane U's hud.js stays as it is.
 // Cost: update() touches the DOM only when the shown text changes (the clock's tenths) or a note, the wipe or
 // the card is moving.
+// Other climbers (ghosts.js): their names float in `ghostLayer` (under the clock), setOthers(n) writes
+// "3 others climbing" under the clock, and setFinishers(list) the prize card's "who else made it" list.
 import { h, uiRoot, play } from '../ui/hud-dom.js';
 import { CRAYON, crayonStroke, svgPath, star, blob, seeded } from '../ui/story-crayon.js';
 import { formatTime } from './run.js';
+import { othersText, FINISHED, finishLine } from './ghost-model.js';
 
 export const WORDS = {
   checkpoint: (n, of) => 'Checkpoint ' + n + ' of ' + of,
@@ -65,7 +68,9 @@ export function createParkourUi(game) {
   const time = h('div.pk-time', { role: 'timer', 'aria-live': 'off' }, '0:00.0');
   const cpLine = h('span.pk-cp'), bestLine = h('span.pk-best');
   const wingsLine = h('div.pk-wings', { hidden: true }, WORDS.wings);
-  const clock = h('div.pk-clock', null, time, h('div.pk-sub', null, cpLine, bestLine), wingsLine);
+  const othersLine = h('div.pk-others', { hidden: true });
+  const clock = h('div.pk-clock', null, time, h('div.pk-sub', null, cpLine, bestLine), othersLine, wingsLine);
+  const ghostLayer = h('div.pk-ghost-names', { 'aria-hidden': 'true' });
   // the panel (lane U's look, our own keys)
   const keyCell = row => h('span.lh-keycell', null, row.keys.map(k => h('kbd.lh-kbd', null, k)), row.tag ? h('small.lh-tag', null, row.tag) : null);
   const panel = h('aside.lh-panel.pk-panel', { 'aria-label': 'How to play' },
@@ -82,7 +87,7 @@ export function createParkourUi(game) {
     wipe.style.clipPath = 'polygon(' + pts.join(',') + ')';
   }
   const fw = h('canvas.pk-fireworks', { 'aria-hidden': 'true' });
-  root.append(fw, clock, note, panel, wipe);
+  root.append(fw, ghostLayer, clock, note, panel, wipe);
   uiRoot().append(root);
   document.body.classList.add('is-parkour');
 
@@ -122,7 +127,27 @@ export function createParkourUi(game) {
   function startWipe(len) { wipeT = 0; wipeLen = len; wipe.hidden = false; wipe.style.transform = 'translateX(-130%)'; }
 
   // The prize card, on its own overlay in the menus' look. buttons: {again, fly} callbacks.
-  let card = null;
+  let card = null, finishers = [], finishedBox = null;
+  // Who else reached the top while you were here, with their times when they sent them.
+  function finishedList() {
+    if (!finishers.length) return null;
+    const MAX = 5, rows = finishers.slice(0, MAX).map(f =>
+      h('li.pk-finished-row', null, h('span.pk-finished-name', null, f.name), h('span.pk-finished-time', null, finishLine(f))));
+    if (finishers.length > MAX) rows.push(h('li.pk-finished-row.pk-finished-more', null, FINISHED.more(finishers.length - MAX)));
+    return [h('h3.pk-finished-title', null, FINISHED.heading), h('ul.pk-finished-list', null, rows)];
+  }
+  function setFinishers(list) {
+    finishers = Array.isArray(list) ? list : [];
+    if (!finishedBox) return;
+    const kids = finishedList();
+    finishedBox.hidden = !kids;
+    finishedBox.replaceChildren(...(kids || []));
+  }
+  function setOthers(n) {
+    const text = othersText(n);
+    othersLine.hidden = !text;
+    othersLine.textContent = text;
+  }
   function showPrize({ time: t, best, newBest }, on) {
     hidePrize();
     const again = h('button.lh-go', { type: 'button', onclick: e => { e.stopPropagation(); play(game, 'ui:click'); on.again(); } }, WORDS.again);
@@ -135,14 +160,16 @@ export function createParkourUi(game) {
         h('div.pk-stats', null,
           h('div.pk-stat', null, h('span.pk-stat-label', null, WORDS.time), h('strong.pk-stat-val', null, formatTime(t))),
           bestCell),
+        finishedBox = h('div.pk-finished'),
         h('p.lh-lede.pk-prize-line', null, WORDS.prize),
         h('div.lh-btns.pk-btns', null, again, fly)));
+    setFinishers(finishers);
     card.addEventListener('mousedown', e => e.stopPropagation());
     uiRoot().append(card);
     // no focus ring before anyone has pressed a key (as the title card); Tab reaches both buttons
     return card;
   }
-  function hidePrize() { if (card) { card.remove(); card = null; } }
+  function hidePrize() { if (card) { card.remove(); card = null; finishedBox = null; } }
 
   function update(dt, run, mode) {
     const shown = mode !== 'title' && mode !== 'boot';
@@ -161,10 +188,11 @@ export function createParkourUi(game) {
   }
 
   return {
-    root, fireworksCanvas: fw, update, showNote, startWipe, showPrize, hidePrize,
+    root, fireworksCanvas: fw, ghostLayer, setOthers, setFinishers, update, showNote, startWipe, showPrize, hidePrize,
     setWings(on) { wingsLine.hidden = !on; },
     get noteText() { return note.hidden ? '' : note.textContent; },
     get wiping() { return wipeT >= 0; },
     get prizeCard() { return card; },
+    get othersText() { return othersLine.hidden ? '' : othersLine.textContent; },
   };
 }

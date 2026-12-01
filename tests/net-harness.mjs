@@ -15,6 +15,7 @@ import { configFor, parseLaunch } from '../src/config.js';
 import { BLOCK } from '../src/world/blocks.js';
 import { createRelay } from '../relay/server.js';
 import { createNet } from '../src/net/net.js';
+import { generate } from '../src/world/gen.js';
 
 export const SMALL_WORLD = { sx: 48, sy: 32, sz: 48, chunk: 16, sea: 4 };
 export const GROUND = 10;                               // grass at y 10, so players stand at y 11
@@ -130,19 +131,27 @@ export function installStorage() {
   return s;
 }
 
-// mode: 'story' | 'host' | 'join'. Returns a game in 'play' with a local player at spawn, like main.js
-// leaves it before it creates game.net (lane M2 creates the net last).
-export function makeGame({ mode = 'host', name = mode === 'host' ? 'Ada' : 'Sam', room = null, relay = null, world: size = SMALL_WORLD } = {}) {
+// mode: 'story' | 'host' (the host's side, as server/world.js) | 'join' (a page in the shared world). Both of
+// the last two are multiplayer. Returns a game in 'play' with a local player at spawn, like main.js
+// leaves it before it creates game.net (lane M2 creates the net last). player: false leaves out the local
+// player (and the renderer), as the shared world's host has none (server/world.js). generated: the real
+// flat world at its real size (generate, as main.js and server/world.js build it), for clients of the
+// shared world; otherwise a small hand-made one.
+export function makeGame({ mode = 'host', name = mode === 'host' ? 'Ada' : 'Sam', room = null, relay = null, world: size = SMALL_WORLD, player = true, generated = false } = {}) {
   const q = mode === 'story' ? '' : '?mode=' + mode + (room ? '&room=' + room : '') + (name ? '&name=' + name : '') + (relay ? '&relay=' + encodeURIComponent(relay) : '');
-  const config = configFor(parseLaunch(q));
-  config.world = { ...size };
+  const config = configFor(parseLaunch(q), { server: mode === 'host' });      // a host is the server's side; a join, a page
+  if (!generated) config.world = { ...size };
   const bus = new Events();
   let clock = 0;
   const seed = config.creative ? config.creative.seed : 1;
   const game = { config, bus, seed, mode: 'play', players: new Map(), localPlayer: null, clock: () => clock };
   game.advance = dt => { clock += dt; };
   game.world = new World(config.world, seed);
-  flatWorld(game.world);
+  if (generated) {
+    const places = generate(game.world, seed, { mode: 'flat' });
+    for (const n of (places && places.notes) || []) game.world.notes.set(n.x + ',' + n.y + ',' + n.z, { text: n.text, by: n.by || 'a memory', at: 0, example: true });
+    for (const c of (places && places.chests) || []) game.world.setChest(c.x, c.y, c.z, c.items, c.once);
+  } else flatWorld(game.world);
   game.time = createTime(config.day);
   game.light = createLight(game.world);
   game.light.computeAll();
@@ -165,15 +174,17 @@ export function makeGame({ mode = 'host', name = mode === 'host' ? 'Ada' : 'Sam'
     effects: { burst() {}, popBlock() {}, setBreaking() {}, setHighlight() {} },
     memory: { stamp() {}, toBytes: () => null, fromBytes() {} },
   };
-  game.world.addListener((x, y, z, prev, id) => { const keys = game.light.onBlockChanged(x, y, z, prev, id) || []; game.renderer.onBlockChanged(x, y, z, keys); });
+  game.world.addListener((x, y, z, prev, id) => { const keys = game.light.onBlockChanged(x, y, z, prev, id) || []; if (game.renderer) game.renderer.onBlockChanged(x, y, z, keys); });
   game.audio = { played: [], play(n, o) { this.played.push([n, o]); }, unlock() {} };
-  const me = game.makePlayer('local', name || 'You');
-  game.players.set(me.id, me);
-  game.localPlayer = me;
   game.authority = createAuthority(game);
   game.memories = createMemories(game);
   game.entities = fakeEntities(game);
-  game.authority.respawn(me.id);
+  if (player) {
+    const me = game.makePlayer('local', name || 'You');
+    game.players.set(me.id, me);
+    game.localPlayer = me;
+    game.authority.respawn(me.id);
+  } else game.renderer = null;
   // Record every event, for assertions.
   game.events = [];
   const emit = bus.emit.bind(bus);
@@ -211,20 +222,21 @@ export async function session(kind = 'relay') {
   const s = {
     relay, url, games,
     async host(opts = {}) {
-      const g = makeGame({ mode: 'host', name: opts.name || 'Ada' });
+      const g = makeGame({ mode: 'host', name: opts.name || 'Ada', player: opts.player !== false });
       if (opts.before) opts.before(g);
       games.push(g);
-      g.net = createNet(g, { role: 'host', room: opts.room, relay: url });
+      // inProcess: hosted inside the relay's own process (relay.local), as the shared world is
+      g.net = createNet(g, { role: 'host', room: opts.room, relay: opts.inProcess && relay ? relay.local : url });
       await g.net.ready;
       return g;
     },
-    client(name, room) {
-      const g = makeGame({ mode: 'join', name, room });
+    client(name, room, opts = {}) {
+      const g = makeGame({ mode: 'join', name, room, generated: !!opts.generated });
       games.push(g);
       g.net = createNet(g, { role: 'client', room, name, relay: url });
       return g;
     },
-    async join(name, room) { const g = s.client(name, room); await g.net.ready; return g; },
+    async join(name, room, opts) { const g = s.client(name, room, opts); await g.net.ready; return g; },
     async end() {
       stop();
       for (const g of games) if (g.net) g.net.close();

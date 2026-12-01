@@ -10,7 +10,10 @@
 //   - applies blocks through world.set (lighting and meshing follow), replays the host's events on this
 //     page's bus with this player's id as 'local', shows other players with entities.upsertPlayer /
 //     removePlayer and creatures with entities.applySnapshot
-//   - streams its own body (15 Hz while moving), and reconnects by itself when the connection drops
+//   - streams its own body (15 Hz while moving), and reconnects by itself when the connection drops; with
+//     keepTrying (the shared world) it never gives up on a connection that does not come or that drops,
+//     since the server may be asleep and takes a while to wake; only a refusal (version, full, replaced) ends it
+//   - takes the world's rules from the welcome (rules.pvp: whether players can hurt each other)
 // Wire format: protocol.js.
 import { PROTOCOL, HOST_ID, LOCAL_ID, RATE, PREDICTED, q2, q3, pack, unpack, localIds, decodeWelcome, isVec3 } from './protocol.js';
 import { connect } from './transport.js';
@@ -20,11 +23,12 @@ import { BLOCKS } from '../world/blocks.js';
 import { CHEST_SLOTS } from '../world/world.js';
 
 const RETRY_MS = [500, 1000, 2000, 3000, 5000];
+const FINAL = ['full', 'bad-request', 'version', 'replaced'];   // reasons a keepTrying client still stops for
 const GIVE_UP_MS = 90000;          // a host reloading its page comes back within this
 const TOKEN_KEY = 'memory-game-player';
 const BULK = 512;                  // a resync with more changed cells than this relights the whole world at once
 
-export function startClient(game, net, { url, room, name }) {
+export function startClient(game, net, { url, room, name, keepTrying = false }) {
   const { world, bus, config } = game;
   const me = game.localPlayer;
   const local = game.authority;    // the real authority: it runs this page's predictions
@@ -266,6 +270,7 @@ export function startClient(game, net, { url, room, name }) {
     if (obj.seed !== game.seed) { fail('world-mismatch'); return; }
     myId = obj.playerId;
     net.id = myId;
+    if (obj.rules && typeof obj.rules.pvp === 'boolean' && config.creative) config.creative.pvp = obj.rules.pvp;
     net.room = obj.room || net.room;
     if (obj.name) { me.name = obj.name; net.name = obj.name; }
     if (!welcomed) bulkLoad(edits); else resync(edits);
@@ -327,6 +332,13 @@ export function startClient(game, net, { url, room, name }) {
   function dropped(reason) {
     transport = null;
     inRoom = false;
+    if (keepTrying) {
+      if (FINAL.includes(reason)) { fail(reason); return; }
+      retry++;
+      net.setStatus(welcomed ? 'reconnecting' : 'connecting', reason);
+      retryTimer = setTimeout(open, RETRY_MS[Math.min(retry, RETRY_MS.length) - 1]);
+      return;
+    }
     if (!welcomed) {
       // Not in yet: a wrong code or a full room is final; a network hiccup gets a few more tries.
       if (['no-room', 'full', 'bad-request', 'version', 'replaced'].includes(reason) || ++retry > 3) { fail(reason); return; }

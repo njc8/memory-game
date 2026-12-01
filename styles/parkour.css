@@ -25,6 +25,7 @@ body.is-parkour #ui > .lh-top { display: none !important; }    /* the survival g
 .pk-sub { display: flex; gap: 18px; font: 700 21px/1.1 var(--font-hand); }
 .pk-best { opacity: 0.72; }
 .pk-wings { font: 700 19px/1.2 var(--font-hand); opacity: 0.85; margin-top: 2px; }
+.pk-others { font: 700 19px/1.2 var(--font-hand); opacity: 0.66; margin-top: 1px; }
 .pk-hud[data-state="ready"] .pk-time { opacity: 0.55; }
 .pk-hud[data-state="done"] .pk-time { text-shadow: 0 0 16px var(--glow), 0 0 5px var(--paper), 0 0 1px var(--paper); }
 .pk-hud:not([data-mode="play"]):not([data-mode="resuming"]) .pk-panel,
@@ -69,6 +70,33 @@ body.is-parkour #ui > .lh-top { display: none !important; }    /* the survival g
 @keyframes pk-star { from { opacity: 0; transform: scale(0.3) rotate(-40deg); } }
 .pk-prize-line { font-size: 25px; max-width: 18em; }
 .pk-btns { width: 100%; }
+
+/* ---------------------------------------------------------------- other climbers (ghosts.js) */
+/* their names over their heads: the friends' name look (story.css .lh-name), a little fainter, a dot of their
+   scarf colour, and a small crayon star once they reached the trophy */
+.pk-ghost-names { position: absolute; inset: 0; overflow: hidden; }
+.pk-ghost-name {
+  position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 5px; white-space: nowrap;
+  color: rgba(var(--ink-rgb), 0.86); font: 700 28px/1 var(--font-hand);
+  text-shadow: 0 0 10px var(--paper), 0 0 4px var(--paper), 0 0 1px var(--paper);
+  transform-origin: 50% 100%; will-change: transform, opacity; opacity: 0;
+}
+.pk-ghost-name::before {
+  content: ""; position: absolute; inset: -10px -14px -8px; z-index: -1; border-radius: 50%;
+  background: radial-gradient(ellipse closest-side, rgba(var(--paper-rgb), 0.5) 0%, rgba(var(--paper-rgb), 0.22) 60%, rgba(var(--paper-rgb), 0) 100%);
+}
+.pk-ghost-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; margin-top: 3px; box-shadow: 0 0 0 1.5px rgba(var(--ink-rgb), 0.5); }
+.pk-ghost-name .pk-star { width: 26px; height: 26px; margin: -4px -1px -2px -4px; }
+
+/* on the prize card: who else made it while you were here */
+.pk-finished { width: 100%; display: grid; justify-items: center; gap: 4px; }
+.pk-finished[hidden] { display: none; }
+.pk-finished-title { margin: 0; font: 600 13px var(--font-body); opacity: 0.7; }
+.pk-finished-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto auto; column-gap: 18px; row-gap: 1px; }
+.pk-finished-row { display: contents; font: 700 24px/1.15 var(--font-hand); }
+.pk-finished-name { justify-self: end; max-width: 14em; overflow: hidden; text-overflow: ellipsis; }
+.pk-finished-time { justify-self: start; font-variant-numeric: tabular-nums; opacity: 0.8; }
+.pk-finished-row.pk-finished-more { display: block; grid-column: 1 / -1; justify-self: center; font-size: 19px; opacity: 0.66; }
 
 /* ---------------------------------------------------------------- the parkour cards in menus.js */
 .lh-card--parkour .lh-lede { font-size: 34px; opacity: 1; margin-top: -4px; }

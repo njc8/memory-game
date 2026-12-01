@@ -1,7 +1,8 @@
 // Boot of every launch mode, for
 //   node tests/smoke.mjs --lane M2 --port 8206 --eval tests/e2e-modes.eval.js --out <dir>
-// The smoke page itself is story mode (?debug). A host and a client boot in two iframes on the same page and
-// talk over the loopback relay (BroadcastChannel), so one headless Chrome covers all three modes.
+// The smoke page itself is story mode (?debug). The shared world's host (server/world.js) runs on this page and
+// two multiplayer pages boot in iframes and play in it over the loopback relay (BroadcastChannel), so one
+// headless Chrome covers story and multiplayer. (Parkour has its own: tests/parkour.eval.js.)
 // Every check is PASS or FAIL with what it saw; a lane that has not landed yet shows up as a FAIL naming it.
 const log = [];
 const check = (name, ok, extra) => log.push((ok ? 'PASS ' : 'FAIL ') + name + (extra !== undefined ? ' ' + JSON.stringify(extra) : ''));
@@ -201,7 +202,10 @@ const mouse = (win, target, type, button) => target.dispatchEvent(new win.MouseE
     { story: loaded && loaded.story ? { chapter: loaded.story.chapter, done: loaded.story.done } : null });
 }
 
-// ================================================================ host and join (two iframes)
+// ================================================================ the shared world (two iframes)
+// The shared world's host is server/world.js, which relay/server.js runs on the server; here it runs on this
+// page over the loopback (BroadcastChannel), and two pages in iframes are its players. The first page asks
+// for the world before it exists, so it shows the waking card and then gets in by itself.
 function frame(query, left) {
   const f = document.createElement('iframe');
   f.src = '/?debug&' + query;
@@ -214,124 +218,125 @@ const atTitle = f => { const g = gameIn(f); return g && g.mode === 'title' ? g :
 const loadingText = f => { const el = f.contentDocument && f.contentDocument.getElementById('loading-text'); return el ? el.textContent : null; };
 const frames = [];
 
-const hostF = frame('mode=host&relay=loopback', 20); frames.push(hostF);
-const host = await until(() => atTitle(hostF), 30000);
-check('host: boots to the title card', !!host, host ? undefined : { loading: loadingText(hostF) });
-let room = null;
-if (host) {
-  const C = host.config.creative;
-  check('host: launch mode with creative rules', host.launch.mode === 'host' && !!C && C.pvp && host.config.mobs.hostileCap === 0 && host.seed === C.seed,
-    { mode: host.launch.mode, seed: host.seed, hostileCap: host.config.mobs.hostileCap });
-  check('host: no story in multiplayer', host.story === null && host.storyUi === null);
-  const s = host.world.spawn, cx = Math.floor(s.x), cz = Math.floor(s.z);
+const samF = frame('mode=multiplayer&name=Sam&relay=loopback', 20); frames.push(samF);
+const waking = await until(() => { const g = gameIn(samF); return g && g.menus && g.menus.current === 'waking' && g; }, 30000);
+check('multiplayer: with no world to reach, the page says the shared world is waking', !!waking,
+  { mode: gameIn(samF) && gameIn(samF).mode, card: gameIn(samF) && gameIn(samF).menus && gameIn(samF).menus.current, loading: loadingText(samF) });
+if (waking) {
+  const text = samF.contentDocument.querySelector('.lh-menu').textContent;
+  check('multiplayer: the waking card is calm words and a way back, never an error', /Waking the shared world/.test(text) && /keeps trying/.test(text) && !/error|failed|could not/i.test(text), { text });
+  await shot('modes-03-waking');
+}
+
+const { createWorld } = await import('/server/world.js');
+const shared = createWorld({ relay: 'loopback', log: null });
+await Promise.race([shared.ready, sleep(10000)]);
+const W = shared.game;
+check('world: the shared world runs here as on the server: no player of its own, room WORLD', W.localPlayer === null && W.net.role === 'host' && W.net.room === 'WORLD' && W.net.status === 'open' && W.config.server === true,
+  { status: W.net.status, room: W.net.room });
+
+const sam = await until(() => atTitle(samF), 40000);
+check('multiplayer: the waiting page gets in by itself once the world is there', !!sam, sam ? undefined : { status: gameIn(samF) && gameIn(samF).net && gameIn(samF).net.status });
+const kimF = frame('mode=join&room=ABCD&name=Kim&relay=loopback', 660); frames.push(kimF);
+const kim = await until(() => atTitle(kimF), 40000);
+check('multiplayer: an old ?mode=join link opens the shared world too', !!kim && kim.launch.mode === 'multiplayer', kim ? { mode: kim.launch.mode } : { loading: loadingText(kimF) });
+
+if (sam && kim) {
+  const C = sam.config.creative;
+  check('multiplayer: launch mode, a client of the world, creative rules, no fighting', sam.launch.mode === 'multiplayer' && sam.net.role === 'client' && sam.net.room === 'WORLD' && !!C && C.pvp === false && sam.config.mobs.hostileCap === 0,
+    { role: sam.net.role, room: sam.net.room, pvp: C && C.pvp });
+  check('multiplayer: no story', sam.story === null && sam.storyUi === null);
+  check('multiplayer: the same world seed as the server', sam.seed === W.seed && kim.seed === W.seed);
+  const s = sam.world.spawn, cx = Math.floor(s.x), cz = Math.floor(s.z);
   const tops = [];
-  for (let dz = -4; dz <= 4; dz += 2) for (let dx = -4; dx <= 4; dx += 2) tops.push(host.world.topY(cx + dx, cz + dz));
-  check('host: the flat world (grass at y 30 around the spawn; lane V1)', tops.every(t => t === 30), { tops: [...new Set(tops)] });
-  check('host: every item remembered at join', host.localPlayer.unlocked.size === host.items.ITEMS.length,
-    { unlocked: host.localPlayer.unlocked.size, items: host.items.ITEMS.length });
-  check('host: game.makePlayer builds a Player with everything remembered', (() => { const q = host.makePlayer('probe', 'Probe'); return q.name === 'Probe' && q.unlocked.size === host.items.ITEMS.length && q.inventory && q.body; })());
-  check('host: the net is the real one, as host (lane M1)', !!host.net && !host.net.isStub && host.net.role === 'host', host.net && { role: host.net.role, status: host.net.status, stub: !!host.net.isStub });
-  room = await until(() => host.net && host.net.room, 10000);
-  check('host: has a room code', !!room, { room });
-}
+  for (let dz = -4; dz <= 4; dz += 2) for (let dx = -4; dx <= 4; dx += 2) tops.push(sam.world.topY(cx + dx, cz + dz));
+  check('multiplayer: the flat world (grass at y 30 around the spawn; lane V1)', tops.every(t => t === 30), { tops: [...new Set(tops)] });
+  check('multiplayer: named from the URL, everything remembered', sam.localPlayer.name === 'Sam' && kim.localPlayer.name === 'Kim' && sam.localPlayer.unlocked.size === sam.items.ITEMS.length,
+    { sam: sam.localPlayer.name, kim: kim.localPlayer.name, unlocked: sam.localPlayer.unlocked.size });
+  check('multiplayer: a page never saves, never spawns creatures of its own', sam.save.write(sam) === false && sam.config.mobs.passiveCap === 0);
+  check('world: holds both players', await until(() => W.net.players.map(p => p.name).sort().join() === 'Kim,Sam', 5000), W.net.players.map(p => p.name));
+  const card = samF.contentDocument.querySelector('.lh-menu');
+  const told = await until(() => card && /One other person is here/.test(card.textContent), 3000);
+  check('multiplayer: the first card names the world and you, and says who else is here', !!told && /The shared world/.test(card.textContent) && /You are Sam/.test(card.textContent),
+    { text: card && card.textContent });
+  await shot('modes-04-shared-card');
 
-let client = null;
-if (room) {
-  const joinF = frame('mode=join&room=' + encodeURIComponent(room) + '&name=Sam&relay=loopback', 660); frames.push(joinF);
-  client = await until(() => atTitle(joinF), 40000);
-  check('join: boots to the title card after net.ready', !!client, client ? undefined : { loading: loadingText(joinF) });
-  if (client) {
-    check('join: launch mode, client net, creative rules', client.launch.mode === 'join' && client.net && client.net.role === 'client' && !!client.config.creative,
-      { role: client.net && client.net.role, status: client.net && client.net.status });
-    check('join: the same world seed as the host', client.seed === host.seed, { client: client.seed, host: host.seed });
-    check('join: named from the URL, everything remembered', client.localPlayer.name === 'Sam' && client.localPlayer.unlocked.size === client.items.ITEMS.length,
-      { name: client.localPlayer.name, unlocked: client.localPlayer.unlocked.size });
-    check('join: never saves, never spawns creatures of its own', client.save.write(client) === false && client.config.mobs.passiveCap === 0 && client.config.mobs.hostileCap === 0);
-    const joined = await until(() => [...host.players.values()].some(q => q.name === 'Sam'), 5000);
-    check('host: holds the joined player', !!joined, { players: [...host.players.values()].map(q => q.name) });
-
-    // a block placed on the host shows up on the client, and the client breaks it through the host
-    const hp = host.localPlayer, planks = host.items.blockOf('oak_planks');
-    const spot = cellsBeside(host, (x, y, z) => host.world.get(x, y, z) === 0)[0] || { x: 0, y: 0, z: 0 };
-    const { x: bx, y: by, z: bz } = spot;
-    const placed = host.authority.placeBlock(hp.id, bx, by, bz, 'oak_planks');
-    const seen = await until(() => client.world.get(bx, by, bz) === planks, 4000);
-    check('net: a block placed on the host reaches the client', placed && !!seen, { placed, client: client.world.get(bx, by, bz) });
-    await sleep(600);
-    const asked = client.authority.breakBlock(client.localPlayer.id, bx, by, bz);
-    const gone = await until(() => host.world.get(bx, by, bz) === 0 && client.world.get(bx, by, bz) === 0, 4000);
-    check('net: the client breaks it through the host', !!gone, { asked, host: host.world.get(bx, by, bz), client: client.world.get(bx, by, bz) });
-    await sleep(300);
-    let diff = 0;
-    for (let i = 0; i < host.world.data.length; i++) if (host.world.data[i] !== client.world.data[i]) diff++;
-    check('net: host and client hold the same world', diff === 0, { differentCells: diff });
-
-    client.debugPlay(); await sleep(600);
-    await shot('modes-03-host-and-join');
-  }
-}
-
-// creative breaking with a real held mouse button on the host: a stone block by hand
-if (host) {
-  const hw = hostF.contentWindow, hp = host.localPlayer, canvas = hostF.contentDocument.getElementById('game');
-  host.debugPlay(); await sleep(150);
-  // away from the spawn, where the other player stands, onto open ground
-  const sp = host.world.spawn;
-  for (const [dx, dz] of [[12, 0], [-12, 0], [0, 12], [0, -12]]) {
-    const x = Math.floor(sp.x) + dx, z = Math.floor(sp.z) + dz, y = host.world.topY(x, z) + 1;
-    if (solidAt(host, x, y - 1, z) && freeAt(host, x, y, z) && freeAt(host, x, y + 1, z)) {
-      hp.body.pos.x = x + 0.5; hp.body.pos.y = y; hp.body.pos.z = z + 0.5; hp.body.vel.x = hp.body.vel.y = hp.body.vel.z = 0;
-      break;
-    }
-  }
+  // a block Sam places reaches the world and Kim; Kim breaks it again through the world
+  sam.debugPlay(); kim.debugPlay(); await sleep(300);
+  const bothOpen = () => sam.net.status === 'open' && kim.net.status === 'open';
+  check('net: both pages are in the world', !!await until(bothOpen, 20000), { sam: sam.net.status + ' ' + sam.net.error, kim: kim.net.status + ' ' + kim.net.error });
+  const planks = sam.items.blockOf('oak_planks');
+  // the first open cell beside Sam that takes a block (Kim or an animal may stand in one)
+  sam.authority.setSlot(sam.localPlayer.id, 0, 'oak_planks');
+  const spot = cellsBeside(sam, (x, y, z) => sam.world.get(x, y, z) === 0).find(c => sam.authority.placeBlock(sam.localPlayer.id, c.x, c.y, c.z, 'oak_planks')) || null;
+  const { x: bx, y: by, z: bz } = spot || { x: 0, y: 0, z: 0 };
+  const placed = !!spot;
+  const seen = await until(() => W.world.get(bx, by, bz) === planks && kim.world.get(bx, by, bz) === planks, 4000);
+  check('net: a block placed by one player reaches the world and the other', placed && !!seen, { placed, world: W.world.get(bx, by, bz), kim: kim.world.get(bx, by, bz), sam: sam.net.status, dead: sam.localPlayer.dead });
+  await sleep(600);                                              // Kim wakes on the ring, within reach
+  const asked = kim.authority.breakBlock(kim.localPlayer.id, bx, by, bz);
+  const gone = await until(() => W.world.get(bx, by, bz) === 0 && sam.world.get(bx, by, bz) === 0, 4000);
+  check('net: the other player breaks it through the world', !!gone, { asked, world: W.world.get(bx, by, bz), sam: sam.world.get(bx, by, bz) });
   await sleep(300);
+  let diff = 0;
+  for (let i = 0; i < W.world.data.length; i++) if (W.world.data[i] !== sam.world.data[i] || W.world.data[i] !== kim.world.data[i]) diff++;
+  check('net: the world and both pages hold the same blocks', diff === 0, { differentCells: diff });
+  await sleep(400);
+  await shot('modes-05-shared-world');
+}
+
+// creative breaking with a real held mouse button on a page in the shared world: a stone block by hand
+if (sam) {
+  const hw = samF.contentWindow, hp = sam.localPlayer, canvas = samF.contentDocument.getElementById('game');
+  sam.debugPlay(); await sleep(300);
+  await until(() => sam.net.status === 'open', 20000);
+  // Where Sam stands (the server sends a page back if its player jumps further than anyone could walk). The
+  // world's animals wander: clear the ones near Sam so none steps into the aim (the pages follow).
+  const near = e => e.type !== 'player' && Math.hypot(e.body.pos.x - hp.body.pos.x, e.body.pos.z - hp.body.pos.z) < 12;
+  for (const e of W.entities.list.slice()) if (near(e)) W.entities.remove(e.id);
+  await until(() => !sam.entities.list.some(near), 2000);
   // a stone block in an open cell (air, water or plants) beside the player, with the crosshair on it
-  const open = (x, y, z) => freeAt(host, x, y, z) || /water/.test(keyOf(host, host.world.get(x, y, z)) || '');
-  const stone = host.items.blockOf('stone');
+  const open = (x, y, z) => freeAt(sam, x, y, z) || /water/.test(keyOf(sam, sam.world.get(x, y, z)) || '');
+  const stone = sam.items.blockOf('stone');
+  sam.authority.setSlot(hp.id, 8, null);                          // an empty hand: a left press breaks (a block in hand would place)
+  sam.authority.selectSlot(hp.id, 8);
   let cell = null, placed = false;
-  for (const c of cellsBeside(host, open)) {
-    if (!host.authority.placeBlock(hp.id, c.x, c.y, c.z, 'stone')) continue;
+  for (const c of cellsBeside(sam, open)) {
+    if (!sam.authority.placeBlock(hp.id, c.x, c.y, c.z, 'stone')) continue;
     placed = true;
-    aim(host, c.x + 0.5, c.y + 0.5, c.z + 0.5);
-    const onIt = await until(() => { const t = host.interaction.target; return t && t.kind === 'block' && t.x === c.x && t.y === c.y && t.z === c.z; }, 800, 50);
+    await until(() => W.world.get(c.x, c.y, c.z) === stone, 2000, 25);
+    aim(sam, c.x + 0.5, c.y + 0.5, c.z + 0.5);
+    const onIt = await until(() => { const t = sam.interaction.target; return t && t.kind === 'block' && t.x === c.x && t.y === c.y && t.z === c.z; }, 800, 50);
     if (onIt) { cell = c; break; }
   }
   const { x: sx, y: sy, z: sz } = cell || { x: 0, y: 0, z: 0 };
   let ms = null;
-  if (cell && host.world.get(sx, sy, sz) === stone) {
+  if (cell && sam.world.get(sx, sy, sz) === stone) {
     const t0 = performance.now();
     mouse(hw, canvas, 'mousedown', 0);
-    const broke = await until(() => host.world.get(sx, sy, sz) !== stone, 3000, 16);
+    const broke = await until(() => sam.world.get(sx, sy, sz) !== stone, 3000, 16);
     mouse(hw, hw.document, 'mouseup', 0);
     ms = broke ? Math.round(performance.now() - t0) : null;
   }
-  check('host: holding left breaks stone by hand in a moment (creative)', ms !== null && ms < 700,
-    { ms, cell, placed, target: host.interaction.target && host.interaction.target.kind, mode: host.mode });
+  check('multiplayer: holding left breaks stone by hand in a moment (creative)', ms !== null && ms < 700,
+    { ms, cell, placed, target: sam.interaction.target && sam.interaction.target.kind, mode: sam.mode, net: sam.net.status });
+  check('world: and the world has it broken too', !!cell && !!await until(() => W.world.get(sx, sy, sz) !== stone, 3000));
 
   // flying with a real double tap of Space, then Shift down until it lands
-  replay(host); await sleep(200);
+  replay(sam); await sleep(200);
   const y0 = hp.body.pos.y;
   key(hw, 'keydown', 'Space'); await sleep(90); key(hw, 'keyup', 'Space'); await sleep(90);
   key(hw, 'keydown', 'Space'); await sleep(700); key(hw, 'keyup', 'Space'); await sleep(300);
   const climbed = hp.body.pos.y - y0;
-  check('host: a double tap of Space flies and Space climbs', host.controller.flying === true && hp.flying === true && climbed > 2,
-    { flying: host.controller.flying, climbed: +climbed.toFixed(2) });
-  await shot('modes-04-host-flying');
+  check('multiplayer: a double tap of Space flies and Space climbs', sam.controller.flying === true && hp.flying === true && climbed > 2,
+    { flying: sam.controller.flying, climbed: +climbed.toFixed(2) });
+  await shot('modes-06-flying');
   key(hw, 'keydown', 'ShiftLeft');
-  const landed = await until(() => host.controller.flying === false, 4000, 50);
+  const landed = await until(() => sam.controller.flying === false, 4000, 50);
   key(hw, 'keyup', 'ShiftLeft');
-  check('host: Shift sinks and touching down ends the flight', !!landed && hp.body.onGround, { flying: host.controller.flying, y: +hp.body.pos.y.toFixed(2) });
-}
-
-// a room nobody hosts: the client says so on the loading screen and offers the way back
-if (room) {
-  const lostF = frame('mode=join&room=NOBODY&name=Kim&relay=loopback', 340); frames.push(lostF);
-  const said = await until(() => !!(lostF.contentDocument && lostF.contentDocument.querySelector('#loading a')), 40000, 250);
-  const back = lostF.contentDocument && lostF.contentDocument.querySelector('#loading a');
-  check('join: an unknown room says so, with a way back to the title', !!said && !!back && !/mode=join/.test(back.href) && !/remembering|finding/.test(loadingText(lostF) || ''),
-    { text: loadingText(lostF), back: back && back.href });
-  await shot('modes-05-unknown-room');
+  check('multiplayer: Shift sinks and touching down ends the flight', !!landed && hp.body.onGround, { flying: sam.controller.flying, y: +hp.body.pos.y.toFixed(2) });
 }
 
 for (const f of frames) f.remove();
+shared.close();
 return log;
