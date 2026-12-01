@@ -60,6 +60,9 @@ try {
     args: ['--ignore-gpu-blocklist', '--enable-webgl', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
   });
   const page = await browser.newPage();
+  // A smoke page never takes the pointer lock: a hidden Chrome that is granted one grabs the real cursor of
+  // whoever is using this Mac. Without the method the game plays in drag-look (src/player/input.js).
+  await page.evaluateOnNewDocument(() => { delete Element.prototype.requestPointerLock; });
   const logs = [];
   page.on('console', m => { const t = m.type(); if (t === 'error' || t === 'warning') logs.push(t + ': ' + m.text().slice(0, 800)); });
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
