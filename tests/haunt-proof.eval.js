@@ -294,11 +294,14 @@ await snap('h-71-sheep-getting-up', 1500);
 await snap('h-71-sheep-leaving', 2600);
 go({ x: P(-1.5, -3.5, 0).x, y: F + 1.7, z: P(-1.5, -3.5, 0).z }, P(6, 0, 0.6), 70);
 await snap('h-71-sheep-out-on-the-meadow', 2400);
+const last = haunt.state.sheepAt;
 R.setLayer('game'); try { game.layer = 'game'; } catch (e) { /* held */ }
+// at the cut the haunt's sheep is gone and one of the island's stands where it was
+out.sheepJoined = { mode: haunt.state.sheep, was: last && { x: round(last.x, 1), z: round(last.z, 1) }, there: !!last && game.entities.list.some(e => e.type === 'sheep' && Math.hypot(e.body.pos.x - last.x, e.body.pos.z - last.z) < 1.5), sheepBefore: before, sheepNow: game.entities.list.filter(e => e.type === 'sheep').length };
 await Promise.race([leaving, sleep(3000)]);
 await snap('h-72-sheep-one-of-the-flock', 900);
 go({ x: P(-3.2, 1.8, 0).x, y: F + 1.7, z: P(-3.2, 1.8, 0).z }, P(1.5, -0.5, 0.3), 76); await snap('h-72-grass-in-the-meadow', 900);
-out.checks.sheepJoinsTheFlock = haunt.state.sheep === 'gone' && game.entities.list.filter(e => e.type === 'sheep').length === before + 1;
+out.checks.sheepJoinsTheFlock = out.sheepJoined.mode === 'gone' && out.sheepJoined.there;
 phase('end');
 if (ui) ui.style.visibility = '';
 return out;
