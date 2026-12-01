@@ -1,6 +1,8 @@
-# Story mode (v3)
+# Story mode (v3, with phase 5's changes)
 
 Status: direction from Nolan, with one note added after the first draft: the story should be finishable in roughly 15 minutes (a target, not a hard guarantee).
+Phase 5 (Nolan, after playing v3): the office is a metaphor for working hard and never playing, not a real job of eleven years; Memory Game is an escape from the work, so nothing progresses until you have done some; more kinds of work; errands that work; and no old house (chapter 3 builds your own).
+`docs/PHASE5.md` lists those changes and who builds them.
 The direction: a bigger, duller office you can walk around but never leave, a sentence or two of exposition, a far more supernatural arrival for Memory Game, and chapters where the next step is always obvious (including a fix for chapter 3, which asked you to build a house beside a house).
 Details designed by the orchestrator.
 Edit anything; the build follows this page.
@@ -17,8 +19,8 @@ Edit anything; the build follows this page.
 4. **The next step is always on screen.**
    Under each chapter's goal sits one plain line saying exactly what to do now, with the key to press.
    The thing to act on is circled in crayon, and an arrow at the edge of the view points to it when you are facing away.
-5. **Chapter 3 repairs the kid's old house** instead of building a shelter next to a perfectly good cabin.
-   The cabin is now a ruin from the first minute, the missing blocks are sketched in pencil for you to fill, and the torch is waiting in the kid's old chest.
+5. **Chapter 3 builds a little house of your own** (phase 5: there is no cabin and no ruin any more, so nothing sits beside it).
+   The torch is waiting in the kid's old chest, out in the yard.
 6. **Chapter 4 is a fight.**
    Lots of monsters come in the night, and the night lasts until you have beaten ten of each kind.
 7. **The whole story runs about 15 minutes.**
@@ -61,13 +63,12 @@ Black.
 Two lines in the office's grey type, one after the other, about three seconds each.
 Then the strip lights stutter on, row by row, over the floor.
 
-> It has been Tuesday for eleven years.
-> I don't remember what I was like before.
+> There is always one more thing to finish first.
+> I can't remember the last time I played.
 
 Those are the only words of exposition in the game.
-The computer agrees in its own way: the corner of its menu bar reads `Tue 11:56` and `Day 4,015`.
-
-Alternates for the second line, if you want it plainer or drier: "I used to make things." or "Nothing I do here is for anything."
+The office is not a real job and nothing says how long you have been in it: it is what working hard and never playing feels like.
+The computer's clock agrees in its own way: the corner of its menu bar reads `Tue 11:56`, and it stays 11:56.
 
 ## The loop
 
@@ -115,6 +116,14 @@ Alternates for the second line, if you want it plainer or drier: "I used to make
 ### The work
 
 The six tasks from v2 stay (mark 12 emails as read, type 0 in column F, archive the FINAL files, approve a request to approve a request, wait for Sync, select every square that contains a spreadsheet).
+Phase 5 adds eight more, so each stretch brings work you have not seen yet: stamp eight invoices APPROVED, accept six meeting invites, scroll to the bottom of the updated policy to accept it, fill in your timesheet, answer the satisfaction survey, compress an attachment until it is under 2 MB, clear your notifications, and finish module 7 of mandatory training.
+Each takes 10 to 20 seconds, is clearly work, and is clearly for nothing.
+
+**Memory Game is an escape from this, so the work comes first.**
+Nothing progresses until you have done it: each office stretch asks for a few finished tasks (two or three) before anything strange happens, and no amount of waiting replaces them.
+A plain grey line at the top of the view always says what the work is right now ("Work: Stamp 8 invoices APPROVED.", "Collect the report from the printer (back wall).", "Walk to the water cooler.").
+It never counts down: the work never visibly ends, the haunting simply comes once you have done enough of it.
+
 What changes is how flat and how pointless it all feels:
 
 - **Nothing you finish changes anything.**
@@ -122,8 +131,8 @@ What changes is how flat and how pointless it all feels:
 - **Tasks undo each other.**
   After you archive the FINAL files, an email asks you to restore them from Archive, and that is the next task.
 - **Some work makes you walk.**
-  "Print the report." sends you across the floor to the printer.
-  The next task is "Shred the report.", at the shredder on the opposite wall.
+  "Print the report." opens a print dialog; you click Print, get up, walk across the floor to the printer and collect the page (a grey light blinks on it while a job waits).
+  The next task is "Shred the report.": carry the page to the shredder on the opposite wall and feed it in.
 - **The mandatory movement break.**
   A pop-up nobody can dismiss: "You have been seated for 4 hours. Walk to the water cooler and back."
   It shows the keys (W A S D, mouse).
@@ -245,7 +254,7 @@ After the last chapter comes the ending: the window will not close.
 |---|---|---|---|---|---|
 | 1 | curiosity | Punch a tree. | Walk to the tree. / Hold left click on its trunk. | a log is remembered | "...huh." |
 | 2 | making | Make planks, then a wooden pickaxe. | Press E. / Click the planks. / Click the wooden pickaxe. | the pickaxe is in your hand | "I used to be good at this." |
-| 3 | a place of your own | Fix up the old house before dark, and light it. | Click each sketched block to fill it in (3 of 9). / Open the old chest: click it. / Take the torch. / Put the torch inside the house. | every sketched block is filled and a torch you placed is inside | "Mine." |
+| 3 | a place of your own | Build a little house of your own before dark, and light it. | Hold left click to place blocks: four walls and a roof. / The old chest in the yard has a torch: click it. / Take the torch. / Put the torch inside your house. | a torch you placed has walls round it and a roof of yours over it | "Mine." |
 | 4 | courage | Make it through the night. | Press E, then click the wooden sword. / Hold the sword and left click the monsters (the four tallies). | ten of each kind are beaten, and the sun comes up | "I wasn't scared of this before." |
 | 5 | wonder | Go down into the cave and find something that shines. | Follow the colour to the cave. / The way in is blocked: hold your pickaxe, then hold left click on the rubble. / Follow the old torches down. / Open the old chest: click it. / Take what is inside. | the kid's diamond is remembered | (no words) |
 
@@ -253,23 +262,20 @@ Between chapters the character closes the game ("Back to work.").
 In chapter 5 the cave holds the kid's old mine: a cramped hand-dug tunnel, torches in a wobbly line, a chest with a single diamond and a sign in a child's spelling: "DONT TELL ANYONE".
 It is the only place the old you speaks.
 
-### The old house (chapter 3)
+### Your own house (chapter 3)
 
-- The cabin by the yard is the house the kid built: five by five, plank walls, log corners, a clay roof.
-  Eleven years of weather have been at it, and it must read as abandoned at a glance from the yard: a corner has collapsed, a wide stretch of the roof has fallen in, the roof's upper layers are down to a few stray bricks and its eave is ragged, ivy climbs one wall and spills over the roof, the yard has grown up to the walls, fallen bricks and planks lie where they landed, grass grows on the floor, and no torch burns anywhere near it.
-  Mending it makes it whole and yours, not new: the ivy, the ragged eave and the fallen bricks stay.
-- You see it broken from the first minute of chapter 1, because the yard is where you arrive.
-  Nobody mentions it until chapter 3.
-- When chapter 3 starts, the missing blocks sketch themselves in as pencil outlines: 11 to 14 of them, every one reachable from the ground or from the floor inside.
-- Click an outline (either button) and it is filled with the block in your hand (planks, if your hand holds no block).
-  Blocks never run out in this game, so there is nothing to gather first.
-  Each fill gets a small splash of paint and the count in the step line goes up.
-- The torch is in the kid's old chest, inside the house.
-  Open the chest, take the torch, put it down inside the walls.
+- There is no cabin by the yard any more, ruined or whole: the yard is open grass where you arrive, with room to build, and the kid's old chest standing in it.
+  (Phase 4 had you mend the kid's ruined house block by block; it was a chore, not a memory.)
+- The goal is plain: build a little house of your own before dark, and light it.
+  It can be any shape and any size, anywhere; a bad first house is a good house.
+- The help is light, for when you get lost: the step line says to hold planks and place walls and a roof, then where the torch is, then to put it inside.
+  It waits longer than usual before it pulses, because building takes as long as it takes.
+- The torch is in the kid's old chest in the yard.
+  Open the chest, take the torch, put it down inside your walls.
   This is where the game teaches chests.
-- "Lit" means a torch or lantern you placed, inside the walls.
-- From then on the house is whole and yours, through the night, the ending and free play.
-  "Things to do" still asks for a bad first house of your own.
+- "Lit" means a torch or lantern you placed with walls round it and a roof of yours over it.
+  A torch that is not closed in yet gets one more hint: walls all round the torch, and a roof over it.
+- From then on the house is yours, through the night, the ending and free play: it is chapter 4's refuge.
 
 ### The night (chapter 4): the fight
 
@@ -280,7 +286,7 @@ It is the only place the old you speaks.
 - The night does not end by itself.
   The moon holds at its height until all four tallies are full; then the sun comes up fast, whatever is left dissolves in the light, and the thought appears.
 - With the wooden sword every monster goes down in two hits, so the fight is about numbers and footwork, not about how tough each one is.
-- The house you repaired is your refuge: its doorway is one block wide, its torch keeps anything from appearing inside, and your health comes back once you have gone a few seconds without being hit.
+- The house you built is your refuge: its torch keeps anything from appearing inside, and your health comes back once you have gone a few seconds without being hit.
 - If you fall, you wake in the yard with your tallies as they were and the fight goes on.
 - The counts (ten of each) are one line of numbers, meant to be tuned after the class has played it.
 
@@ -343,32 +349,34 @@ You are standing next to the empty desk at golden hour, with everything the stor
 From here it is the whole game, free: the doodle notebook from v1 appears as "Things to do", and the computer on the desk, if you click it, just shows the inbox counting up quietly.
 You can walk away.
 
-## Pacing: about 15 minutes
+## Pacing: about 15 to 18 minutes
 
-A first-time player who follows the step line reaches the ending in roughly 12 to 15 minutes.
+A first-time player who follows the step line reaches the ending in roughly 15 to 18 minutes.
 That is a target to design and tune toward, not a timer the game enforces.
+Phase 5 makes the office stretches longer on purpose (the work has to weigh something before the game is an escape from it), and chapter 3 longer (building your own house).
 
 | Part | Target |
 |---|---|
-| The opening and office 1, up to *Play* | 1:15 |
+| The opening and office 1 (three tasks, the walk to the cooler), up to *Play* | 1:45 |
 | Chapter 1, the tree | 1:00 |
-| Office 2, the printer | 0:40 |
+| Office 2 (two tasks, then print and walk to the printer) | 1:15 |
 | Chapter 2, planks and pickaxe | 0:50 |
-| Office 3, the sheep | 0:30 |
-| Chapter 3, the old house | 1:40 |
-| Office 4, the dark | 0:25 |
+| Office 3 (print and shred, a task, then the spreadsheet) | 1:30 |
+| Chapter 3, your own house | 2:30 |
+| Office 4 (three tasks, then Sync) | 1:00 |
 | Chapter 4, the fight | 2:30 |
-| Office 5, the morning | 0:15 |
+| Office 5 (two tasks, then the morning) | 0:45 |
 | Chapter 5, the mine | 2:30 |
 | The ending | 0:45 |
-| **Total** | **12:20** |
+| **Total** | **16:20** |
 
 Each target includes its own transitions (the arrival, the dive in, the thought, "Back to work.").
 
 ### What keeps it moving
 
-- **The office never waits on you.**
-  An arrival comes on time whether or not you finished the task or took the walk.
+- **The office waits on your work, never on a clock.**
+  (Phase 5 reverses v3 here.) An arrival comes once you have done the stretch's work and not before, however long you wait; the work line says what that work is, and every task is short.
+  Once it has come, nothing in an arrival waits on you.
 - **No long waits.**
   *Play* pulls you in after 15 seconds; the close button at the ending blooms by itself after 10.
 - **Nothing is far.**
