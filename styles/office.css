@@ -469,6 +469,8 @@
 @keyframes dk-grow { to { transform: scale(1); } }
 @keyframes dk-flower { from { transform: rotate(-40deg) scale(0.7); } }
 
+/* on your feet the screen is only the island: the window's own things are there for whoever sits down */
+.dk-game.is-far .dk-gbar, .dk-game.is-far .dk-gtitle { opacity: 0; }
 /* playing: the name and Play let go of the picture, and the title bar hides until a hand reaches for it */
 .dk-game[data-state="full"] .dk-gbar { transform: translateY(-100%); box-shadow: none; }
 .dk-game[data-state="full"] .dk-gbar.is-shown { transform: none; box-shadow: 0 2px 10px rgba(10, 12, 16, 0.2); }

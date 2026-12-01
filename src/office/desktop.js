@@ -44,7 +44,11 @@
 // drains and the cover soaks back.
 //
 // Sitting and standing: the mouse is the computer's cursor only while you sit. While game.walker says you are
-// standing (or the last office:posture did) the page takes no pointer and no key, and nothing new starts.
+// standing (or the last office:posture did) the whole page is inert to the pointer (a press on it reaches the
+// canvas behind, so you can look and use things through it), it takes no key, and nothing new starts. The
+// keys that stand you up (W, A, S, D, Space) are never taken by the computer at all. An arrival plays whether
+// you sit or stand, but the game's own things (its title bar, its name, Play) wait for you to sit down: until
+// then the screen is only the island.
 // Cost: update() projects four points and writes one transform only when a corner moved; tasks touch the
 // DOM only when something changes. An arrival's soak runs on its own frames. Measured in
 // tests/desktop-smoke.eval.js.
@@ -67,6 +71,8 @@ const DRAIN = 1.0;               // the colour drains from the screen in about a
 const WRITE = 1.75;              // the title writes itself and Play appears (styles/office.css: dk-write, dk-play-in)
 // How long each arrival takes from the call until Play can be clicked, roughly (for whoever sequences them).
 export const ARRIVAL_SECONDS = { first: 5.3, pages: 5.2, spreadsheet: 9.7, drips: 11.5, final: 5.1 };
+// The keys that get you out of the chair and walk you (lane C's walker). The computer never takes them.
+const WALK_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space']);
 const wait = s => new Promise(r => setTimeout(r, s * 1000));
 const animate = (el, frames, opts) => { try { return el.animate(frames, opts); } catch (e) { return null; } };
 const done = a => (a && a.finished ? a.finished.catch(() => {}) : Promise.resolve());
@@ -170,7 +176,7 @@ export function createDesktop(game) {
   let todoMore = T.TODO_MORE_START, savedTimer = 0;
   let breakOpen = false, posture = 'seated', awayShown = false, draining = false, drainAnim = null;
   const rounds = {}, history = [];          // history: [{name, text}] of finished tasks
-  const gw = { state: 'hidden', variant: null, breathe: 0 };
+  const gw = { state: 'hidden', variant: null, breathe: 0, written: false, far: false };
   const dark = { blackout: false, dot: false, hold: false, endedAt: -1e9 };
   let mouse = null, freeT = 0, freeN = 1204, freeI = 0, clockT = 0;
   let frameMs = 0;
@@ -269,6 +275,11 @@ export function createDesktop(game) {
     }
     const off = away();
     if (off !== awayShown) { awayShown = off; screen.classList.toggle('is-away', off); }
+    // the open window's own things are for whoever is sitting at it: on your feet the screen is only the
+    // island, and its name is written when you sit down
+    const far = off && gw.state === 'windowed';
+    if (far !== gw.far) { gw.far = far; gwin.classList.toggle('is-far', far); }
+    if (gw.state === 'windowed' && !off && !gw.written) write();
     // whatever the pointer holds on a task (a file mid-drag) is let go once input stops reaching the tasks:
     // a game window or a scripted move over them, the break, the free desktop, the game layer, standing up
     if (task && !inputOK()) cancelTask(task);
@@ -301,6 +312,9 @@ export function createDesktop(game) {
     if (away()) return;                    // on your feet the keys walk
     // at the desk every key you press is a key on the office keyboard, whatever it does (or does not do)
     if (shown() && layerNow() === 'office' && !e.repeat && game.mode === 'play') sound('office:key');
+    // W, A, S, D and Space stand you up: they go on untouched, whatever is on the screen (no task has a
+    // text field that could want them)
+    if (WALK_CODES.has(e.code)) return;
     if (!task || !inputOK() || !shown() || e.repeat && e.key.length === 1) return;
     if (task.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
@@ -463,7 +477,13 @@ export function createDesktop(game) {
   // paint in an idle moment after boot, and have the first soak map ready, so the first arrival starts at once
   (window.requestIdleCallback || (f => setTimeout(f, 400)))(() => { paintOnce(); soak.prepare('first', { kind: 'bloom' }); });
 
+  // The game's name writes itself across the island, is underlined, and Play is drawn (styles/office.css).
+  function write() {
+    gw.written = true;
+    gwin.classList.remove('is-writing'); void gwin.offsetWidth; gwin.classList.add('is-writing');
+  }
   function setGame(state, variant) {
+    if (state !== 'windowed' || gw.state === 'hidden' || gw.state === 'opening') gw.written = state === 'full';
     gw.state = state;
     if (variant) gw.variant = variant;
     gwin.hidden = state === 'hidden' || state === 'opening';
@@ -585,14 +605,14 @@ export function createDesktop(game) {
       ok = await soak.run({ key: 'final', spec: { kind: 'even' }, seconds: 2.8, ease: easeSoak, stain: ON_GREY });
     }
     if (!ok || !still()) return;
-    // the whole screen is the island now: the title writes itself, and Play
+    // the whole screen is the island now. If you are sitting at it, its name writes itself and Play is
+    // drawn; if you are on your feet they wait until you sit down (syncShown).
     coverAway();
     clearDark();
     drips.classList.remove('is-on'); pageEl.classList.remove('is-on');
     clearTask(false);
     setGame('windowed', variant);
-    gwin.classList.add('is-writing');
-    await wait(WRITE); if (!still()) return;
+    if (gw.written) { await wait(WRITE); if (!still()) return; }
     arriving = false;
     syncShown();
     emit('desktop:window', { variant, open: true });
@@ -870,7 +890,7 @@ export function createDesktop(game) {
       if ((pending -= dt) <= 0) startTask(nextName());
     }
     // nobody misses the Play button: after a while it breathes
-    if (gw.state === 'windowed' && !scripted && !arriving && (gw.breathe += dt) > 5 && !playBtn.classList.contains('is-breathing')) playBtn.classList.add('is-breathing');
+    if (gw.state === 'windowed' && gw.written && !scripted && !arriving && !away() && (gw.breathe += dt) > 5 && !playBtn.classList.contains('is-breathing')) playBtn.classList.add('is-breathing');
     frameMs = performance.now() - t0;
   }
 

@@ -459,21 +459,34 @@ posture('standing');
 await sleep(400);
 const mailBefore = $('.dk-mail-head', screenEl).textContent;
 const pe = getComputedStyle(screenEl).pointerEvents;
+// a press on the page goes through it to the canvas, so on your feet you can look and use things through it
+const through = document.elementFromPoint(centre(screenEl).x, centre(screenEl).y);
 hitClick($$('.dk-mail .dk-mail-row.is-unread', screenEl)[0]);
-out.checks.hudStanding = { posture: hud.dataset.posture, panel: panelText(), cross: getComputedStyle($('.lh-cross')).display, hotbar: getComputedStyle($('.lh-bottom')).display, away: desk.away, pagePointer: pe, ignoresClick: $('.dk-mail-head', screenEl).textContent === mailBefore, ignoresKeys: !key('0') };
+out.checks.hudStanding = { posture: hud.dataset.posture, panel: panelText(), cross: getComputedStyle($('.lh-cross')).display, hotbar: getComputedStyle($('.lh-bottom')).display, away: desk.away, pagePointer: pe, pressLandsOn: through && (through.id || through.tagName), ignoresClick: $('.dk-mail-head', screenEl).textContent === mailBefore, ignoresKeys: !key('0') };
 await shot('d-39-hud-standing');
 game.walker.target = { id: 'printer', kind: 'printer' };
 await sleep(300);
 out.checks.hudAim = hud.dataset.aim;
 await shot('d-40-hud-standing-aim');
+// an arrival plays the same on your feet, but the window's own things wait until you sit down
+posture('standing');
+await desk.showGameWindow('final');
+await sleep(400);
+const gwinEl = $('.dk-game', screenEl);
+const own = () => 'far=' + gwinEl.classList.contains('is-far') + ' title=' + getComputedStyle($('.dk-gtitle', screenEl)).opacity + ' bar=' + getComputedStyle($('.dk-gbar', screenEl)).opacity + ' writing=' + gwinEl.classList.contains('is-writing');
+out.checks.openStanding = desk.gameWindow + ' ' + own();
+await shot('d-41-open-standing');
 posture('seated');
+await sleep(2300);
+out.checks.openSatDown = desk.gameWindow + ' ' + own();
+await shot('d-42-open-sat-down');
+desk.hideGameWindow();
 await sleep(300);
 out.checks.hudSeatedAgain = hud.dataset.posture + ' away=' + desk.away;
 game.walker = realWalker;
 setLayer('game');
 await sleep(300);
 out.checks.hudGame = $$('.lh-hud .lh-panel').filter(p => getComputedStyle(p).display !== 'none').length + ' panel(s), hotbar ' + getComputedStyle($('.lh-bottom')).display + ', cross ' + getComputedStyle($('.lh-cross')).display;
-
 // ---------------------------------------------------------------- the soak holds its frame rate (no screenshots in the way)
 step = 'the soak holds its frame rate';
 setLayer('office');
