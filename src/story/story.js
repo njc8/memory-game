@@ -38,9 +38,9 @@
 // island: it remembers where you were in the game and puts you back there on each way in (the yard,
 // facing a tree, the first time; by the desk in the meadow after the ending).
 //
-// Saves ({v: 3, chapter, done, items, track}; track.home is your house) resume at the start of the current chapter (its office
-// stretch, seated, the room as the earlier arrivals left it), the fight with the strokes it had; after the
-// ending, free play. Only a fresh story (or a save from inside the opening) plays the opening. A save of
+// Saves ({v: 3, chapter, done, items, track}; track.home is your house) resume at the start of the current
+// chapter (its office stretch, seated, the room as the earlier arrivals left it), the fight with the strokes
+// it had; after the ending, free play. Only a fresh story (or a save from inside the opening) plays the opening. A save of
 // an older story (v 1 or 2) is not read: this one starts fresh.
 // Events: story:chapter {chapter, restored}, story:step {chapter, step}, story:goal {chapter, text, done},
 // story:thought {chapter, text}, story:layer {layer}, story:music {name, full}, story:done {},
