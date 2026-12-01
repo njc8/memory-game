@@ -9,7 +9,10 @@
 // "Hosting room ABCD" with the code large enough to read across a room, or "Joining room ABCD as Sam",
 // and a Begin button. In a hosted game the pause card shows the room code too, and the host's switch for
 // whether players can hurt each other (setting 'pvp', applied by main.js).
+// Phase 5 adds a third mode, Parkour (?mode=parkour): its own first card (the climb, your best time, Begin)
+// and its own pause card (Resume, Restart the climb, the sound, Back to the title). game.parkour runs it.
 import { h, uiRoot, play } from './hud-dom.js';
+import { formatTime } from '../parkour/run.js';
 import { EMBLEM_SVG } from './hud-art.js';
 import { cleanRoom, cleanName, modeHref, readLaunch, shareAddress, ROOM_MAX, NAME_MAX } from './story-words.js';
 
@@ -84,6 +87,7 @@ export function createMenus(game) {
   // ---------------------------------------------------------------- title
   function showTitle({ canContinue = false, launch = null } = {}) {
     if (launch && (launch.mode === 'host' || launch.mode === 'join')) { showLaunch(launch); return; }
+    if (launch && launch.mode === 'parkour') { showParkour(); return; }
     const actions = h('div.lh-actions');
     const note = h('p.lh-fine', null, 'Best with headphones. Click to begin, Esc to pause.');
     const say = text => { note.textContent = text; };
@@ -92,7 +96,8 @@ export function createMenus(game) {
     const pick = () => {
       const story = button('lh-go', 'Story', () => (canContinue ? storyChoice() : game.start({ fresh: true })));
       const multi = button('lh-ghost.lh-ghost--wide', 'Multiplayer', () => multiChoice().focus({ preventScroll: true }));
-      actions.replaceChildren(h('div.lh-stack', null, story, multi));
+      const parkour = button('lh-ghost.lh-ghost--wide.lh-parkour', 'Parkour', () => go(modeHref(location.href, { mode: 'parkour' })));
+      actions.replaceChildren(h('div.lh-stack', null, story, multi, parkour));
       say('Best with headphones. Click to begin, Esc to pause.');
       return story;
     };
@@ -199,6 +204,22 @@ export function createMenus(game) {
     if (hosting) roomTimer = setInterval(() => { const c = roomCode(launch.room); if (c && code.textContent !== c) code.textContent = c; }, 300);
   }
 
+  // The first card of a ?mode=parkour page: what the climb is, your best, Begin.
+  function showParkour() {
+    const begin = button('lh-go', 'Begin the climb', () => game.start());
+    const leave = button('lh-quiet', 'Back to the title', () => go(titleUrl()));
+    const best = game.parkour && game.parkour.run ? game.parkour.run.best : null;
+    const card = h('div.lh-card.lh-card--title.lh-card--launch.lh-card--parkour', { dataset: { launch: 'parkour' } },
+      h('h1.lh-title', { id: 'lh-title' }, 'Memory Game'),
+      h('p.lh-lede', null, 'Parkour'),
+      h('p.lh-parkour-what', null, 'A timed climb to the top of a painted island: seven checkpoints, and a prize at the top.'),
+      best != null ? h('p.lh-parkour-best', null, 'Your best: ', h('strong', null, formatTime(best))) : null,
+      h('div.lh-stack', null, begin),
+      h('p.lh-fine', null, 'The clock starts when you step off the start. R restarts, Esc pauses.'),
+      h('div.lh-back', null, leave));
+    show('title', card, 'Parkour', null);
+  }
+
   // ---------------------------------------------------------------- pause
   function slider({ label, min, max, step, value, format, onInput }) {
     const id = 'lh-s-' + label.replace(/\W+/g, '-').toLowerCase();
@@ -244,6 +265,21 @@ export function createMenus(game) {
     });
 
     const mode = launchMode();
+    if (mode === 'parkour') {
+      const restart = button('lh-ghost.lh-ghost--wide', 'Restart the climb', () => {
+        if (game.parkour && game.parkour.restart) game.parkour.restart();
+        game.resume();
+      });
+      const leave = button('lh-quiet', 'Back to the title', () => go(titleUrl()));
+      const card = h('div.lh-card.lh-card--pause.lh-card--parkour-pause', null,
+        h('h2.lh-heading', null, 'Paused'),
+        h('div.lh-stack', null, resume, restart),
+        h('div.lh-settings', null, h('div.lh-row', null, h('span.lh-label-text', null, 'Sound'), sound), volume.el, sens.el),
+        h('p.lh-fine', null, 'The clock waits while you are paused.'),
+        h('div.lh-forget', null, leave));
+      show('pause', card, 'Paused', resume);
+      return;
+    }
     const hosting = mode === 'host' || (game.net && game.net.role === 'host');
     const joined = !hosting && (mode === 'join' || (game.net && game.net.role === 'client'));
     const code = hosting ? roomCode() : '';

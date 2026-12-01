@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONFIG, parseLaunch, configFor } from '../src/config.js';
+import { CONFIG, MODES, parseLaunch, configFor, flyRules, isMulti } from '../src/config.js';
 
 test('parseLaunch: story by default, host and join from the URL, unknown modes fall back to story', () => {
   assert.deepEqual(parseLaunch(''), { mode: 'story', room: null, name: null, relay: null });
@@ -38,4 +38,37 @@ test('multiplayer rules: creative, no night monsters, a fixed seed, separate sav
   assert.equal(host.save.key, 'memory-game-host-v1');
   assert.notEqual(host.save.key, configFor(parseLaunch('')).save.key);
   assert.notEqual(host.creative, join.creative, 'each config gets its own rules object');
+});
+
+test('parseLaunch: parkour is its own mode, and only host and join read a room and a relay', () => {
+  assert.ok(MODES.includes('parkour'));
+  assert.deepEqual(parseLaunch('?mode=parkour'), { mode: 'parkour', room: null, name: null, relay: null });
+  assert.deepEqual(parseLaunch('?mode=Parkour&room=ABCD&relay=wss://x.example/relay&name=Ada'),
+    { mode: 'parkour', room: null, name: 'Ada', relay: null }, 'a parkour page ignores a room and a relay');
+  assert.equal(parseLaunch('?mode=host&room=ABCD').room, 'ABCD');
+  assert.equal(parseLaunch('?mode=story&relay=wss://x').relay, null);
+  assert.deepEqual(MODES.filter(isMulti), ['host', 'join']);
+});
+
+test('parkour rules: no multiplayer, no monsters or herds, no world save, a fixed afternoon, its own best-time key', () => {
+  const c = configFor(parseLaunch('?mode=parkour'));
+  assert.equal(c.creative, null, 'no flying until the prize');
+  assert.ok(c.parkour && Number.isInteger(c.parkour.seed));
+  assert.equal(c.parkour.bestKey, 'memory-game-parkour-v1');
+  assert.equal(c.mobs.hostileCap, 0);
+  assert.equal(c.mobs.passiveCap, 0, 'only the sheep laid down at the start');
+  assert.equal(c.save.key, null, 'parkour keeps no world');
+  assert.equal(c.day.start, c.parkour.time);
+  assert.ok(c.parkour.time > 0.4 && c.parkour.time < 0.55, 'a warm afternoon');
+  assert.deepEqual(c.player, configFor(parseLaunch('')).player, 'the same movement as every other mode');
+  for (const m of ['', '?mode=host', '?mode=join&room=ABCD&name=Sam']) assert.equal(configFor(parseLaunch(m)).parkour, null);
+  assert.equal(configFor(parseLaunch('')).day.start, 0.3, 'story still starts its day as before');
+});
+
+test('flyRules: the numbers multiplayer flies with, shared with the parkour wings', () => {
+  const host = configFor(parseLaunch('?mode=host'));
+  const fly = flyRules();
+  for (const k of Object.keys(fly)) assert.equal(host.creative[k], fly[k], k);
+  assert.equal(fly.fly, 10.9);
+  assert.notEqual(flyRules(), flyRules(), 'a new object each time');
 });

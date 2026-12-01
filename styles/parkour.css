@@ -1,0 +1,81 @@
+/* The parkour mode (src/parkour/ui.js, and its cards in src/ui/menus.js). Lane parkour, phase 5.
+   Paper and ink only from the tokens in base.css; the crayon colours of the notes, the star and the fireworks
+   are fixed accents, like --glow. No coloured strip on one edge of anything.
+   Stacking inside #ui: the HUD 0, the climb's HUD 1 (the wipe on top of it), menus and the prize card 10. */
+
+/* ---------------------------------------------------------------- what the HUD does not show on the course */
+body.is-parkour .lh-hud > .lh-panel,
+body.is-parkour .lh-hud .lh-dial,
+body.is-parkour .lh-hud .lh-hearts,
+body.is-parkour .lh-hud .lh-hotbar,
+body.is-parkour .lh-hud .lh-held,
+body.is-parkour #ui > .lh-top { display: none !important; }    /* the survival goal line and its toasts */
+
+/* ---------------------------------------------------------------- the climb's HUD */
+#ui > .pk-hud { position: fixed; inset: 0; z-index: 1; pointer-events: none; color: var(--ink); font-family: var(--font-body); }
+.pk-hud * { pointer-events: none; }
+.pk-fireworks { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.pk-clock {
+  position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top, 0px)); transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 1px; white-space: nowrap;
+  text-shadow: 0 0 14px var(--paper), 0 0 5px var(--paper), 0 0 1px var(--paper);
+}
+.pk-time { font: 700 52px/0.95 var(--font-hand); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; transition: opacity 0.3s; }
+.pk-sub { display: flex; gap: 18px; font: 700 21px/1.1 var(--font-hand); }
+.pk-best { opacity: 0.72; }
+.pk-wings { font: 700 19px/1.2 var(--font-hand); opacity: 0.85; margin-top: 2px; }
+.pk-hud[data-state="ready"] .pk-time { opacity: 0.55; }
+.pk-hud[data-state="done"] .pk-time { text-shadow: 0 0 16px var(--glow), 0 0 5px var(--paper), 0 0 1px var(--paper); }
+.pk-hud:not([data-mode="play"]):not([data-mode="resuming"]) .pk-panel,
+.pk-hud:not([data-mode="play"]):not([data-mode="resuming"]) .pk-note { display: none; }
+
+/* the keys of the climb: lane U's panel look (hud.css .lh-panel), placed the same */
+.pk-panel { width: 236px; }
+
+/* "Checkpoint 3 of 7" in crayon on a splash of its colour, underlined as it comes */
+.pk-note {
+  position: absolute; left: 50%; top: clamp(112px, 17vh, 170px); width: 360px; height: 90px; margin-left: -180px;
+  display: grid; place-items: center;
+}
+.pk-note-art { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pk-note-text {
+  position: relative; margin-top: -8px; font: 700 42px/1 var(--font-hand); color: var(--ink);
+  text-shadow: 0 0 10px var(--paper), 0 0 3px var(--paper), 0 0 1px var(--paper);
+}
+.pk-note.is-in { animation: pk-note-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) both, pk-note-out 0.45s ease-in 1.9s forwards; }
+.pk-note .pk-underline { stroke-dasharray: 260; stroke-dashoffset: 260; animation: pk-draw 0.45s 0.18s ease-out forwards; }
+@keyframes pk-note-in { from { opacity: 0; transform: translateY(8px) scale(0.92) rotate(-1.5deg); } }
+@keyframes pk-note-out { to { opacity: 0; transform: translateY(-6px); } }
+@keyframes pk-draw { to { stroke-dashoffset: 0; } }
+
+/* the paper wipe after a fall: a sheet wider than the view, torn at both edges (ui.js), slid across */
+.pk-wipe {
+  position: absolute; top: 0; bottom: 0; left: -15vw; width: 130vw; z-index: 5; will-change: transform;
+  background:
+    repeating-linear-gradient(-8deg, rgba(var(--ink-rgb), 0.05) 0 1px, transparent 1px 7px),
+    var(--paper);
+}
+
+/* ---------------------------------------------------------------- the prize card */
+.pk-card { width: min(470px, 100%); justify-items: center; text-align: center; gap: 14px; padding: 26px 28px 22px; }
+.pk-made { font-size: 52px; }
+.pk-stats { display: flex; gap: 34px; justify-content: center; align-items: flex-start; }
+.pk-stat { display: grid; justify-items: center; gap: 3px; }
+.pk-stat-label { font: 600 13px var(--font-body); opacity: 0.7; }
+.pk-stat-val { font: 700 44px/1 var(--font-hand); font-variant-numeric: tabular-nums; }
+.pk-new { display: flex; align-items: center; gap: 3px; font: 700 21px/1 var(--font-hand); margin-top: 1px; }
+.pk-star { width: 34px; height: 34px; flex: none; animation: pk-star 0.7s 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.4) both; }
+@keyframes pk-star { from { opacity: 0; transform: scale(0.3) rotate(-40deg); } }
+.pk-prize-line { font-size: 25px; max-width: 18em; }
+.pk-btns { width: 100%; }
+
+/* ---------------------------------------------------------------- the parkour cards in menus.js */
+.lh-card--parkour .lh-lede { font-size: 34px; opacity: 1; margin-top: -4px; }
+.lh-parkour-what { margin: 0; max-width: 30ch; font-size: 14.5px; line-height: 1.45; }
+.lh-parkour-best { margin: 0; font: 700 25px/1 var(--font-hand); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-note.is-in, .pk-note .pk-underline, .pk-star { animation: none !important; }
+  .pk-note .pk-underline { stroke-dashoffset: 0; }
+}
