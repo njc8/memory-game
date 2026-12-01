@@ -122,6 +122,38 @@ test('arrival 1 cut off while the dot is up: the dot is put away', async () => {
   assert.equal(k.of('desktop.showGameWindow').length, 0);
 });
 
+test('arrival 2, the printer: the errand ends, the pages blow in a wind with no source, the blinds blaze, the last page opens the window', async () => {
+  const k = context({ feet: { x: 16.5, y: 1, z: 15.5 } });
+  await k.play(2);
+  const A = STORY.printer;
+  assert.deepEqual(k.log, [
+    ['desktop.finishTask', 'print'],
+    ['haunt.live', true],
+    ['audio.play', 'office:wind', { seconds: 8 }],
+    ['haunt.pages', 8],
+    ['audio.play', 'story:birds'],
+    ['props.blindsGlow', 0],
+    ['props.blindsGlow', 1],
+    ['desktop.showGameWindow', 'pages'],
+  ]);
+  assert.ok(A.glowAfter < A.pages, 'the gold comes while the pages fly');
+  assert.ok(!k.names().some(n => n.startsWith('cinema.')), 'no scripted look');
+  assert.deepEqual([...k.held.keys()], ['live']);
+});
+
+test('arrival 2 waits for the last page before the window, however long the pages take', async () => {
+  const k = context();
+  let land = null;
+  k.lanes.haunt.pages = sec => { k.log.push(['haunt.pages', sec]); return new Promise(r => { land = r; }); };
+  const playing = k.play(2);
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.equal(k.of('desktop.showGameWindow').length, 0, 'not while the pages are still flying');
+  assert.equal(k.of('props.blindsGlow').length, 2);
+  land();
+  await playing;
+  before(k, 'haunt.pages', 'desktop.showGameWindow');
+});
+
 test('every arrival plays with no haunt, no walker, no room, or nothing at all', async () => {
   for (let n = 1; n <= 5; n++) {
     for (const without of [['haunt'], ['walker'], ['props', 'office'], ['audio', 'ui'], Object.keys(LANES)]) {

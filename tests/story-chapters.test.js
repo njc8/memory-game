@@ -181,7 +181,7 @@ test('the chapter table matches docs/STORY.md, in plain words', () => {
     'Make it through the night.', 'Go down into the cave and find something that shines.',
   ]);
   assert.deepEqual(CHAPTERS.slice(1).map(c => c.thought), ['...huh.', 'I used to be good at this.', 'Mine.', 'I wasn\'t scared of this before.', '']);
-  assert.deepEqual(CHAPTERS.slice(1).map(c => c.window), ['first', 'blinds', 'spreadsheet', 'drips', 'final']);
+  assert.deepEqual(CHAPTERS.slice(1).map(c => c.window), ['first', 'pages', 'spreadsheet', 'drips', 'final']);
   const words = [];
   for (const c of CHAPTERS.slice(1)) words.push(c.goal, c.thought);
   for (const ch in NUDGES) for (const k in NUDGES[ch]) words.push(NUDGES[ch][k].text);
@@ -203,6 +203,16 @@ test('the office never waits on you: every stretch has a longest time, and the f
   // the opening and stretch 1 come to about 75 s (docs/STORY.md "Pacing"): the worst case is not far over it
   const worst = STORY.opening.lines + STORY.opening.lights + STORY.opening.after + o.max;
   assert.ok(worst < 75, 'the first colour starts within ' + worst.toFixed(1) + ' s');
+});
+
+test('stretch 2 is one short task, then "Print the report.": the printer starts when you get there, or after 20 s', () => {
+  const o = CHAPTERS[2].office;
+  assert.equal(o.errand, 'print');
+  assert.equal(o.reach, 'printer');
+  assert.equal(o.wait, 20);
+  assert.ok(o.errandFrom < o.errandBy && o.errandBy <= 10, 'a short task first');
+  assert.ok(o.max >= o.errandBy + o.wait, 'the longest time is a guard, not the plan');
+  assert.equal(STORY.printer.pages, 8);
 });
 
 test('nothing waits long: Play pulls you in after 15 s, the last close button blooms by itself after 10', () => {

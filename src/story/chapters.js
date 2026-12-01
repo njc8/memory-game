@@ -20,9 +20,12 @@ export const CHAPTERS = [
     time: { t: 0.1 },
   },
   {
-    n: 2, gives: 'making', window: 'blinds',
+    n: 2, gives: 'making', window: 'pages',
     goal: 'Make planks, then a wooden pickaxe.', thought: 'I used to be good at this.',
-    office: { min: 30, max: 50 },
+    // One short task, then work that makes you walk: "Print the report." comes up when a task is finished
+    // (not before `errandFrom` seconds) or `errandBy` seconds in. The printer starts when you reach it
+    // (office.spots[reach], or using it), or `wait` seconds after the errand came up.
+    office: { errand: 'print', errandFrom: 4, errandBy: 8, reach: 'printer', wait: 20, max: 30 },
     time: { t: 0.22, max: 0.4 },
   },
   {
@@ -75,7 +78,7 @@ export const NUDGES = {
 
 export const STORY = {
   // camera and wipes (lane C), seconds
-  dolly: 1.6, wipe: 1.1, pullOut: 1.6, look: 1.4,
+  dolly: 1.6, wipe: 1.1, pullOut: 1.6,
   // the ending: up out of the chair and a step out from behind the desk (the monitor would hide the lake)
   standUp: 3.4,
   // anything lane O, D or C promised that has not settled this long after its own length is let go
@@ -109,8 +112,13 @@ export const STORY = {
     path: 3,           // ... and reaches them this much later
     leavesNear: 4,     // metres from your chair where leaves start to drift out of the screen
   },
-  // interruption 2: the blinds
-  blindsRise: 2.6, blindsLook: 2.4,
+  // arrival 2, the printer:
+  printer: {
+    pages: 8,          // lane H: paintings print faster and faster and blow down the aisle; the last lands on your screen
+    glowAfter: 2.5,    // this far into the pages the blinds start to blaze gold and the birds start behind them ...
+    glow: 4,           // ... the glow rising over this long
+    soak: 5,           // the longest lane D's page soaking into the window is waited for
+  },
   // interruption 3: the spreadsheet
   bleatAfter: 2.6, flowerAfter: 1.2,
   // interruption 4: the lamp

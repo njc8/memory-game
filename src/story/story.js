@@ -404,6 +404,7 @@ export function createStory(game, places = game.places) {
   // stretch has a longest time (`max`) after which its arrival starts anyway.
   let officeTime = 0, task = null, taskSince = 0, forceOffice = false, played = false, wantAt = 0;
   let breakAt = -1, stood = false, reached = false;     // stretch 1: the break is up, you got up, you got there
+  let errandAt = -1, tasksDone = 0;                     // stretch 2: the errand that makes you walk is on screen
   // The office as the arrivals so far have left it: the room (lane R), the computer (lane D) and what
   // crossed over from the island (lane H; `instant` when the story starts there, nothing to watch arrive).
   function stage(n, instant = false) {
@@ -418,7 +419,7 @@ export function createStory(game, places = game.places) {
     state.done = false;
     state.goal = ''; state.goalDone = false; state.nudge = ''; state.thought = '';
     officeTime = 0; forceOffice = false; played = false; route = null; forceGoal = false; wantAt = 0;
-    breakAt = -1; stood = false; reached = false;
+    breakAt = -1; stood = false; reached = false; errandAt = -1; tasksDone = 0;
     flip('office');
     stage(ch - 1, true);
     if (standing()) poke(walker, 'sitDown');
@@ -445,11 +446,13 @@ export function createStory(game, places = game.places) {
   };
   function reachedBy(kind) {
     const o = state.step === 'office' && CHAPTERS[state.chapter] && CHAPTERS[state.chapter].office;
-    if (o && o.reach === kind && breakAt >= 0) reached = true;
+    if (o && o.reach === kind && (breakAt >= 0 || errandAt >= 0)) reached = true;
   }
   function arrivalDue(o) {
     // stretch 1: at the cooler on your break; or in the chair, if you never got up for it
     if (o.breakAt != null) return breakAt >= 0 && (atSpot(o.reach) || (!stood && officeTime - breakAt >= o.seated));
+    // stretch 2: at the printer on your errand; or `wait` seconds after the errand came up, wherever you are
+    if (o.errand) return errandAt >= 0 && (atSpot(o.reach) || officeTime - errandAt >= o.wait);
     return officeTime >= o.min && taskReady(o);
   }
   function updateOffice(dt) {
@@ -462,6 +465,11 @@ export function createStory(game, places = game.places) {
       hold('break', () => poke(desktop, 'hideBreak'));
     }
     if (breakAt >= 0 && !stood && standing()) stood = true;
+    // work that makes you walk ("Print the report."): after one short task, or `errandBy` seconds in
+    if (o.errand && errandAt < 0 && (officeTime >= o.errandBy || (tasksDone > 0 && officeTime >= o.errandFrom))) {
+      errandAt = officeTime; reached = false;
+      poke(desktop, 'nextTask', o.errand);
+    }
     if (wantAt && clock >= wantAt) { wantAt = 0; if (!task || !o.task || !o.task.test(task)) poke(desktop, 'nextTask', o.want); }
     if (forceOffice || officeTime >= o.max || arrivalDue(o)) startWindow(state.chapter);
   }
@@ -505,6 +513,7 @@ export function createStory(game, places = game.places) {
     setStep('enter');
     await sitYou();
     putAway('path');
+    poke(audio, 'play', 'office:wind', { seconds: STORY.dolly });      // the dive is fast and windy
     await cue(cinema, 'dollyIntoMonitor', [STORY.dolly], STORY.dolly);
     flip('game');
     putAway('leaves'); putAway('live');
@@ -815,7 +824,7 @@ export function createStory(game, places = game.places) {
   const offs = [
     bus.on('desktop:task', e => {
       if (!e || typeof e.name !== 'string') return;
-      if (!e.done) { task = e.name; taskSince = clock; } else { if (task === e.name) task = null; taskDone(e.name); }
+      if (!e.done) { task = e.name; taskSince = clock; } else { if (task === e.name) task = null; tasksDone++; taskDone(e.name); }
     }),
     bus.on('desktop:play', () => { if (state.step === 'window') played = true; }),
     bus.on('desktop:opening', () => windowAppears()),

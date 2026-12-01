@@ -61,18 +61,22 @@ export async function firstColour(c, variant) {
   await shown;
 }
 
-// 2. Light at the blinds: the glow rises and the birds start, the head turns to look; meanwhile the window
-// opens on the screen, and it is there when you turn back.
-export async function blinds(c, variant) {
-  const S = c.STORY, O = c.office();
+// 2. The printer. It hums, clunks and prints paintings nobody sent, faster and faster; the pages spill onto
+// the floor and blow down the aisle toward your desk in a wind with no source, slapping flat against the
+// other monitors as they pass; the blinds blaze gold from outside and birds start up behind them; the last
+// page lands on your screen and soaks in, and the window is open.
+export async function printer(c, variant) {
+  const A = c.STORY.printer;
+  c.poke(c.desktop, 'finishTask', 'print');                         // the errand is over, whoever went
+  live(c);
+  c.poke(c.audio, 'play', 'office:wind', { seconds: A.pages });
+  const pages = c.cue(c.haunt, 'pages', [A.pages], A.pages);
+  await c.wait(A.glowAfter);
   c.poke(c.audio, 'play', 'story:birds');
-  const glow = c.tween(v => c.poke(c.props, 'blindsGlow', v), 0, 1, S.blindsRise);
-  if (O && O.blinds) await c.cue(c.cinema, 'lookAt', [O.blinds, S.look], S.look);
+  const glow = c.tween(v => c.poke(c.props, 'blindsGlow', v), 0, 1, A.glow);
+  await pages;                                                      // the last page has landed on your screen
+  await c.cue(c.desktop, 'showGameWindow', [variant], A.soak);
   await glow;
-  c.poke(c.desktop, 'showGameWindow', variant);
-  await c.wait(S.blindsLook);
-  const seat = O && O.seat;
-  if (seat && finite(seat.yaw, seat.pitch)) await c.cue(c.cinema, 'look', [seat.yaw, seat.pitch, S.look], S.look);
 }
 
 // 3. The spreadsheet paints itself into a tree and a sheep; a bleat from under the desk; a flower in the cup.
@@ -113,4 +117,4 @@ export async function morning(c, variant) {
 }
 
 // By chapter: ARRIVALS[n] opens chapter n's window.
-export const ARRIVALS = [null, firstColour, blinds, spreadsheet, lamp, morning];
+export const ARRIVALS = [null, firstColour, printer, spreadsheet, lamp, morning];

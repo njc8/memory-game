@@ -450,15 +450,78 @@ test('chapter 1 ends on a log: the thought once, back to work, the next office s
   assert.deepEqual(s.rec.calls.filter(c => c[0] === 'setStage').map(c => c[1]), [0, 0, 1, 1], 'the opening, stretch 1, arrival 1, stretch 2');
 });
 
-test('interruption 2 turns your head to the glowing blinds and back to the window', async () => {
+test('stretch 2: one short task, then "Print the report."; the printer starts when you walk to it', async () => {
+  const O = CHAPTERS[2].office;
   const s = setup();
   await boot(s);
   s.story.debug.goto(2);
+  s.bus.emit('desktop:task', { name: 'files', done: false });
+  await run(s, 2);
+  s.bus.emit('desktop:task', { name: 'files', done: true });            // a quick one: not yet, a breath first
+  await run(s, 1);
+  assert.equal(calls(s, 'nextTask').length, 0);
+  await run(s, O.errandFrom - 3 + 0.2);
+  assert.deepEqual(calls(s, 'nextTask'), [['nextTask', 'print']]);
+  // the printer before you get there is nothing; within 2 m of it, it starts
+  walkTo(s, { x: 10, z: 12 });
+  await run(s, 3);
+  assert.equal(step(s), 'office');
+  walkTo(s, { x: SPOTS.printer.x - 1, z: SPOTS.printer.z - 1 });
+  await run(s, 0.2);
+  assert.equal(step(s), 'window');
+  await until(s, () => s.story.debug.arrived, 40);
+  // standing at the printer when the window opens: the way back to your chair is painted from there
+  await run(s, 0.1);
+  assert.deepEqual(calls(s, 'pathTo'), [['pathTo', { x: SPOTS.printer.x - 1, z: SPOTS.printer.z - 1 }, STORY.chairPath.grow]]);
+  assert.equal(calls(s, 'leaves').length, 0, 'the leaves are the first colour\'s');
+
+  // no task finished at all: the errand comes up by itself; using the printer is being there
+  const u = setup();
+  await boot(u);
+  u.story.debug.goto(2);
+  await run(u, O.errandBy - 0.5);
+  assert.equal(calls(u, 'nextTask').length, 0);
+  await run(u, 1);
+  assert.deepEqual(calls(u, 'nextTask'), [['nextTask', 'print']]);
+  walkTo(u, { x: SPOTS.printer.x - 2.3, z: SPOTS.printer.z });
+  use(u, 'printer');
+  assert.deepEqual(calls(u, 'finishTask'), [['finishTask', 'print']], 'the errand is done at the printer');
+  await run(u, 0.1);
+  assert.equal(step(u), 'window');
+});
+
+test('stretch 2 never waits on you: 20 s after the errand came up the printer starts, with you in the chair', async () => {
+  const O = CHAPTERS[2].office;
+  const s = setup();
+  await boot(s);
+  s.story.debug.goto(2);
+  const t0 = s.story.debug.clock;
+  await run(s, O.errandBy + O.wait - 1);
+  assert.equal(step(s), 'office');
+  await run(s, 1.5);
+  assert.equal(step(s), 'window');
+  assert.ok(s.story.debug.clock - t0 <= O.max);
+  await until(s, () => s.story.debug.arrived, 40);
+  await run(s, 0.1);
+  assert.equal(calls(s, 'pathTo').length, 0);
+  assert.deepEqual(calls(s, 'finishTask'), [['finishTask', 'print']], 'the errand ends when the printer starts, whoever went');
+});
+
+test('arrival 2, the printer: the pages, the wind, gold at the blinds and birds, then the page soaks into the window', async () => {
+  const s = setup();
+  await boot(s);
+  s.story.debug.goto(2);
+  const from = s.rec.calls.length, heard = s.rec.sounds.length;
+  s.story.debug.office();
+  await until(s, () => s.story.debug.arrived, 40);
+  const seq = s.rec.calls.slice(from).filter(c => !/setStage/.test(c[0])).map(c => c.slice(0, 2));
+  assert.deepEqual(seq, [['finishTask', 'print'], ['live', true], ['pages', 8], ['show', 'pages']]);
+  assert.deepEqual(s.rec.sounds.slice(heard).map(([n, o]) => [n, o && o.seconds]), [['office:wind', 8], ['story:birds', undefined], ['story:window', undefined]]);
+  assert.equal(s.rec.glow, 1, 'the blinds blaze');
+  assert.ok(!s.names().includes('lookAt'), 'nobody turns your head: you are on your feet, or free to look');
   await intoChapter(s);
-  const n = s.names();
-  assert.ok(n.indexOf('lookAt') >= 0 && n.indexOf('show') > n.indexOf('lookAt') && n.indexOf('look') > n.indexOf('show'), n.join(' '));
-  assert.equal(s.rec.glow, 1);
   assert.equal(s.story.state.goal, 'Make planks, then a wooden pickaxe.');
+  assert.deepEqual(s.rec.sounds.filter(([n]) => n === 'office:wind').pop(), ['office:wind', { seconds: STORY.dolly }], 'the dive is windy too');
 });
 
 test('chapter 2 ends with the pickaxe in your hand, not just remembered', async () => {
@@ -592,9 +655,10 @@ test('the window\'s music: its tune the first time it appears, its first three n
   await outOfChapter(s, 2);
   s.story.debug.office();
   await until(s, () => step(s) === 'window');
-  s.bus.emit('desktop:opening', { variant: 'blinds' });
+  s.bus.emit('desktop:opening', { variant: 'pages' });
   assert.equal(s.rec.sounds.filter(([n]) => n === 'story:window').length, 1);
   assert.equal(s.rec.sounds.filter(([n]) => n === 'story:first-colour').length, 1, 'the whole tune waits for the ending');
+  await run(s, STORY.printer.glowAfter + 0.2);
   assert.ok(s.rec.sounds.some(([n]) => n === 'story:birds'), 'the birds start at the blinds');
 });
 
