@@ -72,6 +72,14 @@ office.setStage(0, { instant: true });
 chair();
 await sleep(1200);
 await snap('r-0-chair', 300);
+// the floor from your chair: turning to your left, your right, and right round
+const seated = { x: seat.x, y: seat.y, z: seat.z };
+go(seated, W({ x: 2.2, y: 1.7, z: 7.5 }));
+await snap('r-0-chair-left');
+go(seated, W({ x: 22, y: 1.9, z: 8.2 }));
+await snap('r-0-chair-right');
+go(seated, W({ x: 12.5, y: 1.9, z: 16 }));
+await snap('r-0-chair-looking-back');
 go(eye(11.24, 3.74), W({ x: 12, y: 2.2, z: 16 }));
 await snap('r-0-stand-looking-back');
 fromCooler();
