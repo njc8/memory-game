@@ -4,15 +4,33 @@
 // The 9 hotbar slots sit at the bottom of both tabs. Every change goes through game.authority
 // (setSlot, selectSlot, craft); the screen re-renders on inventory:changed / item:unlocked.
 // main.js opens it with game.openInventory(tab) and closes it with game.closeOverlay() (E and Esc).
+//
+// The same card also shows a chest (openChest(x, y, z)): the chest's shelf above, your satchel and hotbar
+// below. A chest is a shelf of things to share (docs/STORY.md, "Clicks, the satchel and chests"): a click
+// on the shelf takes a thing (authority.chestTake), a click on one of yours leaves a copy (chestPut). The
+// shelf redraws on chest:changed, whoever changed it, and the screen closes if the chest's block goes.
 import { items, CATEGORIES } from '../items/items.js';
 import { iconURL } from '../items/icons.js';
 import { HOTBAR_SIZE, SLOT_COUNT } from '../items/inventory.js';
+import { CHEST_SLOTS } from '../world/world.js';
 
 const ICON_PX = 128;
 const LOCK_SVG = '<svg class="inv-lock" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.6 7.2V5.4a3.4 3.4 0 0 1 6.8 0v1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.2 7.3h9.6l-.3 6.6H3.5z" fill="var(--paper)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="10.4" r="1.1" fill="currentColor"/></svg>';
 const CLOSE_SVG = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.6 4.9 15.2 15.3M15.4 4.6 4.8 15.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const SEARCH_SVG = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.6" cy="8.4" r="5.4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m12.7 12.6 4.4 4.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
 const LETGO_SVG = '<svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M39 6C27 8 17.5 17 15.5 32.5 25 30.5 35 21.5 39 6Z" stroke-width="1.9"/><path d="M9 41.5 31 15.5" stroke-width="1.9"/><path d="M22.5 23.5l-4.6.6M26.5 19.5l-3.4-.2M19.5 28l-3.4 1.8" stroke-width="1.4"/><path d="M28 37.5c3-2 7-2 10 0M33 43c2.4-1.4 5.4-1.4 7.8 0" stroke-width="1.6" stroke-dasharray="3 3.2"/></svg>';
+
+// What the two lines beside a chest's grids say: what a click does, in plain words.
+const CHEST_WORDS = {
+  take: ['Click to take.', 'It goes into your satchel, and you remember it.'],
+  bare: ['The shelf is empty.', 'Leave a copy of something for whoever opens it next.'],
+  leave: ['Click to leave a copy.', 'You keep yours. Nothing runs out.'],
+  none: ['Nothing to leave yet.', 'Things you carry show up here.'],
+};
+const HELP = {
+  satchel: 'Drag to move things. Hover and press <kbd>1</kbd>-<kbd>9</kbd> to put one in your hotbar. Right click empties a slot.',
+  chest: 'A chest is a shelf of things to share. Things in your hotbar can be left too. <kbd>E</kbd> or <kbd>Esc</kbd> closes it.',
+};
 
 const TEMPLATE = `
 <section class="inv-card" role="dialog" aria-modal="true" aria-label="Satchel" tabindex="-1">
@@ -21,6 +39,7 @@ const TEMPLATE = `
       <button class="inv-tab" type="button" role="tab" id="inv-tab-satchel" aria-controls="inv-panel-satchel" data-tab="satchel">Satchel</button>
       <button class="inv-tab" type="button" role="tab" id="inv-tab-remembered" aria-controls="inv-panel-remembered" data-tab="remembered">Remembered</button>
     </div>
+    <h2 class="inv-title" hidden><img alt="" draggable="false">Chest</h2>
     <p class="inv-news" aria-live="polite"></p>
     <button class="inv-close" type="button" aria-label="Close the satchel" title="Close (E)">${CLOSE_SVG}</button>
   </header>
@@ -53,9 +72,24 @@ const TEMPLATE = `
     <div class="inv-grid inv-grid--catalog" role="group" aria-label="Everything you can remember"></div>
     <p class="inv-empty" hidden>Nothing by that name yet.</p>
   </div>
+  <div class="inv-panel inv-panel--chest" id="inv-panel-chest" role="group" aria-label="Chest" hidden>
+    <section class="inv-chest-row">
+      <div class="inv-chest-col">
+        <h3 class="inv-eyebrow" id="inv-shelf-title">On the shelf</h3>
+        <div class="inv-grid inv-grid--shelf" role="group" aria-labelledby="inv-shelf-title"></div>
+      </div>
+      <p class="inv-say inv-say--shelf"><strong></strong><span></span></p>
+    </section>
+    <section class="inv-chest-row">
+      <div class="inv-chest-col inv-chest-col--mine">
+        <h3 class="inv-eyebrow">Your satchel</h3>
+      </div>
+      <p class="inv-say inv-say--mine"><strong></strong><span></span></p>
+    </section>
+  </div>
   <footer class="inv-foot">
     <div class="inv-grid inv-grid--hotbar" role="group" aria-label="Hotbar"></div>
-    <p class="inv-help">Drag to move things. Hover and press <kbd>1</kbd>-<kbd>9</kbd> to put one in your hotbar. Right click empties a slot.</p>
+    <p class="inv-help">${HELP.satchel}</p>
   </footer>
 </section>
 <div class="inv-tip" id="inv-tip" role="tooltip" hidden></div>`;
@@ -75,6 +109,10 @@ export function createInventoryScreen(game) {
   const STRIP_MAX = 14;
   const panels = { satchel: $('#inv-panel-satchel'), remembered: $('#inv-panel-remembered') };
   const tabs = { satchel: $('#inv-tab-satchel'), remembered: $('#inv-tab-remembered') };
+  const tabsBox = $('.inv-tabs'), title = $('.inv-title'), help = $('.inv-help'), closeBtn = $('.inv-close');
+  const chestPanel = $('#inv-panel-chest'), shelfBox = $('.inv-grid--shelf');
+  const satchelGrid = $('.inv-grid--satchel'), satchelHome = $('.inv-satchel-row'), satchelAway = $('.inv-chest-col--mine');
+  const sayShelf = $('.inv-say--shelf'), sayMine = $('.inv-say--mine');
 
   const me = () => game.localPlayer;
   const inv = () => me().inventory;
@@ -87,6 +125,8 @@ export function createInventoryScreen(game) {
   let hoverEl = null, tipEl = null, newsTimer = 0, suppressClick = false;
   let press = null, drag = null, overEl = null;     // pointer drag state (see "drag and drop")
   let downOnBackdrop = false;
+  let chest = null;                                 // {x, y, z} of the chest this card is showing, or null
+  let popKey = null, popShelfKey = null;            // a thing just taken / just left: its place pops when it shows
 
   // ------------------------------------------------------------ building
   const slotEls = [];
@@ -113,11 +153,26 @@ export function createInventoryScreen(game) {
     return b;
   }
 
+  // One place on a chest's shelf. A filled place carries its item in data-key.
+  const shelfEls = [];
+  function makeShelfPlace(i) {
+    const b = el('button', 'inv-slot inv-slot--shelf');
+    b.type = 'button';
+    b.dataset.shelf = String(i);
+    b.tabIndex = i ? -1 : 0;
+    const img = el('img'); img.alt = ''; img.draggable = false; img.hidden = true;
+    b.appendChild(img);
+    shelfEls[i] = b;
+    return b;
+  }
+
   const itemEls = new Map();
   function build() {
-    const sat = $('.inv-grid--satchel'), hot = $('.inv-grid--hotbar');
+    const sat = satchelGrid, hot = $('.inv-grid--hotbar');
     for (let i = HOTBAR_SIZE; i < SLOT_COUNT; i++) sat.appendChild(makeSlot(i));
     for (let i = 0; i < HOTBAR_SIZE; i++) hot.appendChild(makeSlot(i));
+    for (let i = 0; i < CHEST_SLOTS; i++) shelfBox.appendChild(makeShelfPlace(i));
+    title.firstChild.src = iconURL('chest', ICON_PX);
     for (const it of items.ITEMS) { const b = makeItem(it); itemEls.set(it.key, b); catalog.appendChild(b); }
     const cats = [{ key: 'all', name: 'All' }, ...CATEGORIES];
     for (const c of cats) {
@@ -149,6 +204,54 @@ export function createInventoryScreen(game) {
       if (i < HOTBAR_SIZE) b.setAttribute('aria-pressed', String(sel));
       b.setAttribute('aria-label', where + ': ' + (name || 'empty') + (sel ? ', in hand' : ''));
     }
+    if (popKey && v.has(popKey)) { pop(v.indexOf(popKey)); popKey = null; }
+  }
+
+  // ------------------------------------------------------------ a chest's shelf
+  const shelfKeys = () => {
+    const c = chest && game.world.chestAt ? game.world.chestAt(chest.x, chest.y, chest.z) : null;
+    return c ? c.items.filter(k => items.has(k)).slice(0, CHEST_SLOTS) : [];
+  };
+  const chestBlockThere = () => !!chest && game.world.get(chest.x, chest.y, chest.z) === items.blockOf('chest');
+  const setWords = (p, [line, more]) => { p.firstElementChild.textContent = line; p.lastElementChild.textContent = more; };
+
+  function renderShelf() {
+    if (!chest) return;
+    const keys = shelfKeys();
+    for (let i = 0; i < CHEST_SLOTS; i++) {
+      const b = shelfEls[i], key = keys[i] || null;
+      setIcon(b, key);
+      if (key) b.dataset.key = key; else delete b.dataset.key;
+      b.classList.toggle('is-filled', !!key);
+      b.setAttribute('aria-label', 'Shelf place ' + (i + 1) + ': ' + (key ? items.nameOf(key) : 'empty'));
+    }
+    setWords(sayShelf, keys.length ? CHEST_WORDS.take : CHEST_WORDS.bare);
+    setWords(sayMine, inv().slots.some(Boolean) ? CHEST_WORDS.leave : CHEST_WORDS.none);
+    if (popShelfKey && keys.includes(popShelfKey)) { popEl(shelfEls[keys.indexOf(popShelfKey)]); popShelfKey = null; }
+    if (tipEl && tipEl.isConnected) showTip(tipEl);
+  }
+
+  // Why a thing of yours cannot be left on the shelf right now, in words, or '' when it can.
+  function cannotLeave(key) {
+    const keys = shelfKeys();
+    if (keys.includes(key)) return 'Already on the shelf.';
+    if (keys.length >= CHEST_SLOTS) return 'The shelf is full.';
+    return '';
+  }
+
+  function takeFromShelf(b) {
+    const key = b.dataset.key;
+    if (!key) return;
+    if (game.authority.chestTake(me().id, chest.x, chest.y, chest.z, key)) play('ui:click');
+    else nope(b);
+  }
+
+  function leaveCopy(i) {
+    const key = inv().get(i);
+    if (!key) return;
+    popShelfKey = key;                                // its place on the shelf pops when the shelf shows it
+    if (game.authority.chestPut(me().id, chest.x, chest.y, chest.z, key)) play('ui:click');
+    else { popShelfKey = null; nope(slotEls[i]); showTip(slotEls[i]); }
   }
 
   function describe(key, st) {
@@ -228,6 +331,7 @@ export function createInventoryScreen(game) {
     applyFilter();
     dirty = false;
     if (tipEl && tipEl.isConnected) showTip(tipEl); else hideTip();
+    if (chest) renderShelf();
   }
   const refresh = () => { if (open) render(); else dirty = true; };
 
@@ -242,6 +346,23 @@ export function createInventoryScreen(game) {
     }
     hideTip();
     if (focus && tab === 'remembered') search.focus({ preventScroll: true });
+  }
+
+  // The card as a satchel (its two tabs) or as a chest (the shelf, with the satchel's own grid moved under it).
+  function showView(asChest) {
+    card.classList.toggle('is-chest', asChest);
+    card.setAttribute('aria-label', asChest ? 'Chest' : 'Satchel');
+    closeBtn.setAttribute('aria-label', asChest ? 'Close the chest' : 'Close the satchel');
+    tabsBox.hidden = asChest; title.hidden = !asChest; chestPanel.hidden = !asChest;
+    help.innerHTML = asChest ? HELP.chest : HELP.satchel;
+    if (asChest) {
+      satchelAway.appendChild(satchelGrid);
+      panels.satchel.hidden = panels.remembered.hidden = true;
+      hideTip();
+    } else {
+      satchelHome.prepend(satchelGrid);
+      showTab(tab, { focus: false });
+    }
   }
 
   function setCategory(cat) {
@@ -265,10 +386,11 @@ export function createInventoryScreen(game) {
     if (!b) return;
     b.classList.remove('is-nope'); void b.offsetWidth; b.classList.add('is-nope');
   }
-  function pop(i) {
-    const b = slotEls[i]; if (!b) return;
+  function popEl(b) {
+    if (!b) return;
     b.classList.remove('is-pop'); void b.offsetWidth; b.classList.add('is-pop');
   }
+  const pop = i => popEl(slotEls[i]);
 
   // Bring a remembered item into the hotbar: hold it if it is already there; otherwise use the slot in
   // hand when it is empty, else the first empty hotbar slot; with a full hotbar the thing in hand moves
@@ -337,9 +459,15 @@ export function createInventoryScreen(game) {
   function showTip(b) {
     const key = keyOf(b);
     if (!key || !open || drag) { hideTip(); return; }
-    const st = stateOf(key), it = items.get(key);
-    let status, body = '';
-    if (st === 'locked') { status = 'Not remembered yet.'; body = mem.hintFor ? mem.hintFor(key, me()) : ''; }
+    const it = items.get(key);
+    let st = stateOf(key), status, body = '';
+    if (chest) {
+      // In a chest every thing is simply itself: what matters is what a click does with it.
+      status = items.categoryName(it.category);
+      if (b.dataset.shelf != null) body = inv().has(key) ? 'Already in your satchel.' : st === 'unlocked' ? 'Click to take.' : 'Click to take. You will remember it.';
+      else body = cannotLeave(key) || 'Click to leave a copy.';
+      st = 'unlocked';
+    } else if (st === 'locked') { status = 'Not remembered yet.'; body = mem.hintFor ? mem.hintFor(key, me()) : ''; }
     else if (st === 'craftable') { status = 'Ready to craft'; body = 'Made from ' + needsText(key) + '. Click to craft it.'; }
     else if (b.dataset.key) { status = items.categoryName(it.category); body = inv().has(key) ? 'In your satchel. Click to hold it.' : 'Click to put it in your hotbar.'; }
     else { status = items.categoryName(it.category); body = ''; }
@@ -394,6 +522,7 @@ export function createInventoryScreen(game) {
     const chip = t.closest('.inv-chip');
     if (chip) { setCategory(chip.dataset.cat); play('ui:click'); return; }
     const slot = t.closest('.inv-slot');
+    if (slot && chest) { if (slot.dataset.shelf != null) takeFromShelf(slot); else leaveCopy(+slot.dataset.slot); return; }
     if (slot) { activateSlot(+slot.dataset.slot, e.shiftKey); return; }
     const item = t.closest('.inv-item');
     if (item) activateItem(item);
@@ -401,6 +530,7 @@ export function createInventoryScreen(game) {
 
   root.addEventListener('contextmenu', e => {
     e.preventDefault();
+    if (chest) return;                                // in a chest a click takes or leaves; nothing is emptied
     const slot = e.target.closest('.inv-slot');
     if (slot && inv().get(+slot.dataset.slot)) { setSlot(+slot.dataset.slot, null); play('ui:click'); }
   });
@@ -428,6 +558,7 @@ export function createInventoryScreen(game) {
     if (e.key === 'Tab') { trapTab(e); return; }
     if (inInput) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (chest) { if (b && gridMove(b, e.key)) e.preventDefault(); return; }   // arrows walk a grid; Enter clicks
     if (/^Digit[1-9]$/.test(e.code)) {
       const target = (hoverEl && hoverEl.isConnected ? hoverEl : null) || b;
       const key = keyOf(target);
@@ -469,7 +600,7 @@ export function createInventoryScreen(game) {
 
   root.addEventListener('pointerdown', e => {
     downOnBackdrop = e.target === root;
-    if (e.button !== 0 || drag) return;
+    if (e.button !== 0 || drag || chest) return;      // nothing is dragged in a chest: a click takes or leaves
     const b = e.target.closest('.inv-slot, .inv-item');
     const key = keyOf(b);
     if (!key || stateOf(key) !== 'unlocked') return;
@@ -543,11 +674,27 @@ export function createInventoryScreen(game) {
   game.bus.on('item:unlocked', e => {
     if (!mine(e)) return;
     refresh();
-    if (e.source === 'craft') say('You remember ' + items.nameOf(e.key) + '.');
+    if (e.source === 'craft' || (e.source === 'chest' && chest)) say('You remember ' + items.nameOf(e.key) + '.');
   });
   game.bus.on('memory:group', e => { if (mine(e)) say('You remember ' + e.name + '.'); });
   // Anything that takes the game out of the inventory mode (death, a menu) closes the screen.
   game.bus.on('mode', ({ mode }) => { if (open && mode !== 'inventory') screen.close(); });
+
+  // The chest on show: its shelf redraws whoever changed it, and the card closes if its block is gone.
+  const here = e => !!chest && !!e && e.x === chest.x && e.y === chest.y && e.z === chest.z;
+  // Closing from inside (not E or Esc): leave main.js's overlay mode too, so the game is not left waiting.
+  function dismiss() {
+    if (!open) return;
+    if (game.mode !== 'play' && typeof game.closeOverlay === 'function') game.closeOverlay();
+    if (open) screen.close();
+  }
+  game.bus.on('chest:changed', e => { if (open && here(e)) { if (chestBlockThere()) renderShelf(); else dismiss(); } });
+  game.bus.on('block:broken', e => { if (open && here(e)) dismiss(); });
+  game.bus.on('chest:taken', e => {
+    if (!open || !here(e) || e.by !== me().id) return;
+    const at = inv().indexOf(e.key);
+    if (at >= 0) pop(at); else popKey = e.key;        // in multiplayer the satchel arrives a moment later
+  });
 
   // Draw every icon in idle time after boot so the first open is instant.
   const idle = window.requestIdleCallback || (fn => setTimeout(() => fn({ timeRemaining: () => 8 }), 60));
@@ -559,19 +706,41 @@ export function createInventoryScreen(game) {
 
   const screen = {
     get isOpen() { return open; },
+    get isChestOpen() { return open && !!chest; },
+    // The chest on show as {x, y, z}, or null.
+    get chestAt() { return open && chest ? { ...chest } : null; },
     open(which) {
       const wasOpen = open;
       open = true;
+      chest = null;
       if (dirty || !built) render();
       root.hidden = false;
-      showTab(which || tab, { focus: false });
+      if (which) tab = which === 'remembered' ? 'remembered' : 'satchel';
+      showView(false);
       if (!wasOpen) play('ui:open');
       if (tab === 'remembered') search.focus({ preventScroll: true });
       else card.focus({ preventScroll: true });
     },
+    // Show the chest at x,y,z: its shelf above, your satchel and hotbar below. Returns false (and shows
+    // nothing) when there is no chest block in that cell.
+    openChest(x, y, z) {
+      if (![x, y, z].every(Number.isInteger) || game.world.get(x, y, z) !== items.blockOf('chest')) return false;
+      const wasOpen = open;
+      open = true;
+      chest = { x, y, z };
+      popKey = popShelfKey = null;
+      root.hidden = false;
+      showView(true);
+      render();
+      if (!wasOpen) play('ui:open');
+      card.focus({ preventScroll: true });
+      return true;
+    },
     close() {
       if (!open) return;
       open = false;
+      chest = null;
+      popKey = popShelfKey = null;
       if (press) endDrag(null, false);
       hideTip();
       news.classList.remove('is-on');
