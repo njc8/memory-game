@@ -76,7 +76,7 @@ test('every stone is solid where you stand and clear above, and checkpoints have
   }
   // the trophy: gold on a pedestal in the middle of the summit garden
   const t = C.trophy, tx = Math.floor(t.x), tz = Math.floor(t.z);
-  assert.equal(W.get(tx, t.y0, tz), BLOCK.stone_bricks.id);
+  for (const [dx, dz] of [[0, 0], [-1, -1], [1, 1], [-1, 1]]) assert.equal(W.get(tx + dx, t.y0, tz + dz), BLOCK.stone_bricks.id, 'the pedestal under the whole cup');
   assert.equal(W.get(tx, t.y0 + 1, tz), BLOCK.gold_block.id);
   assert.equal(W.get(tx + 1, t.y0 + 2, tz), BLOCK.gold_block.id);
   assert.equal(W.get(tx, C.summit.y - 1, tz + 3), BLOCK.grass.id, 'grass round the trophy');

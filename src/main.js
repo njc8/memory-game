@@ -11,6 +11,8 @@
 //   host   the flat creative world (generate mode 'flat'), game.net as host, the hosted-world save
 //   join   the same flat world from the fixed creative seed, game.net as client, no save; the loading
 //          screen stays up until net.ready (the host's edits have been applied)
+//   parkour the parkour course (generate mode 'parkour', from config.parkour.seed), game.parkour, no story,
+//          no office, no net and no world save; no building, no hurt, no satchel; the afternoon held still
 //
 // Layers (story mode): game.layer is 'office' (the grey room) or 'game' (the island on its screen). The story
 // director (lane S) flips it; this file reacts: interaction, creatures, health and game time run only in the
@@ -96,7 +98,9 @@ const noWalker = () => ({
 const noOfficeUi = () => ({ isStub: true, opening: false, update() {}, showOpening: done, say() {}, dispose() {} });
 // The errands (phase 5, src/office/errand.js): nothing in the room answers, so the director shows its flat lines.
 const noErrand = () => ({ isStub: true, haunted: false, busy: false, prompt: '', use() { return false; }, reset() {}, update() {} });
-const OVERLAYS = new Set(['inventory', 'note', 'name']);
+// The parkour mode (src/parkour/parkour.js): no clock, no course, nothing to show.
+const noParkour = () => ({ isStub: true, update() {}, restart() {}, finish() { return null; }, teleport() { return false; }, wings: false });
+const OVERLAYS = new Set(['inventory', 'note', 'name', 'prize']);
 // A client never loads or writes a save: its world lives with the host.
 const noSave = () => ({ load: () => null, write: () => false, clear() {} });
 
@@ -110,20 +114,21 @@ const timeout = (ms, what) => new Promise((_, reject) => setTimeout(() => reject
 
 async function boot() {
   const launch = CONFIG.launch;
-  const story = launch.mode === 'story', join = launch.mode === 'join', multi = !story;
+  const story = launch.mode === 'story', join = launch.mode === 'join', parkour = launch.mode === 'parkour';
+  const multi = launch.mode === 'host' || join;
   const canvas = document.getElementById('game');
   const bus = new Events();
-  const save = join ? noSave() : createSave(CONFIG);
+  const save = join || parkour ? noSave() : createSave(CONFIG);
   let saved = save.load();
   // Every multiplayer world grows from the same seed, so a client builds the host's world before connecting.
   if (saved && multi && saved.seed !== CONFIG.creative.seed) {
     console.warn('[boot] the saved hosted world grew from another seed; starting a new one.');
     saved = null;
   }
-  const seed = multi ? CONFIG.creative.seed : saved ? saved.seed : (Math.random() * 2147483647) | 0;
+  const seed = multi ? CONFIG.creative.seed : parkour ? CONFIG.parkour.seed : saved ? saved.seed : (Math.random() * 2147483647) | 0;
   let clockSec = 0;
 
-  const [genM, lightM, renderM, inputM, ctrlM, interM, handM, itemsM, memM, invM, iconM, invScreenM, hudM, menuM, notesM, entM, audioM, storyM, storyUiM, netM, officeM, deskM, cinemaM, walkerM, hauntM, officeUiM, errandM] = await Promise.all([
+  const [genM, lightM, renderM, inputM, ctrlM, interM, handM, itemsM, memM, invM, iconM, invScreenM, hudM, menuM, notesM, entM, audioM, storyM, storyUiM, netM, officeM, deskM, cinemaM, walkerM, hauntM, officeUiM, errandM, parkourM] = await Promise.all([
     load('./world/gen.js', 'G'), load('./world/light.js', 'L'), load('./render/renderer.js', 'R'),
     load('./player/input.js', 'P'), load('./player/controller.js', 'P'), load('./player/interaction.js', 'P'), load('./player/hand.js', 'P'),
     load('./items/items.js', 'I'), load('./items/memories.js', 'I'), load('./items/inventory.js', 'I'), load('./items/icons.js', 'I'), load('./ui/inventoryScreen.js', 'I'),
@@ -135,12 +140,13 @@ async function boot() {
     story ? load('./office/walker.js', 'C') : null,
     story ? load('./office/haunt.js', 'H') : null, story ? load('./ui/office-ui.js', 'S') : null,
     story ? load('./office/errand.js', 'errand') : null,
+    parkour ? load('./parkour/parkour.js', 'parkour') : null,
   ]);
 
   const game = {
     config: CONFIG, bus, seed, launch, mode: 'boot', players: new Map(), localPlayer: null, save,
     clock: () => clockSec,
-    office: null, desktop: null, cinema: null, walker: null, officeUi: null,
+    office: null, desktop: null, cinema: null, walker: null, officeUi: null, parkour: null,
   };
   if (CONFIG.debug) window.__game = game;
 
@@ -182,7 +188,7 @@ async function boot() {
   game.world = world;
   const generate = (genM && genM.generate) || stubs.generate;
   let genResult;
-  try { genResult = generate(world, seed, { mode: story ? 'story' : 'flat' }); } catch (e) { console.error('[boot] lane G: generate() threw, using the stub.', e); world.data.fill(0); genResult = stubs.generate(world, seed); }
+  try { genResult = generate(world, seed, { mode: story ? 'story' : parkour ? 'parkour' : 'flat' }); } catch (e) { console.error('[boot] lane G: generate() threw, using the stub.', e); world.data.fill(0); genResult = stubs.generate(world, seed); }
   // What generation built (spawn, and in story the desk, cabin and flower), and the untouched ground
   // before any saved edits (the story measures digging down from it).
   game.places = genResult || { spawn: world.spawn, notes: [] };
@@ -199,6 +205,7 @@ async function boot() {
 
   game.time = createTime(CONFIG.day);
   if (saved && saved.time) { game.time.t = saved.time.t; game.time.day = saved.time.day; }
+  if (parkour) game.time.speed = 0;            // a warm afternoon, held (config.parkour.time)
 
   say('remembering the light');
   await nextFrame();
@@ -227,6 +234,11 @@ async function boot() {
   game.players.set(me.id, me);
   game.localPlayer = me;
   game.authority = createAuthority(game);
+  // Parkour: nothing is built or broken, nobody is hurt, nothing is crafted or hit; the course stays as it is.
+  if (parkour) {
+    const no = () => false;
+    Object.assign(game.authority, { breakBlock: no, placeBlock: no, damagePlayer: no, attackEntity: no, craft: no, setSlot: no, chestTake: no, chestPut: no, writeNote: no });
+  }
   game.memories = make('I', memM && memM.createMemories, stubs.createMemories, game);
 
   game.authority.respawn(me.id);
@@ -285,6 +297,9 @@ async function boot() {
       try { game.story.fromJSON(saved.story); } catch (e) { console.error('[boot] lane S: fromJSON() threw, starting the story fresh.', e); }
     }
   }
+
+  // ---- parkour: the climb (its clock, checkpoints, the trophy and the prize), after everything it shows over
+  if (parkour) game.parkour = make('parkour', parkourM && parkourM.createParkour, noParkour, game);
 
   // ---- multiplayer: the net comes last, so a client's authority proxy replaces the real one and every
   // module the host's messages touch already exists.
@@ -474,6 +489,8 @@ async function boot() {
       }
       return;
     }
+    if (parkour && (e.code === 'KeyE' || e.code === 'KeyN')) return;      // no satchel on the course; the afternoon is held
+    if (game.mode === 'prize' && e.code === 'Escape') { e.preventDefault(); game.closeOverlay(); return; }   // flies on
     if (game.mode === 'play' && e.code === 'KeyE') { e.preventDefault(); game.openInventory('satchel'); }
     else if (game.mode === 'inventory' && (e.code === 'KeyE' || e.code === 'Escape')) {
       if (document.activeElement && document.activeElement.tagName === 'INPUT' && e.code === 'KeyE') return;
@@ -492,7 +509,7 @@ async function boot() {
   let last = performance.now(), saveTimer = 0, frameErrors = 0;
   const HOLD = { hold: true };
   // 'desktop': after the ending, the computer on the desk in the meadow is open (lane D); the island goes on.
-  const live = () => game.mode === 'play' || game.mode === 'inventory' || game.mode === 'note' || game.mode === 'name' || game.mode === 'resuming' || game.mode === 'desktop';
+  const live = () => game.mode === 'play' || game.mode === 'inventory' || game.mode === 'note' || game.mode === 'name' || game.mode === 'resuming' || game.mode === 'desktop' || game.mode === 'prize';
   // A shared world never stops for one player's menus: in multiplayer it runs from the first card on.
   const running = () => (multi ? game.mode !== 'boot' : live());
 
@@ -551,10 +568,11 @@ async function boot() {
       if (!(cin && cin.drivesCamera) && !standing()) {
         if (game.mode === 'play' && layer === 'game') {
           game.controller.update(dt, cin && cin.active ? HOLD : undefined);
-          game.interaction.update(dt);
+          if (!parkour) game.interaction.update(dt);      // the course is not to be broken or built on
         } else if (game.controller.placeCamera) game.controller.placeCamera(dt);
       }
       if (game.net) step('M1', game.net, dt);
+      if (game.parkour) step('parkour', game.parkour, dt);
       game.hand.update(dt);
       game.renderer.update(dt);
       game.renderer.render(dt);

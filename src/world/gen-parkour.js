@@ -293,7 +293,8 @@ function buildCourse(ctx) {
   }
   path.push({ x0: -3, z0: 1, x1: -1, z1: 3, top: TS, section: 8, move: 'jump', summit: true });
   const trophy = { x: 0, z: 0 };
-  put(0, TS, 0, B.stone_bricks);
+  // a 3 x 3 pedestal right under the cup, so nothing overhangs: you touch its side, and can fly straight up
+  for (let z = -1; z <= 1; z++) for (let x = -1; x <= 1; x++) put(x, TS, z, B.stone_bricks);
   put(0, TS + 1, 0, B.gold_block);
   for (let z = -1; z <= 1; z++) for (let x = -1; x <= 1; x++) put(x, TS + 2, z, x || z ? B.gold_block : B.lantern);
 
