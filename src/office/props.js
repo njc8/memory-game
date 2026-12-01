@@ -233,23 +233,51 @@ export function officeLight(world, sources) {
 
 // Light at a point for props: the cells around it (trilinear), skipping light-blocking cells the way the
 // mesher's corner smoothing does, so a clock on the wall is not darkened by the wall. Bytes 0..255.
-export function lightSampler(world, grid) {
-  return function (x, y, z) {
+// createFieldSampler(world) -> (block, x, y, z) => byte, for any array of levels shaped like world.data: the
+// cells that pass light are worked out once, so many points can be sampled in many fields cheaply.
+export function createFieldSampler(world) {
+  const { sx, sy, sz, data } = world, pass = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i++) { const b = BLOCKS[data[i]]; pass[i] = b && b.lightBlock ? 0 : 1; }
+  return function (block, x, y, z) {
     const fx = x - 0.5, fy = y - 0.5, fz = z - 0.5;
     const ix = Math.floor(fx), iy = Math.floor(fy), iz = Math.floor(fz);
     const tx = fx - ix, ty = fy - iy, tz = fz - iz;
     let s = 0, w = 0;
     for (let c = 0; c < 8; c++) {
-      const cx = ix + (c & 1), cy = iy + ((c >> 1) & 1), cz = iz + ((c >> 2) & 1);
-      if (!world.inBounds(cx, cy, cz)) continue;
-      const b = BLOCKS[world.get(cx, cy, cz)];
-      if (b && b.lightBlock) continue;
-      const k = ((c & 1) ? tx : 1 - tx) * (((c >> 1) & 1) ? ty : 1 - ty) * (((c >> 2) & 1) ? tz : 1 - tz);
-      s += grid.getBlock(cx, cy, cz) * k; w += k;
+      const cx = ix + (c & 1), cy = iy + ((c >> 1) & 1), cz = iz + (c >> 2);
+      if (cx < 0 || cy < 0 || cz < 0 || cx >= sx || cy >= sy || cz >= sz) continue;
+      const i = (cy * sz + cz) * sx + cx;
+      if (!pass[i]) continue;
+      const k = ((c & 1) ? tx : 1 - tx) * ((c & 2) ? ty : 1 - ty) * ((c & 4) ? tz : 1 - tz);
+      s += block[i] * k; w += k;
     }
-    const blk = w > 1e-6 ? s / w : 0;
-    return [0, Math.max(0, Math.min(255, Math.round(blk * 17)))];
+    return w > 1e-6 ? Math.max(0, Math.min(255, Math.round((s / w) * 17))) : 0;
   };
+}
+// The builder's light function for one grid: (x, y, z) => [sky byte, block byte].
+export function lightSampler(world, grid) {
+  const f = createFieldSampler(world), out = [0, 0];
+  return function (x, y, z) { out[1] = f(grid.block, x, y, z); return out; };
+}
+// Light from several sets of sources at once is, cell by cell, the brightest of each set alone (the flood
+// fill is a shortest path). So every switch in the room has its own field, worked out once, and any state
+// of the switches is a max of fields. Returns a new field (or writes `out`).
+export function maxField(fields, n, out = new Uint8Array(n)) {
+  out.fill(0);
+  for (const f of fields) for (let i = 0; i < n; i++) if (f[i] > out[i]) out[i] = f[i];
+  return out;
+}
+// The cells a field reaches, as a box of points (a cell lights the points within one block of its centre).
+export function fieldReach(world, block) {
+  const { sx, sz } = world, plane = sx * sz, r = { x0: Infinity, y0: Infinity, z0: Infinity, x1: -Infinity, y1: -Infinity, z1: -Infinity };
+  for (let i = 0; i < block.length; i++) {
+    if (!block[i]) continue;
+    const x = i % sx, z = Math.floor(i / sx) % sz, y = Math.floor(i / plane);
+    if (x < r.x0) r.x0 = x; if (y < r.y0) r.y0 = y; if (z < r.z0) r.z0 = z;
+    if (x + 1 > r.x1) r.x1 = x + 1; if (y + 1 > r.y1) r.y1 = y + 1; if (z + 1 > r.z1) r.z1 = z + 1;
+  }
+  r.x0 -= 0.5; r.y0 -= 0.5; r.z0 -= 0.5; r.x1 += 0.5; r.y1 += 0.5; r.z1 += 0.5;
+  return r;
 }
 
 // ---------------------------------------------------------------- the prop builder
@@ -447,6 +475,7 @@ export const M = {
 export const GLOW = {
   screen: { color: '#8f9396', kind: K.NONE, emit: 1, sky: 1 },
   screenOut: { color: '#6f777c', kind: K.NONE, emit: 0.12, sky: 1 },
+  screenDark: { color: '#3a3b3d', kind: K.NONE },                       // off: it takes the room's light like anything else
   bulbOn: { color: '#fffaf0', kind: K.NONE, emit: 1, sky: 0 },
   bulbOff: { color: '#d8d4cc', kind: K.NONE },
   tubeOn: { color: '#fffaf0', kind: K.NONE, emit: 1, sky: 0 },
@@ -652,7 +681,7 @@ export function buildBoard(b, m = M) {
 // The plastic plant by the door: a pot, three stems, leaves with a pencil outline.
 export function buildPlant(b, m = M) {
   const { x, z, r } = PLANT, y = FLOOR_Y, up = [0, 1, 0], top = y + 0.36;
-  b.frustum([x, y, z], up, [1, 0, 0], r * 0.72, r, 0.36, 8, m.pot);
+  b.frustum([x, y, z], up, [1, 0, 0], r * 0.72, r, 0.36, 8, m.pot, { edges: 15 });
   b.disc([x, top - 0.03, z], up, [1, 0, 0], r - 0.015, 8, m.ink, { rim: false });
   const stems = [[0.0, 0.01, 0.8, 0.4], [0.09, 0.06, 0.6, 2.5], [-0.08, -0.04, 0.47, 4.4]];
   stems.forEach(([dx, dz, h, ph], si) => {
@@ -679,10 +708,10 @@ export function buildCooler(b, m = M) {
     b.box([cx + sx - 0.012, y + 0.68, bz0 - 0.05], [cx + sx + 0.012, y + 0.72, bz0 - 0.03], m.plasticLight);
   }
   b.box([cx - 0.13, y + 0.53, bz0 - 0.09], [cx + 0.13, y + 0.56, bz0], m.metal, { tile: 0.3 });
-  b.ring([cx, y + 0.92, cz], up, ua, 0.105, 0.05, 10, m.plastic);
-  b.frustum([cx, y + 0.955, cz], up, ua, 0.06, 0.15, 0.07, 10, m.bottle);
-  b.ring([cx, y + 1.025, cz], up, ua, 0.15, 0.27, 10, m.bottle);
-  b.disc([cx, y + 1.295, cz], up, ua, 0.15, 10, m.bottle);
+  b.ring([cx, y + 0.92, cz], up, ua, 0.105, 0.05, 8, m.plastic, { edges: 15 });
+  b.frustum([cx, y + 0.955, cz], up, ua, 0.06, 0.15, 0.07, 8, m.bottle, { edges: 15 });
+  b.ring([cx, y + 1.025, cz], up, ua, 0.15, 0.27, 8, m.bottle, { edges: 15 });
+  b.disc([cx, y + 1.295, cz], up, ua, 0.15, 8, m.bottle);
   b.ring([bx1 + 0.034, y + 0.5, cz - 0.04], up, ua, 0.034, 0.34, 8, m.plasticLight);
   b.disc([bx1 + 0.034, y + 0.84, cz - 0.04], up, ua, 0.034, 8, m.plasticLight);
 }
@@ -1026,18 +1055,18 @@ export function floorThreshold(x, z) {
 export const floorSink = (x, z, tau) => smooth(floorThreshold(x, z) - 0.07, floorThreshold(x, z) + 0.07, tau);
 function hash2(x, z) { let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 
-// ---------------------------------------------------------------- the five interruptions
+// ---------------------------------------------------------------- the five arrivals
 // The resting look of the room after each stage (docs/STORY.md). Cumulative: the office loses one more
-// piece of its grey each time.
+// piece of its grey each time. rows: the strip lights (from the dark on they never come back).
 export const STAGES = [
-  { glow: 0, flower: false, lamp: true, drips: 0, peel: 0 },     // 0 the grey office
-  { glow: 0, flower: false, lamp: true, drips: 0, peel: 0 },     // 1 the first colour (on the screen only)
-  { glow: 1, flower: false, lamp: true, drips: 0, peel: 0 },     // 2 light at the blinds
-  { glow: 1, flower: true, lamp: true, drips: 0, peel: 0 },      // 3 the flower in the pencil cup
-  { glow: 1, flower: true, lamp: false, drips: 1, peel: 0 },     // 4 night: the lamp goes out, paint drips
+  { glow: 0, flower: false, lamp: true, rows: true, drips: 0, peel: 0 },     // 0 the grey office
+  { glow: 0, flower: false, lamp: true, rows: true, drips: 0, peel: 0 },     // 1 the first colour (the lights come back after it)
+  { glow: 1, flower: false, lamp: true, rows: true, drips: 0, peel: 0 },     // 2 light at the blinds
+  { glow: 1, flower: true, lamp: true, rows: true, drips: 0, peel: 0 },      // 3 the flower in the pencil cup
+  { glow: 1, flower: true, lamp: false, rows: false, drips: 1, peel: 0 },    // 4 the dark: every light out for good, paint drips
   // 5 the window will not close: the room as stage 4 left it. Its own change, the walls peeling away, is
   // props.peel (the story times it with the camera); a peel that reaches 1 leaves the desk in the meadow.
-  { glow: 1, flower: true, lamp: false, drips: 1, peel: 0 },
+  { glow: 1, flower: true, lamp: false, rows: false, drips: 1, peel: 0 },
 ];
 // How each stage plays when it follows the one before (seconds): [prop, to, delay, duration].
 export const STAGE_MOVES = [
@@ -1045,9 +1074,38 @@ export const STAGE_MOVES = [
   [],
   [['glow', 1, 0, 2.6]],
   [['flower', 1, 0, 1.6]],
-  [['lamp', 0, 0, 1.5], ['drips', 1, 1.4, 6]],
+  [['rows', 0, 0, 1.2], ['lamp', 0, 1.2, 1.5], ['drips', 1, 2.6, 6]],
   [],
 ];
+
+// ---------------------------------------------------------------- the strip lights going out and coming on
+// The order the rows switch in: the farthest from your desk first. That is also back to front.
+export const ROWS_FAR_FIRST = STRIPS.z.map((z, r) => r).sort((a, b) => Math.abs(STRIPS.z[b] - SEAT.z) - Math.abs(STRIPS.z[a] - SEAT.z));
+// A strip light striking: after it first comes on it goes off, on, off, on (seconds after the strike).
+export const STUTTER = [0.07, 0.13, 0.21, 0.31];
+// Arrival 1: the rows that are lit go out one at a time toward your desk, then your lamp (if it is lit).
+// rows: one flag a row. Returns the steps [{at, row} | {at, lamp: true}] in order; the last one leaves a
+// beat of dark before `seconds` is up.
+export function lightsOutPlan(rows, lampLit, seconds) {
+  const order = ROWS_FAR_FIRST.filter(r => rows[r]), n = order.length + (lampLit ? 1 : 0);
+  if (!n) return [];
+  const gap = Math.max(0, Number(seconds) || 0) / n;
+  const steps = order.map((row, k) => ({ at: k * gap, row }));
+  if (lampLit) steps.push({ at: order.length * gap, lamp: true });
+  return steps;
+}
+// The opening: every row strikes in turn from the back of the room to the front, stuttering as it catches,
+// then your lamp (if the stage has it). Steps [{at, row, strike: true} | {at, row, shown} | {at, lamp: true}]
+// sorted by time: strike is the row coming on (its clack), shown what the tube does as it stutters.
+export function lightsOnPlan(seconds, lamp) {
+  const dur = Math.max(0, Number(seconds) || 0), gap = (dur * 0.82) / ROWS_FAR_FIRST.length, k = Math.min(1, gap / 0.4), steps = [];
+  ROWS_FAR_FIRST.forEach((row, n) => {
+    steps.push({ at: n * gap, row, strike: true });
+    STUTTER.forEach((t, j) => steps.push({ at: n * gap + t * k, row, shown: j % 2 === 1 }));
+  });
+  if (lamp) steps.push({ at: dur * 0.92, lamp: true });
+  return steps.sort((a, b) => a.at - b.at);
+}
 
 // ---------------------------------------------------------------- placement in the island
 // The office stands where its desk is the meadow desk's cell (places.meadowDesk: the cell the desk stands

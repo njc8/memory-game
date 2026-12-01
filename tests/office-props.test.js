@@ -256,10 +256,14 @@ test('the stages only ever add to the room, and the chair looks at the screen', 
   for (let n = 1; n < 6; n++) {
     const a = O.STAGES[n - 1], b = O.STAGES[n];
     if (a.flower) assert.ok(b.flower); if (!a.lamp) assert.ok(!b.lamp);
+    if (!a.rows) assert.ok(!b.rows, 'once the strip lights are out they stay out');
     assert.ok(b.drips >= a.drips);
     assert.equal(b.peel, 0, 'the peel is driven by props.peel, never by a stage');
   }
   assert.ok(O.STAGES[2].glow > 0 && O.STAGES[3].flower && !O.STAGES[4].lamp && O.STAGES[4].drips === 1);
+  // from the dark (stage 4) on the strip lights stay off; before it they rest on
+  assert.deepEqual(O.STAGES.map(st => st.rows), [true, true, true, true, false, false]);
+  assert.ok(O.STAGE_MOVES[4].some(([prop, to]) => prop === 'rows' && !to));
   // the screen faces the chair, near the middle of the seated view
   const S = O.SCREEN, E = O.SEAT;
   assert.ok(S.z < E.z);
@@ -491,4 +495,62 @@ test('the ground holds a walking body in the room, in island coordinates, whiche
     close(lsh.x, O.SHREDDER.x1 + BODY.hw, 0.05); close(toShred.pos.y, 32, 1e-6, 'nobody climbs the shredder');
     for (const b of [toWall, toDesk, east, south, toShred]) assert.ok(b.pos.x > bounds.x0 && b.pos.x < bounds.x1 && b.pos.z > bounds.z0 && b.pos.z < bounds.z1);
   }
+});
+
+test('any state of the switches is the brightest of their own fields, so no mesh is rebuilt when a row goes out', () => {
+  const w = O.buildOfficeWorld(), n = w.data.length;
+  const sets = [[O.LIGHTS.lamp], [O.monitorSource(O.MINE)], O.windowSources(), O.stripSources(0), O.stripSources(3), [O.monitorSource(O.DESKS[7])]];
+  const fields = sets.map(cells => O.officeLight(w, cells).block);
+  for (const pick of [[0, 1], [3, 4], [0, 1, 2, 3, 4, 5], [2, 5]]) {
+    const together = O.officeLight(w, pick.flatMap(k => sets[k])).block, max = O.maxField(pick.map(k => fields[k]), n);
+    assert.deepEqual(max, together, 'switches ' + pick.join());
+  }
+  assert.deepEqual(O.maxField([], n), new Uint8Array(n), 'nothing on: no light');
+  // a field's reach holds every point it lights, and a screen's is small
+  const sample = O.createFieldSampler(w), mon = fields[5], r = O.fieldReach(w, mon);
+  assert.ok(r.x1 - r.x0 <= 2 * O.LIGHTS.monitor.level + 1 && r.x1 - r.x0 >= 6);
+  for (let k = 0; k < 400; k++) {
+    const x = O.ROOM.x0 + (k * 7.13) % 20, y = O.ROOM.y0 + (k * 0.37) % 3, z = O.ROOM.z0 + (k * 3.71) % 14;
+    const outside = x < r.x0 || x > r.x1 || y < r.y0 || y > r.y1 || z < r.z0 || z > r.z1;
+    if (outside) assert.equal(sample(mon, x, y, z), 0, `no light at ${x.toFixed(1)},${y.toFixed(1)},${z.toFixed(1)}`);
+  }
+  // the sampler is the builder's light function, whichever way it is asked
+  const grid = O.officeLight(w, sets[3]), s = O.lightSampler(w, grid);
+  for (const [x, y, z] of [[12.3, 1.15, 3.4], [5.5, 1.9, 9.2], [2.1, 2.5, 15.9], [21.9, 3.9, 2.1]]) assert.equal(s(x, y, z)[1], sample(grid.block, x, y, z));
+  // a vertex's light under two switches is never dimmer than under either: the max of its own bytes
+  for (const [x, y, z] of [[12.3, 1.15, 5], [10.5, 1.92, 2.6], [4, 2, 12]]) {
+    const both = sample(O.maxField([fields[3], fields[4]], n), x, y, z);
+    assert.ok(Math.abs(both - Math.max(sample(fields[3], x, y, z), sample(fields[4], x, y, z))) <= 9, 'within half a light level');
+  }
+});
+
+test('the lights go out from the far wall toward your desk, the lamp last, and stutter on from the back to the front', () => {
+  // far first: the row over the back of the room, then toward the row over your desk
+  assert.deepEqual(O.ROWS_FAR_FIRST, [4, 3, 2, 1, 0]);
+  for (let k = 1; k < 5; k++) assert.ok(Math.abs(O.STRIPS.z[O.ROWS_FAR_FIRST[k]] - O.SEAT.z) < Math.abs(O.STRIPS.z[O.ROWS_FAR_FIRST[k - 1]] - O.SEAT.z));
+  const out = O.lightsOutPlan([true, true, true, true, true], true, 4);
+  assert.deepEqual(out.map(p => (p.lamp ? 'lamp' : p.row)), [4, 3, 2, 1, 0, 'lamp']);
+  close(out[0].at, 0); for (let k = 1; k < out.length; k++) close(out[k].at - out[k - 1].at, 4 / 6);
+  assert.ok(out[out.length - 1].at < 4, 'a beat of dark before it is over');
+  // only what is lit goes out; nothing lit, nothing to do
+  assert.deepEqual(O.lightsOutPlan([true, false, true, false, false], false, 2).map(p => p.row), [2, 0]);
+  assert.deepEqual(O.lightsOutPlan([false, false, false, false, false], true, 2), [{ at: 0, lamp: true }]);
+  assert.deepEqual(O.lightsOutPlan([false, false, false, false, false], false, 2), []);
+  assert.ok(O.lightsOutPlan([true, true, true, true, true], true, 0).every(p => p.at === 0), 'at once');
+  // coming on: each row strikes once, in order, then stutters off and on and ends lit; the lamp is last
+  const on = O.lightsOnPlan(2.5, true), strikes = on.filter(p => p.strike);
+  assert.deepEqual(strikes.map(p => p.row), [4, 3, 2, 1, 0]);
+  for (let k = 1; k < on.length; k++) assert.ok(on[k].at >= on[k - 1].at, 'in order');
+  for (let r = 0; r < 5; r++) {
+    const mine = on.filter(p => p.row === r);
+    assert.ok(mine[0].strike, 'row ' + r + ' strikes before it stutters');
+    assert.deepEqual(mine.slice(1).map(p => p.shown), [false, true, false, true]);
+    assert.ok(mine[mine.length - 1].at <= 2.5);
+  }
+  assert.ok(on[on.length - 1].lamp && on[on.length - 1].at <= 2.5 && on[on.length - 1].at > strikes[4].at);
+  assert.ok(!O.lightsOnPlan(2.5, false).some(p => p.lamp), 'no lamp when the stage has none');
+  // at once: every row ends lit
+  const now = O.lightsOnPlan(0, true), end = {};
+  for (const p of now) if (p.row != null) end[p.row] = p.strike ? true : p.shown;
+  assert.deepEqual(end, { 0: true, 1: true, 2: true, 3: true, 4: true });
 });

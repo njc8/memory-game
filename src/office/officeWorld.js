@@ -35,6 +35,16 @@
 //   props.cupFlower(on, o?)  the flower grows out of the pencil cup (o.instant to skip the growing)
 //   props.drips(v)           0..1 paint running from under the screen onto the keyboard
 //   props.lamp(on, o?)       on or off at once (the story flickers it); o.flicker: seconds of flickering out
+//   props.lightsOut(seconds) the strip-light rows go out one at a time, from the row farthest from your desk
+//                            to the nearest, then your lamp. A Promise (after `seconds`; at once if nothing
+//                            is lit). Emits office:clack {row, x, y, z, on: false} for each row and
+//                            office:lights {lit, of} after each change (how many rows are lit, of how many)
+//   props.lightsOn(seconds)  the opening: whatever is lit is cut, then the rows stutter on from the back of
+//                            the room to the front, and your lamp last (if the stage has it). Ends a
+//                            blackout. Same events (office:clack carries on: true). A Promise
+//   props.blackout(on)       every light and every glow in the room off at once, your own screen's too;
+//                            false shows the room as its switches stand (what the stage has, unless the
+//                            story changed it since). A stage set during a blackout is set at once.
 //   props.dawn(v)            0..1 the morning after the night (chapter 5): the blinds glow in full again while
 //                            the lamp stays out. setStage(n < 5) clears it; stage 5 keeps it
 //   props.peel(t)            0..1 the walls and the ceiling roll up like paper, the floor sinks under the
@@ -48,7 +58,14 @@
 //   meadowDesk {x, y, z, yaw, box}   the desk in island space (box: interaction's rayDesk shape)
 //   hitMeadowDesk(o, d, max) where a ray meets the meadow desk: {distance, part} or null (after placing it)
 //                            Once placed, the desk with its computer is a solid box in game.world.boxes.
+//   state                    {stage, glow, flower, lamp, drips, peel, placed, leaves, dawn, rows, rowsOf, blackout}
 //   update(dt)               every frame (main.js), cheap: animations and, when something changed, a rebuild
+//
+// Light. Every switch in the room (your lamp, your screen, the window, each row of strip lights, each other
+// screen) has its own light field, flood-filled once (props.js officeLight). The light of any state of the
+// switches is the brightest of the fields that are on, so each mesh keeps one byte per vertex per switch
+// that reaches it and a change of state is a max over those: no mesh is rebuilt when a row goes out. The
+// states seen are kept (a flicker only swaps bytes).
 //
 // The whole office stands in the island's own coordinates: your desk is on the meadow desk's cell
 // (places.meadowDesk), the room's yaw that spot's yaw snapped to a quarter turn. In the office layer only
@@ -60,7 +77,10 @@ import { meshChunk } from '../render/mesher.js';
 import { displayOut, palette } from '../render/shared.js';
 import * as O from './props.js';
 
-const LIGHT_KEYS = { lamp: 1, window: 2 };
+// A mesh built with this light says which of its vertices take the room's light (block byte 255): painted
+// and glowing things carry their own.
+const PROBE = () => [0, 255];
+const STATES_KEPT = 24;         // light states remembered per mesh
 const easeBack = t => { const c = 1.6; t = Math.min(1, Math.max(0, t)); return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp01 = v => Math.min(1, Math.max(0, Number(v) || 0));
@@ -104,13 +124,11 @@ class Slot {
     g.setDrawRange(0, m.indexCount);
     this.mesh.visible = true;
   }
-  // new light (and colour) bytes for the same vertices
-  relight(m) {
-    if (!this.base || !m || m.vertexCount !== this.base.vertexCount) { this.set(m); return; }
-    const at = this.mesh.geometry.attributes;
-    at.alight.array.set(m.light); at.alight.needsUpdate = true;
-    at.acol.array.set(m.color); at.acol.needsUpdate = true;
-    this.base = { ...this.base, light: m.light, color: m.color };
+  // the room's light: bytes[i] is the block-light byte of vertex i, for the vertices that take it (mask)
+  light(bytes, mask) {
+    const a = this.mesh.geometry.attributes.alight, L = a.array;
+    for (let i = 0; i < bytes.length; i++) if (mask[i]) L[i * 4 + 1] = bytes[i];
+    a.needsUpdate = true;
   }
   // positions and normals from fn(p, n, outP, outN) over the base arrays
   bend(fn) {
@@ -194,69 +212,122 @@ export function createOffice(game) {
   scene.add(root);
   const W = p => place.toWorld(p);
 
+  const emit = (name, e) => { try { if (game.bus) game.bus.emit(name, e); } catch (err) { /* a listener's trouble is not the room's */ } };
+
   // ---------------------------------------------------------------- the room and its light
   const world = O.buildOfficeWorld();
-  const grids = new Map();
-  function lit(key) {
-    let g = grids.get(key);
-    if (g) return g;
-    const src = O.DESKS.map(d => O.monitorSource(d));
-    for (let r = 0; r < O.STRIPS.z.length; r++) src.push(...O.stripSources(r));
-    if (key & LIGHT_KEYS.lamp) src.push(O.LIGHTS.lamp);
-    if (key & LIGHT_KEYS.window) src.push(...O.windowSources());
-    const grid = O.officeLight(world, src);
-    g = { grid, sample: O.lightSampler(world, grid), shell: meshChunk(world, grid, 0, 0).solid, cache: new Map() };
-    grids.set(key, g);
-    return g;
+  const sampleField = O.createFieldSampler(world);
+  const ROWS = O.STRIPS.z.length;
+  const others = O.DESKS.filter(d => !d.mine);
+  // every switch: the cells it lights from; its field and how far that reaches are worked out when first lit
+  const SRC = [
+    { key: 'lamp', cells: [O.LIGHTS.lamp] },
+    { key: 'screen', cells: [O.monitorSource(O.MINE)] },
+    { key: 'window', cells: O.windowSources() },
+    ...O.STRIPS.z.map((z, r) => ({ key: 'row' + r, cells: O.stripSources(r) })),
+    ...others.map(d => ({ key: 'mon' + d.i, cells: [O.monitorSource(d)] })),
+  ];
+  const BIT = {};
+  SRC.forEach((src, k) => { src.bit = 1 << k; BIT[src.key] = src.bit; });
+  function source(k) {
+    const src = SRC[k];
+    if (!src.field) { src.field = O.officeLight(world, src.cells).block; src.reach = O.fieldReach(world, src.field); }
+    return src;
   }
-  const split = O.splitShell(lit(1).shell);
-  // what each panel carries with it when it peels
-  const ATTACHED = {
-    front: O.buildClock, back: O.buildSill, east: b => { O.buildDoor(b); O.buildBoard(b); },
-    ceiling: b => { O.buildStripTrays(b); O.buildStripDiffusers(b, O.STRIPS.z.map(() => true)); },
-  };
-  function panelData(key, k) {
-    const g = lit(key), id = 'panel:' + k;
-    if (!g.cache.has(id)) {
-      const b = O.createBuilder(g.sample);
-      if (ATTACHED[k]) ATTACHED[k](b);
-      // the shell's faces drawn at half a block (a room seen up close), and finer still to bend smoothly
-      const sheet = O.subdivide(O.pickQuads(g.shell, split[k]), 2);
-      g.cache.set(id, O.concatMeshes([k === 'floor' ? sheet : O.tessellate(sheet, 1, 4), b.finish()]));
+  // the light of a state of the switches as a grid: for the few props rebuilt as they change
+  const stateFields = new Map();
+  function stateField(bits) {
+    let f = stateFields.get(bits);
+    if (!f) {
+      const on = [];
+      for (let k = 0; k < SRC.length; k++) if (bits & SRC[k].bit) on.push(source(k).field);
+      f = O.maxField(on, world.data.length);
+      if (stateFields.size >= STATES_KEPT) stateFields.delete(stateFields.keys().next().value);
+      stateFields.set(bits, f);
     }
-    return g.cache.get(id);
+    return f;
   }
-  function furnitureData(key) {
-    const g = lit(key);
-    if (!g.cache.has('furniture')) {
-      // every desk is built round props.js HOME and stood on its own column; only yours has the lamp and the cup
-      const parts = O.DESKS.map(d => {
-        const b = O.createBuilder((x, y, z) => g.sample(x + d.dx, y, z + d.dz));
-        O.buildDesk(b); O.buildChair(b); O.buildComputer(b); O.buildPaper(b);
-        if (d.mine) { O.buildLamp(b, !!(key & LIGHT_KEYS.lamp)); O.buildCup(b); }
-        return O.translateMesh(b.finish(), d.dx, 0, d.dz);
-      });
-      const b = O.createBuilder(g.sample);
-      O.buildCooler(b); O.buildPrinter(b); O.buildShredder(b); O.buildPlant(b);
-      for (let k = 0; k < O.CABINETS.n; k++) O.buildCabinet(b, k);
-      g.cache.set('furniture', O.concatMeshes([...parts, b.finish()]));
+  let nowField = stateField(0);
+  const pair = [0, 0];
+  const sampleNow = (x, y, z) => { pair[1] = sampleField(nowField, x, y, z); return pair; };
+  const sampleMine = (x, y, z) => sampleNow(x + O.MINE.dx, y, z + O.MINE.dz);   // for things built round HOME
+
+  // Meshes that stand still and take the room's light: where each vertex samples it, which vertices take it,
+  // and one array of bytes per switch that reaches the mesh.
+  const litList = [];
+  function addLit(slot, mesh) {
+    slot.set(mesh);
+    const n = mesh.vertexCount, pts = new Float32Array(n * 3), mask = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      mask[i] = mesh.light[i * 4 + 1] === 255 ? 1 : 0;
+      for (let c = 0; c < 3; c++) pts[i * 3 + c] = mesh.position[i * 3 + c] + (mesh.normal[i * 4 + c] / 127) * 0.15;
     }
-    return g.cache.get('furniture');
+    litList.push({ slot, n, pts, mask, bytes: new Array(SRC.length), states: new Map() });
+    return slot;
+  }
+  function sourceBytes(t, k) {
+    let a = t.bytes[k];
+    if (a !== undefined) return a;
+    const src = source(k), r = src.reach, f = src.field, p = t.pts;
+    a = null;
+    for (let i = 0; i < t.n; i++) {
+      if (!t.mask[i]) continue;
+      const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
+      if (x < r.x0 || x > r.x1 || y < r.y0 || y > r.y1 || z < r.z0 || z > r.z1) continue;
+      const v = sampleField(f, x, y, z);
+      if (v) { if (!a) a = new Uint8Array(t.n); a[i] = v; }
+    }
+    return (t.bytes[k] = a);     // null: this switch does not reach this mesh
+  }
+  function lightTable(t, bits) {
+    let out = t.states.get(bits);
+    if (!out) {
+      out = new Uint8Array(t.n);
+      for (let k = 0; k < SRC.length; k++) {
+        if (!(bits & SRC[k].bit)) continue;
+        const a = sourceBytes(t, k);
+        if (a) for (let i = 0; i < t.n; i++) if (a[i] > out[i]) out[i] = a[i];
+      }
+      if (t.states.size >= STATES_KEPT) t.states.delete(t.states.keys().next().value);
+      t.states.set(bits, out);
+    }
+    t.slot.light(out, t.mask);
   }
 
   // ---------------------------------------------------------------- meshes
+  const build = (fn, light = PROBE) => { const b = O.createBuilder(light); fn(b); return b.finish(); };
+  // The shell is meshed once and cut into the six panels; each carries what hangs on it when it peels.
+  const shell = meshChunk(world, O.officeLight(world, []), 0, 0).solid;
+  const split = O.splitShell(shell);
+  const ATTACHED = { front: O.buildClock, back: O.buildSill, east: b => { O.buildDoor(b); O.buildBoard(b); }, ceiling: O.buildStripTrays };
+  function panelMesh(k) {
+    // the shell's faces drawn at half a block (a room seen up close), and cut finer the way they roll
+    const sheet = O.subdivide(O.pickQuads(shell, split[k]), 2), flat = k === 'floor' ? sheet : O.tessellate(sheet, 1, 4);
+    for (let i = 0; i < flat.vertexCount; i++) { flat.light[i * 4] = 0; flat.light[i * 4 + 1] = 255; }   // all of it takes the room's light
+    return O.concatMeshes([flat, ATTACHED[k] ? build(ATTACHED[k]) : null]);
+  }
   const backMat = displayOut(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide }), false);
   const panels = {};
   for (const k of O.PANEL_KEYS) {
-    const s = new Slot(mats.solid, root);
-    s.set(panelData(1, k));
+    const s = addLit(new Slot(mats.solid, root), panelMesh(k));
     const back = new THREE.Mesh(s.mesh.geometry, backMat);
     back.frustumCulled = false; back.visible = false;
     root.add(back);
     panels[k] = { slot: s, back };
   }
-  const furniture = new Slot(mats.solid, root);
-  furniture.set(furnitureData(1));
+  // Every desk is built once round props.js HOME and stood on its own column. Yours also has the cup; its
+  // lamp and its screen are their own meshes (they switch).
+  const deskHome = build(b => { O.buildDesk(b); O.buildChair(b); O.buildComputer(b, O.M, null); O.buildPaper(b); });
+  const mine = addLit(new Slot(mats.solid, root), O.translateMesh(O.concatMeshes([deskHome, build(O.buildCup)]), O.MINE.dx, 0, O.MINE.dz));
+  const otherHome = O.concatMeshes([deskHome, build(O.buildScreen)]);
+  const desks = others.map(d => ({ d, slot: addLit(new Slot(mats.solid, root), O.translateMesh(otherHome, d.dx, 0, d.dz)) }));
+  const fixtures = [
+    ['cooler', O.buildCooler], ['printer', O.buildPrinter], ['shredder', O.buildShredder], ['plant', O.buildPlant],
+    ...Array.from({ length: O.CABINETS.n }, (_, k) => ['cabinet-' + k, b => O.buildCabinet(b, k)]),
+  ].map(([what, fn]) => ({ what, slot: addLit(new Slot(mats.solid, root), build(fn)) }));
+  // what switches: your lamp, your screen, the rows' diffusers (they ride the ceiling when it peels)
+  const lampSlot = new Slot(mats.solid, root), screenSlot = new Slot(mats.solid, root), rowLights = new Slot(mats.solid, root);
+  for (const sl of [lampSlot, screenSlot]) sl.mesh.position.set(O.MINE.dx, 0, O.MINE.dz);
   const blinds = new Slot(mats.solid, root), backdrop = new Slot(mats.solid, root), drips = new Slot(mats.solid, root), leavesSlot = new Slot(mats.solid, root);
   const flower = new Slot(mats.solid, root);
   { const b = O.createBuilder(); O.buildFlower(b); flower.set(b.finish()); }
@@ -265,7 +336,7 @@ export function createOffice(game) {
   drips.mesh.position.set(O.MINE.dx, 0, O.MINE.dz);      // built round HOME, like the desk they run down
   // light from the blinds: bars on the wall in front of you and on the floor behind you
   const stripeWall = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.3), stripeMaterial(time));
-  stripeWall.position.set(O.SEAT.x + 0.1, O.ROOM.y1 - 0.68, O.ROOM.z0 + 0.006);
+  stripeWall.position.set(O.SEAT.x - 0.6, O.ROOM.y1 - 0.68, O.ROOM.z0 + 0.006);      // clear of the clock
   const stripeFloor = new THREE.Mesh(new THREE.PlaneGeometry(O.BLINDS.x1 - O.BLINDS.x0 + 0.4, 3.0), stripeMaterial(time));
   stripeFloor.rotation.x = -Math.PI / 2;
   stripeFloor.position.set(O.SPOTS.blinds.x, O.FLOOR_Y + 0.004, O.ROOM.z1 - 1.6);
@@ -279,12 +350,19 @@ export function createOffice(game) {
 
   // ---------------------------------------------------------------- state
   // night: 0..1, eases in while the lamp is out (the blinds' light dims with it: only the monitor glows)
-  const S = { stage: 0, glow: 0, drips: 0, peel: 0, flowerOn: false, flowerT: 0, lampOn: true, lampLit: true, placed: false, night: 0, dawn: 0 };
-  const shownGlow = () => S.glow * (1 - 0.6 * S.night * (1 - S.dawn));
-  const built = { key: 1, glow: -1, drips: -1, peel: 0, leaves: false, revealed: false };
+  // rows: which rows of strip lights are on; rowShown: which are lit this instant (a row stutters as it
+  // strikes); blackout: everything dark whatever the switches say
+  const S = {
+    stage: 0, glow: 0, drips: 0, peel: 0, flowerOn: false, flowerT: 0, lampOn: true, lampLit: true, placed: false, night: 0, dawn: 0,
+    rows: O.STRIPS.z.map(() => true), rowShown: O.STRIPS.z.map(() => true), blackout: false,
+  };
+  const shownGlow = () => (S.blackout ? 0 : S.glow * (1 - 0.6 * S.night * (1 - S.dawn)));
+  const built = { bits: -1, lamp: null, rows: null, screen: null, dark: null, glow: -1, drips: -1, peel: 0, leaves: false, revealed: false };
   const tweens = new Map();     // prop -> {from, to, delay, dur, t}
   let flicker = null;           // {t, dur} while the lamp is going out
   let stageRun = null;          // {t, dur, resolve, then}
+  let lightRun = null;          // {t, steps: [{at, fn}], i, dur, resolve} while the rows go out or come on
+  let announced = false;
   let leafTimer = 0.3, leafN = 0, clock = 0;
   const leaves = [];
   const hidden = [];            // island cells kept out of the room until the floor sinks there
@@ -308,12 +386,77 @@ export function createOffice(game) {
     flicker = null; S.lampLit = S.lampOn;
   }
 
+  // ---------------------------------------------------------------- the strip lights
+  const rowSpot = O.STRIPS.z.map(z => W({ x: (O.ROOM.x0 + O.ROOM.x1) / 2, y: O.ROOM.y1 - 0.08, z }));
+  const litRows = () => S.rows.reduce((n, on) => n + (on ? 1 : 0), 0);
+  const tellLights = () => emit('office:lights', { lit: S.blackout ? 0 : litRows(), of: ROWS });
+  function switchRow(r, on) {
+    S.rows[r] = S.rowShown[r] = on;
+    emit('office:clack', { row: r, x: rowSpot[r].x, y: rowSpot[r].y, z: rowSpot[r].z, on });
+    tellLights();
+  }
+  // the rows as a stage leaves them, at once and without a sound of their own
+  function restRows(on) {
+    cancelLights();
+    const was = litRows();
+    for (let r = 0; r < ROWS; r++) S.rows[r] = S.rowShown[r] = on;
+    if (was !== litRows()) tellLights();
+  }
+  function cancelLights() {
+    if (!lightRun) return;
+    const r = lightRun;
+    lightRun = null;
+    for (let k = 0; k < ROWS; k++) S.rowShown[k] = S.rows[k];     // no row is left mid-stutter
+    r.resolve();
+  }
+  function stepLights(dt) {
+    const r = lightRun;
+    if (!r) return;
+    r.t += dt;
+    while (r.i < r.steps.length && r.steps[r.i].at <= r.t + 1e-9) r.steps[r.i++].fn();
+    if (lightRun === r && r.t >= r.dur && r.i >= r.steps.length) { lightRun = null; r.resolve(); }
+  }
+  // Timed switchings (props.js plans them); what is due at once happens now and is on screen before
+  // anything else is drawn.
+  function runLights(steps, dur) {
+    return new Promise(resolve => {
+      lightRun = { t: 0, steps, i: 0, dur, resolve };
+      stepLights(0);
+      applyLight();
+    });
+  }
+  function rowsOut(seconds, lampToo) {
+    cancelLights();
+    const plan = O.lightsOutPlan(S.rows, lampToo && (S.lampOn || S.lampLit), seconds);
+    if (!plan.length) return Promise.resolve();
+    return runLights(plan.map(p => ({ at: p.at, fn: p.lamp ? () => lamp(false) : () => switchRow(p.row, false) })), Math.max(0, Number(seconds) || 0));
+  }
+  const lightsOut = (seconds = 4) => rowsOut(seconds, true);
+  function lightsOn(seconds = 2.5) {
+    cancelLights();
+    const dark = S.blackout || litRows() > 0;
+    S.blackout = false;
+    for (let r = 0; r < ROWS; r++) S.rows[r] = S.rowShown[r] = false;
+    lamp(false);
+    if (dark) tellLights();
+    const plan = O.lightsOnPlan(seconds, O.STAGES[S.stage].lamp);
+    return runLights(plan.map(p => ({ at: p.at, fn: p.lamp ? () => lamp(true) : p.strike ? () => switchRow(p.row, true) : () => { S.rowShown[p.row] = p.shown; } })), Math.max(0, Number(seconds) || 0));
+  }
+  function blackout(on) {
+    on = !!on;
+    if (on === S.blackout) return;
+    S.blackout = on;
+    tellLights();
+    applyLight();
+  }
+
   function snapTo(n) {
     const st = O.STAGES[n];
     tweens.clear();
     S.glow = st.glow; S.drips = st.drips; S.peel = st.peel;
     cupFlower(st.flower, { instant: true });
     lamp(st.lamp, { instant: true });
+    restRows(st.rows);
     S.night = st.lamp ? 0 : 1;
     // a few leaves already lie behind the chair once the blinds have glowed (until the floor goes)
     leaves.length = 0;
@@ -324,7 +467,8 @@ export function createOffice(game) {
   function setStage(n, opts = {}) {
     n = Math.max(0, Math.min(5, Math.round(Number(n) || 0)));
     if (stageRun) { const r = stageRun.resolve; stageRun = null; r(); }
-    const step = n === S.stage + 1 && !opts.instant && !S.placed;
+    // a stage set in the dark is simply there when the dark lifts
+    const step = n === S.stage + 1 && !opts.instant && !S.placed && !S.blackout;
     S.stage = n;
     if (n < 5) { tweens.delete('dawn'); S.dawn = 0; }
     // the ending is next: let the island build behind the walls a little each frame, without the bits of
@@ -336,6 +480,7 @@ export function createOffice(game) {
     for (const [prop, to, delay, d] of O.STAGE_MOVES[n]) {
       dur = Math.max(dur, delay + d);
       if (prop === 'lamp') { if (delay > 0) tweens.set('lamp', { to, delay, dur: d, t: 0 }); else lamp(!!to, { flicker: d }); }
+      else if (prop === 'rows') { if (to) restRows(true); else rowsOut(d, false); }
       else if (prop === 'flower') { tweens.set('flower', { to, delay, dur: d, t: 0 }); }
       else tweens.set(prop, { from: S[prop], to, delay, dur: d, t: 0 });
     }
@@ -468,17 +613,44 @@ export function createOffice(game) {
   }
 
   // ---------------------------------------------------------------- applying the state
-  function lightKey() { return (S.lampLit ? LIGHT_KEYS.lamp : 0) | (shownGlow() >= 0.5 && S.peel === 0 ? LIGHT_KEYS.window : 0); }
-  function relight(key) {
-    for (const k of O.PANEL_KEYS) { panels[k].slot.relight(panelData(key, k)); panels[k].tau = null; }
-    furniture.relight(furnitureData(key));
-    built.key = key;
-    built.glow = -1; built.drips = -1;       // the props sample the new light
+  function lightBits() {
+    if (S.blackout) return 0;
+    let b = BIT.screen;
+    if (S.lampLit) b |= BIT.lamp;
+    if (shownGlow() >= 0.5 && S.peel === 0) b |= BIT.window;
+    for (let r = 0; r < ROWS; r++) if (S.rowShown[r]) b |= BIT['row' + r];
+    for (const d of others) b |= BIT['mon' + d.i];
+    return b;
+  }
+  // The lights as they stand now, on every mesh. Cheap when nothing changed.
+  function applyLight() {
+    const bits = lightBits();
+    if (bits !== built.bits) {
+      for (const t of litList) lightTable(t, bits);
+      nowField = stateField(bits);
+      built.bits = bits;
+      built.lamp = built.rows = built.screen = null; built.glow = -1;      // these sample the new light
+    }
+    const lampOn = S.lampLit && !S.blackout;
+    if (lampOn !== built.lamp) { lampSlot.set(build(b => O.buildLamp(b, lampOn), sampleMine)); built.lamp = lampOn; }
+    const rows = S.blackout ? 0 : S.rowShown.reduce((m, on, r) => m | (on ? 1 << r : 0), 0);
+    if (rows !== built.rows) {
+      rowLights.set(build(b => O.buildStripDiffusers(b, S.rowShown.map(on => on && !S.blackout)), sampleNow));
+      built.rows = rows;
+      if (S.peel > 0) bendPanel('ceiling', [rowLights], true);
+    }
+    if (S.blackout !== built.screen) { screenSlot.set(build(b => O.buildScreen(b, S.blackout ? O.GLOW.screenDark : O.GLOW.screen), sampleMine)); built.screen = S.blackout; }
+    // painted things glow by themselves: in a blackout they are simply not drawn
+    if (S.blackout !== built.dark) {
+      built.dark = S.blackout;
+      drips.mesh.visible = !!drips.base && !S.blackout;
+      leavesSlot.mesh.visible = !!leavesSlot.base && !S.blackout;
+    }
   }
   function rebuildGlow() {
-    const g = lit(built.key), q = Math.round(shownGlow() * 64) / 64;
-    const b = O.createBuilder(g.sample); O.buildBlinds(b, q); blinds.set(b.finish());
-    const b2 = O.createBuilder(g.sample); O.buildBackdrop(b2, q); backdrop.set(b2.finish());
+    const q = Math.round(shownGlow() * 64) / 64;
+    blinds.set(build(b => O.buildBlinds(b, q), sampleNow));
+    backdrop.set(build(b => O.buildBackdrop(b, q), sampleNow));
     built.glow = q;
     for (const m of [stripeWall, stripeFloor]) { m.material.uniforms.uGlow.value = q * 0.55; m.material.uniforms.uOpen.value = q; m.visible = q > 0.005 && S.peel === 0; }
     if (S.peel > 0) bendPanel('back', [blinds], true);
@@ -486,10 +658,12 @@ export function createOffice(game) {
   function rebuildDrips() {
     const q = Math.round(S.drips * 200) / 200;
     const b = O.createBuilder(); O.buildDrips(b, q); drips.set(b.finish());
+    drips.mesh.visible = !!drips.base && !S.blackout;
     built.drips = q;
   }
   function rebuildLeaves() {
     const b = O.createBuilder(); O.buildLeaves(b, leaves); leavesSlot.set(b.finish());
+    leavesSlot.mesh.visible = !!leavesSlot.base && !S.blackout;
     if (S.peel > 0) { const keep = panels.floor.tau; sinkFloor([leavesSlot], true); panels.floor.tau = keep; }
   }
 
@@ -517,7 +691,7 @@ export function createOffice(game) {
     return tau;
   }
   function applyPeel() {
-    for (const k of O.PANEL_KEYS) if (k !== 'floor') bendPanel(k, k === 'back' ? [blinds] : []);
+    for (const k of O.PANEL_KEYS) if (k !== 'floor') bendPanel(k, k === 'back' ? [blinds] : k === 'ceiling' ? [rowLights] : []);
     const tf = sinkFloor([panels.floor.slot, leavesSlot]);
     backdrop.mesh.visible = S.peel === 0 && !!backdrop.base;
     for (const m of [stripeWall, stripeFloor]) m.visible = m.visible && S.peel === 0;
@@ -541,9 +715,11 @@ export function createOffice(game) {
       if (k >= 1) tweens.delete(prop);
       if (prop === 'peel' && S.peel >= 1) placeMeadowDesk();
     }
+    stepLights(dt);
+    if (!announced) { announced = true; tellLights(); }       // the hum's first word, once everyone listens
     if (stageRun) {
       stageRun.t += dt;
-      if (stageRun.t >= stageRun.dur && !tweens.size && !flicker) { const r = stageRun; stageRun = null; if (r.then) r.then(); r.resolve(); }
+      if (stageRun.t >= stageRun.dur && !tweens.size && !flicker && !lightRun) { const r = stageRun; stageRun = null; if (r.then) r.then(); r.resolve(); }
     }
     // the lamp's flicker, the flower's growing
     if (flicker) {
@@ -562,19 +738,21 @@ export function createOffice(game) {
     if (!S.placed && game.story && game.story.state && game.story.state.done) placeMeadowDesk();
     if (S.placed) { if (R.setReveal && R.layer === 'office') R.setReveal(1); return; }
 
-    const key = lightKey();
-    if (key !== built.key) relight(key);
+    applyLight();
     if (Math.abs(Math.round(shownGlow() * 64) / 64 - built.glow) > 1e-6) rebuildGlow();
     if (Math.abs(Math.round(S.drips * 200) / 200 - built.drips) > 1e-6) rebuildDrips();
     const moving = stepLeaves(dt);
     if (moving || built.leaves !== leaves.length || (S.peel !== built.peel && leaves.length)) { rebuildLeaves(); built.leaves = moving ? -1 : leaves.length; }
-    if (S.flowerT !== ft || flower.mesh.visible !== S.flowerT > 0) {
+    const flowerShown = S.flowerT > 0 && !S.blackout;
+    if (S.flowerT !== ft || flower.mesh.visible !== flowerShown) {
       const s = Math.max(0.001, easeBack(S.flowerT));
       flower.mesh.scale.set(s, s, s);
-      flower.mesh.visible = S.flowerT > 0;
+      flower.mesh.visible = flowerShown;
     }
-    lampHalo.material.color.setRGB(0.85, 0.82, 0.76).multiplyScalar(S.lampLit ? 0.5 : 0);
-    screenHalo.material.color.setRGB(0.55, 0.57, 0.6).multiplyScalar(S.lampLit ? 0.16 : 0.3);
+    // the halos: the lamp's while it is lit, the screen's stronger the darker the room
+    const lit = S.blackout ? 0 : 1, dim = S.lampLit || S.rowShown[0] ? 0.16 : 0.3;
+    lampHalo.material.color.setRGB(0.85, 0.82, 0.76).multiplyScalar(S.lampLit ? 0.5 * lit : 0);
+    screenHalo.material.color.setRGB(0.55, 0.57, 0.6).multiplyScalar(dim * lit);
     windowHalo.material.color.setRGB(1.0, 0.72, 0.36).multiplyScalar(S.peel > 0 ? 0 : 0.32 * shownGlow());
     if (R.setReveal) R.setReveal(S.peel);
     if (S.peel !== built.peel) applyPeel();
@@ -582,7 +760,7 @@ export function createOffice(game) {
   }
 
   // ---------------------------------------------------------------- first look
-  relight(lightKey());
+  applyLight();
   rebuildGlow(); rebuildDrips(); rebuildLeaves();
   // compile every program the office can need now (a hidden object is skipped by the compiler)
   if (R.gl && R.gl.compileAsync && R.camera) {
@@ -617,10 +795,10 @@ export function createOffice(game) {
     stand: { x: standW.x, y: standW.y, z: standW.z, yaw: place.yaw + O.STAND.yaw },
     meadowDesk,
     setStage, update, placeMeadowDesk, hitMeadowDesk, playEnding,
-    props: { blindsGlow, cupFlower, drips: setDrips, lamp, peel, dawn },
+    props: { blindsGlow, cupFlower, drips: setDrips, lamp, peel, dawn, lightsOut, lightsOn, blackout },
     get stage() { return S.stage; },
     get placed() { return S.placed; },
-    get state() { return { stage: S.stage, glow: S.glow, flower: S.flowerT, lamp: S.lampLit, drips: S.drips, peel: S.peel, placed: S.placed, leaves: leaves.length, dawn: S.dawn }; },
+    get state() { return { stage: S.stage, glow: S.glow, flower: S.flowerT, lamp: S.lampLit, drips: S.drips, peel: S.peel, placed: S.placed, leaves: leaves.length, dawn: S.dawn, rows: litRows(), rowsOf: ROWS, blackout: S.blackout }; },
     get meadowGroup() { return meadow; },
   };
   return office;
