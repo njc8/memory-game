@@ -26,7 +26,11 @@
 //                               can flip game.layer to 'game' unseen, then call wipe('paint'). It only
 //                               starts from the chair: on your feet you are sat down first.
 //   pullOut(seconds)            after the story flips to 'office': from the screen filling the view (where
-//                               the flip put the camera) back to the chair
+//                               the flip put the camera) back to the chair (the ending)
+//   leanBack(seconds)           ... the same way back at the end of a chapter, as a person leaning back from
+//                               their screen: eased, with the chair pushed back a few centimetres past where it
+//                               rests and settling forward into it, while the window is still open on the
+//                               screen; the monitor's frame, the desk, the keys and the lamp come into view
 //   wipe(kind, seconds, opts)   'paint' | 'paper'. Reveals a held cover (the dolly's paint), otherwise covers
 //                               and then reveals; opts.hold keeps it covered until the next wipe() call,
 //                               opts.onCovered(fn) runs when the screen is fully covered. The returned
@@ -67,6 +71,12 @@ const FAR_SIT_MOST = 2.6;         // ... up to this many times as long
 const COVER_FROM = 0.55;          // the paint starts to bloom out of the screen this far into the dolly
 const HOLD_LIMIT = 2.5;           // seconds a held cover waits for its reveal before it reveals by itself
 const PULL_WAIT = 1.2;            // seconds after a flip to the office before the cinema pulls out by itself
+// The lean back from the screen (leanBack): the eye reaches the chair's distance from the screen this far into
+// the move and the head the rest view's angles this far in; how far past the rest view the chair rolls back
+// (metres, level, straight back from the desk), how far the eye sinks into the backrest and how much the head
+// lifts (radians) at the most, and how late in the move that is (the push peaks at 0.5 ** (1 / late) of the
+// way, then settles forward into the rest view by the end).
+export const LEAN = { reach: 0.85, turnBy: 0.9, push: 0.05, sink: 0.018, lift: 0.035, late: 2.2 };
 const STAND_WAIT = 4;             // seconds seated in the meadow after the peel before standing up by itself
 const TITLE_DRIFT = 0.09;         // radians the seated view sways on the title card
 const WIPE_SCALE = 4;             // the wipe is drawn at a quarter of the CSS resolution and scaled up softly
@@ -81,6 +91,9 @@ export const diveEase = t => { t = clamp(t, 0, 1); return t * t * (1.5 - 0.5 * t
 // The dive's kick of the field of view, in degrees: up and gone again within the first part of the dive.
 export const diveKick = k => { const s = Math.sin(Math.PI * clamp(k / DIVE_KICK_OVER, 0, 1)); return DIVE_KICK * s * s; };
 export const wrapAngle = a => a - Math.round(a / TAU) * TAU;
+// The push back in the chair over a lean back, 0..1: nothing at either end and still at both (no jolt as it
+// starts or as it settles), most of it late in the move.
+export const leanPush = k => { const s = Math.sin(Math.PI * Math.pow(clamp(k, 0, 1), LEAN.late)); return s * s; };
 
 // Yaw and pitch that look from `from` to `to` (forward = (-sin yaw cos pitch, sin pitch, -cos yaw cos pitch)).
 export function anglesTo(from, to) {
@@ -163,12 +176,15 @@ export function createCinema(game) {
     return { x: r.x - Math.sin(r.yaw) * d, y: r.y - 0.1, z: r.z - Math.cos(r.yaw) * d, w: 0.56, h: 0.34, normal: { x: Math.sin(r.yaw), y: 0, z: Math.cos(r.yaw) } };
   }
   // The eye where the screen fills the view: a touch past filling it for the dive (fill < 1), exactly for the
-  // cut back from the game, so the grey desktop lands where lane D's full-screen page was, edge for edge.
-  function screenView(fill = 0.94) {
+  // cut back from the game, so the screen lands where the game filled the view, edge for edge. The dive ends
+  // at its narrowed field of view; the cut back lands at the plain one (see onLayer).
+  function screenView(fill = 0.94, fov = baseFov * DIVE_FOV) {
     const cam = game.renderer && game.renderer.camera;
     const aspect = cam && cam.aspect > 0 ? cam.aspect : 1.6;
-    return monitorView(monitor(), { fov: baseFov * DIVE_FOV, aspect, fill, toward: restView() });
+    return monitorView(monitor(), { fov, aspect, fill, toward: restView() });
   }
+  const atRest = r => Math.abs(view.x - r.x) < 1e-4 && Math.abs(view.y - r.y) < 1e-4 && Math.abs(view.z - r.z) < 1e-4
+    && Math.abs(wrapAngle(view.yaw - r.yaw)) < 1e-4 && Math.abs(view.pitch - r.pitch) < 1e-4 && Math.abs(view.fov - baseFov) < 1e-4;
   const copyPose = (to, from) => { to.x = from.x; to.y = from.y; to.z = from.z; to.yaw = from.yaw; to.pitch = from.pitch; return to; };
 
   // A chair where the game layer's player stands (the story puts them on its spot).
@@ -262,6 +278,9 @@ export function createCinema(game) {
       gameSeat = null;
       const r = restView();
       if (pose && Number.isFinite(pose.x)) { officeRest = copyPose({}, pose); return glide(officeRest, seconds); }
+      // already sitting in the rest view: there is nothing to move, and no move holds up what waits for the
+      // camera to be still (the office panel, the computer's next task)
+      if (!tween && atRest(r)) return Promise.resolve();
       return glide(r, seconds);
     }
     // the game layer: the given eye pose, else sit where the player stands
@@ -450,6 +469,33 @@ export function createCinema(game) {
     return glide(restView(), seconds, { turnBy: 0.8, fov: baseFov });
   }
 
+  // The end of a chapter: the story has flipped to the office with the game window still open on the screen
+  // and the island live on it. You lean back from the monitor into your chair: the way there eased in and out
+  // (still for a moment first), the head turning to the chair's rest view as it goes. Over the second half the
+  // chair rolls back a few centimetres past where it rests, the eye sinking a touch into the backrest and the
+  // head lifting a little, and settles forward into the rest view by the end, still again (leanPush). The
+  // field of view eases to the plain one with the eye (the flip lands there already: nothing zooms).
+  function leanBack(seconds = 1.8) {
+    syncLayer();
+    if (layer() !== 'office') return Promise.resolve();
+    if (posing) return whenPosed(() => leanBack(seconds));
+    if (afoot) return settle(seconds);            // on your feet there is no screen to lean back from
+    if (wipeS && wipeS.hold) revealWipe(Math.min(0.8, seconds * 0.5));
+    gameSeat = null;
+    const to = restView(), from = { x: view.x, y: view.y, z: view.z, yaw: view.yaw, pitch: view.pitch, fov: view.fov };
+    const bx = Math.sin(to.yaw), bz = Math.cos(to.yaw);      // straight back from the desk (forward is -sin, -cos)
+    const dy = wrapAngle(to.yaw - from.yaw);
+    return startTween(seconds, k => {
+      const e = smoother(k / LEAN.reach), ka = smoother(k / LEAN.turnBy), push = leanPush(k);
+      view.x = from.x + (to.x - from.x) * e + bx * LEAN.push * push;
+      view.y = from.y + (to.y - from.y) * e - LEAN.sink * push;
+      view.z = from.z + (to.z - from.z) * e + bz * LEAN.push * push;
+      view.yaw = wrapAngle(from.yaw + dy * ka);
+      view.pitch = from.pitch + (to.pitch - from.pitch) * ka + LEAN.lift * push;
+      view.fov = from.fov + (baseFov - from.fov) * e;
+    });
+  }
+
   // ---------------------------------------------------------------- wipes
   // One wipe at a time: { kind, phase: 'wait' | 'cover' | 'hold' | 'reveal', t, cover, reveal, hold, held }.
   function makeWipe(kind, coverS, revealS, hold) {
@@ -536,9 +582,12 @@ export function createCinema(game) {
       gameSeat = null;
       const live = game.mode !== 'boot' && game.mode !== 'title';
       if (prev === 'game' && live) {
-        // Back from the game: the screen fills the view, and pullOut() takes it back to the chair.
-        const s = screenView(1);
-        copyPose(view, s); view.fov = baseFov * DIVE_FOV;
+        // Back from the game: the screen fills the view, and leanBack() (the end of a chapter) or pullOut()
+        // (the ending) takes it back to the chair. At the plain field of view, so the way back is a move of
+        // the head and never a zoom (a field of view widening as the eye goes back bends the room round the
+        // screen).
+        const s = screenView(1, baseFov);
+        copyPose(view, s); view.fov = baseFov;
         if (tween) endTween(false);
         pullDue = clock + PULL_WAIT;
       } else { copyPose(view, restView()); view.fov = baseFov; }
@@ -659,7 +708,7 @@ export function createCinema(game) {
   copyPose(view, restView());
 
   return {
-    seat, stand, rise, settle, look, lookAt, dollyIntoMonitor, pullOut, wipe, update,
+    seat, stand, rise, settle, look, lookAt, dollyIntoMonitor, pullOut, leanBack, wipe, update,
     get active() { return !!tween || !!(wipeS && wipeS.phase !== 'wait'); },
     get drivesCamera() { return drives(); },
     get afoot() { return !!walking(); },

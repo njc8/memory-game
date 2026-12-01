@@ -230,8 +230,8 @@ After the last chapter comes the ending: the window will not close.
 
 - **Play** is yours to click (if you wait more than 15 seconds, the window pulls you in anyway).
   The dive into the monitor is fast and windy: leaves and painted pages rush past you and paint floods the view.
-- **"Back to work."** is unchanged: the cursor moves to the close button by itself, the words appear in grey type, and the view pulls back out to the chair.
-  The colour drains from the screen in a second and the hum comes back.
+- **"Back to work."** first takes you away from the screen: the game stops, and you lean back from the monitor into your chair while the island is still on it, the monitor's frame, the desk, the keyboard and the lamp coming into view round it.
+  Only then does the cursor move to the close button by itself, the window close, the colour drain from the screen in a second, and the words appear in grey type; the hum comes back.
   Whatever Memory Game left in the room is still there.
 
 ## The chapters (inside Memory Game)

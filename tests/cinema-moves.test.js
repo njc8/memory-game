@@ -2,7 +2,7 @@
 // player body; the wipes run their timing without a canvas.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCinema, monitorView, seatedLook, anglesTo, wrapAngle, SEATED_LOOK, SEATED_EYE } from '../src/office/cinema.js';
+import { createCinema, monitorView, seatedLook, anglesTo, wrapAngle, leanPush, SEATED_LOOK, SEATED_EYE, LEAN } from '../src/office/cinema.js';
 import { CONFIG } from '../src/config.js';
 import { makeBody } from '../src/player/physics.js';
 import { Events } from '../src/core/events.js';
@@ -151,6 +151,90 @@ test('back from the game: the flip lands on the screen, pullOut returns to the c
   run(cin, 1.3);
   await Promise.resolve();
   assert.ok(back && near(cam.position.z, s.z) && near(cam.rotation.y, s.yaw) && near(cam.fov, CONFIG.render.fov));
+});
+
+test('back from the game the screen fills the view exactly, at the plain field of view', () => {
+  const game = makeGame({ layer: 'game' }), cin = createCinema(game);
+  flip(game, 'office');
+  cin.update(DT);
+  const cam = camOf(game), fov = CONFIG.render.fov;
+  const want = monitorView(game.office.monitor, { fov, aspect: 1.6, fill: 1, toward: cin.view });
+  assert.ok(near(cam.fov, fov), 'no narrowed view to widen again on the way back: ' + cam.fov);
+  assert.ok(near(cam.position.x, want.x) && near(cam.position.y, want.y) && near(cam.position.z, want.z), 'edge for edge');
+  assert.ok(near(cam.rotation.y, want.yaw) && near(cam.rotation.x, want.pitch));
+});
+
+test('leanPush: still at both ends, most of it late, never more than all of it', () => {
+  assert.equal(leanPush(0), 0);
+  assert.ok(leanPush(1) < 1e-12);
+  const peak = Math.pow(0.5, 1 / LEAN.late);
+  assert.ok(near(leanPush(peak), 1), 'all of it at ' + peak.toFixed(2));
+  assert.ok(peak > 0.6 && peak < 0.85, 'late in the move');
+  for (let k = 0; k <= 1; k += 0.01) assert.ok(leanPush(k) >= 0 && leanPush(k) <= 1 + 1e-12);
+  // the slope is nothing at the start and at the end: no jolt as the push starts or as it settles
+  const e = 1e-4;
+  assert.ok(leanPush(e) / e < 1e-3 && leanPush(1 - e) / e < 1e-2);
+});
+
+test('leanBack: from the screen into the chair, the chair pushed back past its rest and settling, no zoom, no jump', async () => {
+  const game = makeGame({ layer: 'game' }), cin = createCinema(game);
+  flip(game, 'office');
+  cin.update(DT);
+  const cam = camOf(game), s = game.office.seat, fov0 = cam.fov;
+  let back = false, t = 0, past = 0, step = 0, first = -1, last = 0, dv = 0, prevV = 0;
+  const frames = [];
+  cin.leanBack(1.8).then(() => { back = true; });
+  let prev = { ...cam.position };
+  while (!back && t < 3) {
+    cin.update(DT); t += DT;
+    await Promise.resolve();
+    const p = cam.position, d = Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
+    if (first < 0) first = d;
+    last = d;
+    step = Math.max(step, d);
+    dv = Math.max(dv, Math.abs(d - prevV)); prevV = d;
+    past = Math.max(past, p.z - s.z);                // behind the chair's rest view (the screen is at -z)
+    frames.push(cam.fov);
+    prev = { x: p.x, y: p.y, z: p.z };
+  }
+  assert.ok(back && t > 1.75 && t < 1.85, 'about 1.8 s: ' + t.toFixed(2));
+  assert.ok(near(cam.position.x, s.x) && near(cam.position.y, s.y) && near(cam.position.z, s.z), 'in the chair');
+  assert.ok(near(cam.rotation.y, s.yaw) && near(cam.rotation.x, s.pitch), 'at the rest view');
+  assert.ok(frames.every(f => near(f, fov0)) && near(fov0, CONFIG.render.fov), 'the field of view never changes');
+  assert.ok(past > 0.03 && past < 0.07, 'pushed back ' + past.toFixed(3) + ' m past the rest view, then settled');
+  assert.ok(step < 0.02, 'no frame moves more than 2 cm: ' + step.toFixed(4));
+  assert.ok(first < 1e-3 && last < 1e-3, 'still as it starts and as it settles: ' + first.toFixed(5) + ' ' + last.toFixed(5));
+  assert.ok(dv < 0.001, 'no jolt from one frame to the next: ' + dv.toFixed(5));
+  assert.ok(!cin.active);
+  run(cin, 2);
+  assert.ok(near(cam.position.z, s.z), 'no pull out by itself after it');
+});
+
+test('seat() in the chair already at its rest view is no move: nothing waits on the camera', async () => {
+  const game = makeGame({ layer: 'game' }), cin = createCinema(game);
+  flip(game, 'office');
+  cin.leanBack(1.8);
+  run(cin, 2);
+  assert.ok(!cin.active);
+  let ok = false;
+  cin.seat().then(() => { ok = true; });
+  assert.ok(!cin.active, 'not a move');
+  await Promise.resolve();
+  assert.ok(ok);
+  // turned away from the rest view (a drag), it glides back as ever
+  cin.view.yaw += 0.3;
+  cin.seat(null, 0.5);
+  assert.ok(cin.active);
+  run(cin, 0.6);
+  assert.ok(near(camOf(game).rotation.y, game.office.seat.yaw));
+});
+
+test('leanBack in the game layer, or with nothing to lean back from, settles at once', async () => {
+  const game = makeGame({ layer: 'game' }), cin = createCinema(game);
+  let ok = false;
+  cin.leanBack(1.8).then(() => { ok = true; });
+  await Promise.resolve();
+  assert.ok(ok && !cin.active);
 });
 
 test('a flip to the office with no pullOut pulls out by itself', () => {
