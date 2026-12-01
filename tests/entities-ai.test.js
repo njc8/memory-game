@@ -11,7 +11,7 @@ import { createAuthority } from '../src/core/authority.js';
 import { CONFIG } from '../src/config.js';
 import { items } from '../src/items/items.js';
 import { TYPES } from '../src/entities/types.js';
-import { probeGround, steer, yawTo, wrapAngle, turnToward, think, startFlee, aimArrow, rayBox } from '../src/entities/ai.js';
+import { probeGround, steer, yawTo, wrapAngle, turnToward, think, startFlee, aimArrow, rayBox, leapVelocity } from '../src/entities/ai.js';
 
 // entities.js draws through view.js, which imports three.js by the bare name the page's import map resolves.
 // Node has no import map, so point 'three' at the vendored copy before loading the manager.
@@ -126,6 +126,109 @@ test('skeleton keeps its distance and shoots only with line of sight', () => {
   assert.ok(e.cool > 1.8, 'then waits about 2.2 s');
 });
 
+test('spider: closes in, makes room when too close, and crouches only in range with a clear line', () => {
+  const w = flatWorld(), T = TYPES.spider, [lo, hi] = T.leapFrom;
+  assert.equal(T.kind, 'monster');
+  assert.equal(T.hp, 10);
+  assert.deepEqual([lo, hi, T.crouch, T.hit], [3, 6, 0.5, 2]);
+  const ctx = { world: w, rand: fixed(0.5), dt: 1 / 64, players: [player(15.5, 5.5)], los: () => true, gravity: 26 };
+  const e = mob('spider', 5.5, 5.5);
+  assert.equal(think(e, T, ctx), null);
+  assert.equal(e.state, 'chase');
+  assert.equal(e.moveSpeed, T.chase, 'runs at you from 10 blocks');
+  assert.ok(T.chase > TYPES.zombie.chase && e.moveX > 0.9);
+  ctx.players = [player(7.5, 5.5)];
+  think(e, T, ctx);
+  assert.ok(e.state === 'chase' && e.moveSpeed === T.chase && e.moveX < -0.9, 'two blocks is too close to leap: it backs off');
+  ctx.players = [player(10, 5.5)];
+  ctx.los = () => false;
+  think(e, T, ctx);
+  assert.ok(e.state === 'chase' && e.moveX > 0.9, 'in range but no clear line: it keeps coming');
+  ctx.los = () => true;
+  e.leapCool = 1;
+  think(e, T, ctx);
+  assert.ok(e.state === 'chase' && Math.abs(e.moveZ) > 0.9, 'getting its breath back: it circles');
+  e.leapCool = 0;
+  e.body.onGround = false;
+  think(e, T, ctx);
+  assert.equal(e.state, 'chase', 'never from mid-air');
+  e.body.onGround = true;
+  ctx.players = [player(10, 5.5, { y: GROUND + 5 })];
+  think(e, T, ctx);
+  assert.equal(e.state, 'chase', 'nor at someone far above it');
+  ctx.players = [player(10, 5.5)];
+  assert.equal(think(e, T, ctx), null);
+  assert.equal(e.state, 'crouch');
+  assert.equal(e.moveSpeed, 0, 'it stops to crouch');
+});
+
+test('spider: the crouch lasts half a second with leap rising to 1, then it leaps at where you stand', () => {
+  const w = flatWorld(), T = TYPES.spider, dt = 1 / 64;
+  const ctx = { world: w, rand: fixed(0.5), dt, players: [player(10, 5.5)], los: () => true, gravity: 26 };
+  const e = mob('spider', 5.5, 5.5);
+  think(e, T, ctx);
+  assert.equal(e.state, 'crouch');
+  const rise = [];
+  let act = null, ticks = 0;
+  while (!act && ticks < 100) { act = think(e, T, ctx); rise.push(e.leap); ticks++; }
+  assert.equal(ticks * dt, T.crouch, 'half a second of crouching');
+  assert.ok(rise[0] > 0 && rise[0] < 0.1 && rise.every((v, i) => i === 0 || v >= rise[i - 1]), 'leap only rises');
+  assert.equal(e.leap, 1);
+  assert.equal(e.state, 'leap');
+  assert.ok(act.leap && act.leap.x > 0 && act.leap.y > 0 && Math.abs(act.leap.z) < 1e-9, 'up and toward the player');
+  assert.ok(Math.abs(e.moveSpeed - Math.hypot(act.leap.x, act.leap.z)) < 1e-9 && e.moveX > 0.99, 'the flight keeps the launch speed');
+  // in the air: nothing changes until it is down
+  e.body.onGround = false;
+  for (let i = 0; i < 20; i++) assert.equal(think(e, T, ctx), null);
+  assert.ok(e.state === 'leap' && e.leap === 1);
+  // down within reach: a hit, pushed the way it flew
+  e.body.pos.x = 9.6; e.body.onGround = true;
+  assert.deepEqual(think(e, T, ctx), { attack: 'p', dir: { x: e.moveX, z: e.moveZ } });
+  assert.equal(e.state, 'chase');
+  assert.equal(e.leapCool, T.leapEvery);
+  const fall = [];
+  for (let i = 0; i < 40; i++) { think(e, T, ctx); fall.push(e.leap); }
+  assert.ok(fall[0] < 1 && fall.every((v, i) => i === 0 || v <= fall[i - 1]), 'then leap falls back');
+  assert.equal(e.leap, 0);
+});
+
+test('spider: a crouch is called off when you are gone, and a landing out of reach hurts no one', () => {
+  const w = flatWorld(), T = TYPES.spider, dt = 1 / 64;
+  const ctx = { world: w, rand: fixed(0.5), dt, players: [player(10, 5.5)], los: () => true, gravity: 26 };
+  const e = mob('spider', 5.5, 5.5);
+  think(e, T, ctx);
+  ctx.players = [player(16, 5.5)];                       // ran off during the crouch
+  for (let i = 0; i < 40; i++) assert.equal(think(e, T, ctx), null);
+  assert.equal(e.state, 'chase', 'no leap at someone ten blocks away');
+  ctx.players = [player(10, 5.5)];
+  e.leap = 0;
+  let act = null;
+  for (let i = 0; i < 100 && !act; i++) act = think(e, T, ctx);
+  assert.ok(act.leap);
+  e.body.onGround = false;
+  think(e, T, ctx);
+  ctx.players = [player(10, 8.5)];                       // stepped three blocks aside
+  e.body.pos.x = 10; e.body.onGround = true;
+  for (let i = 0; i < 10; i++) assert.equal(think(e, T, ctx), null, 'landed where you were: no hit');
+  assert.equal(e.state, 'chase');
+});
+
+test('leapVelocity: one arc that comes down on the target, level, uphill and downhill', () => {
+  const T = TYPES.spider, g = 26, dt = 1 / 60;
+  for (const [d, dy] of [[3, 0], [4.5, 0], [6, 0], [5, 1], [5, -2], [0.5, 0]]) {
+    const from = { x: 2, y: 11, z: 3 }, to = { x: 2 + d * 0.6, y: 11 + dy, z: 3 + d * 0.8 };
+    const v = leapVelocity(from, to, T, g, dt);
+    assert.ok(v.t >= 0.3 && v.t < 1, 'a short flight: ' + v.t);
+    // fly it the way moveBody does: gravity first, then the move
+    const p = { ...from }, vel = { x: v.x, y: v.y, z: v.z };
+    let top = -Infinity;
+    for (let i = 0; i < Math.round(v.t / dt); i++) { vel.y -= g * dt; p.x += vel.x * dt; p.y += vel.y * dt; p.z += vel.z * dt; top = Math.max(top, p.y); }
+    assert.ok(Math.hypot(p.x - to.x, p.z - to.z) < 0.2, `covers the ${d} blocks: off by ` + Math.hypot(p.x - to.x, p.z - to.z));
+    assert.ok(Math.abs(p.y - to.y) < 0.25, 'and is back at the height of the target: ' + (p.y - to.y));
+    assert.ok(top > Math.max(from.y, to.y) + 0.15, 'having risen above both ends');
+  }
+});
+
 test('a startled animal runs away from the threat', () => {
   const w = flatWorld(), T = TYPES.sheep, e = mob('sheep', 15.5, 15.5);
   startFlee(e, 13.5, 15.5, 4);
@@ -232,4 +335,59 @@ test('manager: a monster beaten by a player names them; one the dawn takes names
   assert.equal(st.of('entity:died').length, 1, 'and that is not a death anyone caused');
   assert.equal(st.edits, 0);
   assert.ok(far.gone);
+});
+
+test('manager: a spider crouches for half a second, leaps the whole way and hits you as it lands', () => {
+  const st = stage(), T = TYPES.spider, sp = st.put('spider', 21.5, 16.5);       // five blocks from the player
+  assert.equal(sp.leap, 0);
+  assert.equal(sp.health, 10);
+  assert.deepEqual([sp.body.hw, sp.body.h], [0.45, 0.6]);
+  st.run(0.05);
+  assert.equal(sp.state, 'crouch');
+  const from = sp.body.pos.x, rise = [];
+  let still = from;
+  const crouched = st.run(2, () => { if (sp.state !== 'crouch') return true; rise.push(sp.leap); still = sp.body.pos.x; });
+  assert.ok(Math.abs(crouched - T.crouch) < 0.04, 'crouched for ' + crouched);
+  assert.ok(Math.abs(still - from) < 0.06, 'and stopped to do it: drifted ' + (still - from));
+  assert.ok(rise.every((v, i) => i === 0 || v >= rise[i - 1]) && rise[rise.length - 1] > 0.9, 'leap rose toward 1');
+  assert.equal(sp.state, 'leap');
+  assert.equal(sp.leap, 1);
+  let top = 0;
+  const flown = st.run(2, () => { top = Math.max(top, sp.body.pos.y - (GROUND + 1)); return sp.state !== 'leap'; });
+  assert.ok(flown > 0.3 && flown < 0.9, 'a flight of ' + flown);
+  assert.ok(top > 0.4 && top < 2, 'in an arc ' + top + ' high');
+  const d = Math.hypot(sp.body.pos.x - st.me.body.pos.x, sp.body.pos.z - st.me.body.pos.z);
+  assert.ok(d < 0.6, 'it came down on the player, ' + d + ' away');
+  const hurt = st.of('player:damaged');
+  assert.deepEqual(hurt.map(h => [h.id, h.amount, h.source.type]), [['p', T.hit, 'spider']]);
+  assert.equal(st.me.health, 18);
+  assert.ok(hurt[0].source.dir.x < -0.9, 'shoved the way it was flying');
+  assert.ok(st.me.body.vel.x < -4, 'and the player is knocked back');
+  st.run(0.4);
+  assert.equal(sp.leap, 0, 'leap is back at 0 soon after landing');
+  assert.equal(st.of('player:damaged').length, 1, 'one leap, one hit');
+});
+
+test('manager: step aside while it is in the air and the spider lands on nothing', () => {
+  const st = stage(), sp = st.put('spider', 21.5, 16.5);
+  st.run(3, () => sp.state === 'leap');
+  st.me.body.pos.z += 3;
+  st.run(3, () => sp.state !== 'leap');
+  assert.ok(Math.hypot(sp.body.pos.x - 16.5, sp.body.pos.z - 16.5) < 0.6, 'it landed where the player had been');
+  assert.equal(st.of('player:damaged').length, 0);
+  assert.equal(st.me.health, 20);
+});
+
+test('manager: a spider walks up a one-block step like the others', () => {
+  const st = stage({ at: [6.5, 16.5] });
+  for (let z = 0; z < 32; z++) for (let x = 0; x <= 14; x++) st.world.setRaw(x, GROUND + 1, z, BLOCK.grass.id);     // a terrace one block up
+  st.world.recomputeTops();
+  st.me.body.pos.y = GROUND + 2;
+  const sp = st.put('spider', 20.5, 16.5);
+  let climbedAt = null;
+  st.run(6, () => {
+    if (sp.body.onGround && sp.body.pos.y >= GROUND + 2 && sp.state === 'chase') climbedAt = sp.body.pos.x - st.me.body.pos.x;
+    return climbedAt !== null;
+  });
+  assert.ok(climbedAt !== null && climbedAt > TYPES.spider.leapFrom[1], 'on the terrace while still out of leaping range: ' + climbedAt);
 });

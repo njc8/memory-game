@@ -16,7 +16,7 @@
 // Entities are plain data (multiplayer will send {id, type, x, y, z, yaw, health, state} snapshots):
 //   { id: 'e17', type, body (makeBody), yaw, health, maxHealth, state, stateT, target, mesh: null,
 //     hurtTime, ...type fields (wool, shorn for sheep; name, scarf, playerId for players; vel, life for
-//     arrows), look (presentation numbers owned by view.js) }
+//     arrows; leap for spiders), look (presentation numbers owned by view.js) }
 // Every type draws through one instanced mesh in view.js, so entity.mesh stays null.
 // Players are hurt only through game.authority.damagePlayer; items are remembered only through
 // game.memories.collect(player, keys, {source: 'mob'}).
@@ -74,6 +74,7 @@ export function createEntities(game, opts = {}) {
       e.wool = opts.wool || (rand() < 1 / 6 ? SHEEP_COLOURS[Math.floor(rand() * SHEEP_COLOURS.length)] : 'wool_white');
       e.shorn = 0;
     }
+    if (type === 'spider') e.leap = 0;        // 0..1 for the eye: crouching, then 1 from the jump until it lands (ai.js)
     if (type === 'player') {
       e.name = opts.name || 'a friend';
       e.scarf = opts.scarf || '#c4574a';
@@ -326,12 +327,21 @@ export function createEntities(game, opts = {}) {
     sound('arrow', from.x, from.y, from.z);
   }
 
-  function strike(e, T, targetId) {
+  // dir: the way the blow was travelling (a spider's leap); without one the shove is straight away from e.
+  function strike(e, T, targetId, dir) {
     const pl = game.players.get(targetId);
     if (!pl) return;
-    const d = hitDir(pl, null, e);
+    const d = hitDir(pl, dir, e);
     game.authority.damagePlayer(pl.id, T.hit, { type: e.type, dir: d });
     sound('attack-hit', pl.body.pos.x, pl.body.pos.y + 1, pl.body.pos.z);
+  }
+
+  // A spider leaves the ground: the whole arc is in v, so nothing eases in (ai.js keeps moveX/moveZ/moveSpeed
+  // equal to it until the spider lands).
+  function launch(e, v) {
+    e.vx = v.x; e.vz = v.z; e.kx = 0; e.kz = 0;
+    e.body.vel.y = v.y;
+    e.jumpCool = 0.7;
   }
 
   function updateArrow(e, dt, players) {
@@ -473,7 +483,7 @@ export function createEntities(game, opts = {}) {
 
   // ---------------------------------------------------------------- update
   const stats = { ms: 0, last: 0, count: 0, active: 0 };
-  const ctx = { world, players: null, rand, dt: 0, los: lineOfSight };
+  const ctx = { world, players: null, rand, dt: 0, los: lineOfSight, gravity: config.player.gravity };
 
   function update(dt) {
     const t0 = performance.now();
@@ -508,8 +518,9 @@ export function createEntities(game, opts = {}) {
       if (e.type === 'sheep' && e.shorn > 0) e.shorn = Math.max(0, e.shorn - dt);
       const act = calm(e, players) ? null : think(e, T, ctx);
       if (act) {
-        if (act.attack) strike(e, T, act.attack);
+        if (act.attack) strike(e, T, act.attack, act.dir);
         else if (act.shoot) shoot(e, T, act.shoot);
+        else if (act.leap) launch(e, act.leap);
       }
       physics(e, T, dt);
       lightTint(e, e.look.light, lk);

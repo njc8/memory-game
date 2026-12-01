@@ -1,6 +1,8 @@
 // The creature table: health, body size, speeds and calls for every entity type. Pure data.
 // kind: 'animal' (passive, daytime spawner), 'monster' (night only, dissolves at dawn),
 // 'player' (remote-player model, no AI), 'projectile' (arrows).
+// A new creature also needs a model, a capacity and a stride in models.js and view.js, and a line in sync.js
+// for anything a client must draw.
 
 export const TYPES = {
   sheep: {
@@ -28,6 +30,14 @@ export const TYPES = {
     kind: 'monster', hp: 12, hw: 0.3, h: 1.9, speed: 1.0, chase: 2.0, turn: 6,
     sense: 24, keep: [6, 12], shootEvery: 2.2, arrowSpeed: 19,
     call: 'mob:skeleton', callEvery: [7, 15], scraps: ['#2b2624', '#ece6d6'],
+  },
+  // Low, wide and fast. It keeps a few blocks off (leapFrom), crouches for `crouch` seconds with a clear line to
+  // you, then leaps: an arc flown at about leapSpeed that lands where you stood, and a hit if you are still
+  // within reach when it lands. Its leap is its only attack.
+  spider: {
+    kind: 'monster', hp: 10, hw: 0.45, h: 0.6, speed: 1.3, chase: 3.4, turn: 9,
+    sense: 22, leapFrom: [3, 6], crouch: 0.5, leapSpeed: 9, leapEvery: 1.2, reach: 1.25, hit: 2,
+    call: 'mob:spider', callEvery: [7, 15], scraps: ['#1f1b1d', '#3a3136'],
   },
   player: {
     kind: 'player', hp: 20, hw: 0.3, h: 1.8, speed: 4.3, turn: 10, scraps: ['#7d8fb0', '#c4574a'],
