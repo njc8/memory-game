@@ -41,3 +41,33 @@ export function samplePalette(t, out) {
   for (const n of NUM) out[n] = lerp(a[n], b[n], f);
   return out;
 }
+
+// The page's paper and ink: the HUD and menus draw with them (the CSS tokens in base.css). From dusk into
+// night the world's paper darkens while its ink lightens, so halfway through both are the same grey: words
+// on the page vanish, and stay gone while the clock is held behind the title and pause cards. So the page
+// keeps dusk's pair until that midpoint (pageLook) and takes night's after it, easing toward its pair with
+// a PAGE_EASE-second time constant: a held look stays readable, and the swap is a quick crossfade.
+export const PAGE_EASE = 0.25;
+
+export function pageLook(t) {
+  const dusk = KEYS[KEYS.length - 2].t, night = KEYS[KEYS.length - 1].t;
+  if (t <= dusk || t >= night) return t;
+  return t < (dusk + night) / 2 ? dusk : night;
+}
+
+// update(look, dt) eases page.paper and page.ink (sRGB 0..1) toward the page's pair at look; the first
+// call takes it at once, so a page never fades in from the default cream.
+export function createPage() {
+  const target = createPaletteState();
+  const page = { paper: new THREE.Vector3(), ink: new THREE.Vector3() };
+  let started = false;
+  page.update = (look, dt) => {
+    samplePalette(pageLook(look), target);
+    const k = started ? 1 - Math.exp(-Math.max(0, dt || 0) / PAGE_EASE) : 1;
+    started = true;
+    page.paper.lerp(target.paper, k);
+    page.ink.lerp(target.ink, k);
+    return page;
+  };
+  return page;
+}

@@ -20,7 +20,7 @@ import { createMemoryUniforms, createMemoryMaterial } from './materials.js';
 import { createChunks } from './chunks.js';
 import { createSky } from './sky.js';
 import { createPost } from './post.js';
-import { createPaletteState, samplePalette, DARK_PAPER, CHALK } from './palette.js';
+import { createPaletteState, samplePalette, createPage, DARK_PAPER, CHALK } from './palette.js';
 import { createMemoryMap } from './memoryMap.js';
 import { createEffects } from './effects.js';
 import { createSketch } from './sketch.js';
@@ -191,11 +191,13 @@ export function createRenderer(game, canvas) {
 
   // ---------------------------------------------------------------- time-of-day palette
   const P = createPaletteState();
+  const page = createPage();
   const sunDir = new THREE.Vector3(0, 1, 0);
   let shadowK = 1, cssKey = '';
   const rootStyle = typeof document !== 'undefined' ? document.documentElement.style : null;
-  function applyPalette() {
-    samplePalette(game.time.look(), P);
+  function applyPalette(dt) {
+    const look = game.time.look();
+    samplePalette(look, P);
     game.time.sunDirection(sunDir);
     sunDir.normalize();
     palette.paper.copy(P.paper);
@@ -225,12 +227,14 @@ export function createRenderer(game, canvas) {
     memU.uLamp.value = P.lamp;
     memU.uEmitI.value = 0.6 + 2.6 * P.lamp;
     if (rootStyle) {
-      // in the office the page's paper and ink are the office's (grey paper, graphite), back to the island's
-      // as its walls peel away
+      // the page's paper and ink follow the world's, except that they never pass through dusk's shared grey
+      // (palette.js createPage); in the office they are the office's (grey paper, graphite), back to the
+      // island's as its walls peel away
+      const { paper: pp, ink: pk } = page.update(look, dt);
       const ok = layer === 'office' ? 1 - revealK() : 0;
       const mixK = (a, b) => Math.round((a + (b - a) * ok) * 255);
-      const pr = [mixK(P.paper.x, L0.paper.x), mixK(P.paper.y, L0.paper.y), mixK(P.paper.z, L0.paper.z)];
-      const kr = [mixK(P.ink.x, L0.ink.x), mixK(P.ink.y, L0.ink.y), mixK(P.ink.z, L0.ink.z)];
+      const pr = [mixK(pp.x, L0.paper.x), mixK(pp.y, L0.paper.y), mixK(pp.z, L0.paper.z)];
+      const kr = [mixK(pk.x, L0.ink.x), mixK(pk.y, L0.ink.y), mixK(pk.z, L0.ink.z)];
       const key = pr.join() + '|' + kr.join();
       if (key !== cssKey) {
         cssKey = key;
@@ -312,7 +316,7 @@ export function createRenderer(game, canvas) {
     memU.uTime.value = clock;
     paintAround(colour.update(dt), around);
     memU.uColour.value.set(around.strength, around.radius);
-    applyPalette();
+    applyPalette(dt);
     // the office layer draws the island only while the walls peel away (setReveal); the island's trail
     // is painted only while you play in it
     const office = layer === 'office', island = !office || reveal > 0;
