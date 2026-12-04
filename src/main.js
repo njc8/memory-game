@@ -101,7 +101,7 @@ const noOfficeUi = () => ({ isStub: true, opening: false, workText: '', workPuls
 // The errands (phase 5, src/office/errand.js): nothing in the room answers, so the director shows its flat lines.
 const noErrand = () => ({ isStub: true, haunted: false, busy: false, prompt: '', use() { return false; }, reset() {}, update() {} });
 // The parkour mode (src/parkour/parkour.js): no clock, no course, nothing to show.
-const noParkour = () => ({ isStub: true, update() {}, restart() {}, finish() { return null; }, teleport() { return false; }, wings: false });
+const noParkour = () => ({ isStub: true, update() {}, beforeMove() {}, restart() {}, finish() { return null; }, teleport() { return false; }, wings: false });
 const OVERLAYS = new Set(['inventory', 'note', 'name', 'prize']);
 // A page in the shared world never loads or writes a save: the world lives on the server.
 const noSave = () => ({ load: () => null, write: () => false, clear() {} });
@@ -179,7 +179,7 @@ async function boot() {
   game.world = world;
   const generate = (genM && genM.generate) || stubs.generate;
   let genResult;
-  try { genResult = generate(world, seed, { mode: story ? 'story' : parkour ? 'parkour' : 'flat' }); } catch (e) { console.error('[boot] lane G: generate() threw, using the stub.', e); world.data.fill(0); genResult = stubs.generate(world, seed); }
+  try { genResult = generate(world, seed, { mode: story ? 'story' : parkour ? 'parkour' : 'flat', level: parkour ? CONFIG.parkour.level : undefined }); } catch (e) { console.error('[boot] lane G: generate() threw, using the stub.', e); world.data.fill(0); genResult = stubs.generate(world, seed); }
   // What generation built (spawn, and in story the desk, cabin and flower), and the untouched ground
   // before any saved edits (the story measures digging down from it).
   game.places = genResult || { spawn: world.spawn, notes: [] };
@@ -508,6 +508,8 @@ async function boot() {
   // The phase 2 modules each fail on their own: a throwing update is logged (a few times) and skipped,
   // and the rest of the frame still draws.
   const failures = {};
+  // the parkour course's moving parts turn before the player moves (they carry and push the player)
+  const parkourMoving = { update: d => { if (game.parkour && game.parkour.beforeMove) game.parkour.beforeMove(d); } };
   function step(lane, mod, dt) {
     try { mod.update(dt); }
     catch (e) { failures[lane] = (failures[lane] || 0) + 1; if (failures[lane] <= 3) console.error('[loop] lane ' + lane + ': update failed', e); }
@@ -545,6 +547,7 @@ async function boot() {
       const cin = game.cinema;
       if (cin) step('C', cin, dt);
       if (game.walker && layer === 'office') step('C (walker)', game.walker, dt);
+      if (game.parkour) step('parkour (moving parts)', parkourMoving, dt);
       if (!(cin && cin.drivesCamera) && !standing()) {
         if (game.mode === 'play' && layer === 'game') {
           game.controller.update(dt, cin && cin.active ? HOLD : undefined);
