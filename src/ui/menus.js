@@ -9,14 +9,22 @@
 // server. A ?mode=multiplayer page shows its own cards: "Waking the shared world..." while the server wakes
 // (showWaking), your name if this browser has none yet (askName), then "The shared world" with Begin. Its
 // pause card keeps what a player in a shared world can change: the sound, the mouse, and the way back.
-// Parkour (?mode=parkour) has its own first card (the climb, your best time, Begin) and its own pause card
-// (Resume, Restart the climb, the sound, Back to the title). game.parkour runs it.
+// Parkour has levels (src/parkour/levels.js): the title's Parkour button lists them (each with its difficulty
+// and your best), and each loads ?mode=parkour&level=<key>. A parkour page has its own first card (the level,
+// your best, its leaderboard, Begin, and the other climbs) and its own pause card (Resume, Restart the climb,
+// the sound, Back to the title). game.parkour runs it.
 import { h, uiRoot, play } from './hud-dom.js';
 import { formatTime } from '../parkour/run.js';
+import { LEVELS, levelOf } from '../parkour/levels.js';
+import { createBoardView } from '../parkour/board-ui.js';
 import { EMBLEM_SVG } from './hud-art.js';
 import { cleanName, modeHref, NAME_MAX } from './story-words.js';
 
 const NAME_KEY = 'memory-game-name';
+const COUNTS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+const countWord = n => COUNTS[n] || String(n);
+// Your best on a parkour level, as parkour.js keeps it in this browser ({best, at} under the level's bestKey).
+const bestOn = level => { try { const o = JSON.parse(localStorage.getItem(level.bestKey) || 'null'); return o && Number.isFinite(o.best) && o.best > 0 ? o.best : null; } catch (e) { return null; } };
 // The name this browser plays the shared world under ('' when it has none yet). main.js reads it too.
 export const rememberedName = () => { try { return cleanName(localStorage.getItem(NAME_KEY) || ''); } catch (e) { return ''; } };
 export const rememberName = name => { try { localStorage.setItem(NAME_KEY, cleanName(name)); } catch (e) { /* a convenience only */ } };
@@ -32,6 +40,14 @@ export function createMenus(game) {
   const titleUrl = () => modeHref(location.href, { mode: 'story' });
   const launchMode = () => (game.launch && game.launch.mode) || 'story';
   const sharedUrl = () => modeHref(location.href, { mode: 'multiplayer' });
+  const parkourUrl = key => modeHref(location.href, { mode: 'parkour', level: key });
+  // A level as a button: its name, its difficulty and your best on it.
+  const levelButton = (lv, cls = 'lh-ghost.lh-ghost--wide.lh-level') => h('button.' + cls, {
+    type: 'button', dataset: { level: lv.key },
+    onclick: e => { e.stopPropagation(); play(game, 'ui:click'); go(parkourUrl(lv.key)); },
+  }, h('span.lh-level-name', null, lv.name),
+  h('span.lh-level-meta', null, h('span.lh-level-tag', { dataset: { difficulty: lv.difficulty.toLowerCase() } }, lv.difficulty),
+    bestOn(lv) != null ? h('span.lh-level-best', null, 'best ' + formatTime(bestOn(lv))) : null));
 
   // Clicks inside the menu never fall through to the canvas.
   root.addEventListener('mousedown', e => e.stopPropagation());
@@ -73,7 +89,7 @@ export function createMenus(game) {
     const pick = () => {
       const story = button('lh-go', 'Story', () => (canContinue ? storyChoice() : game.start({ fresh: true })));
       const multi = button('lh-ghost.lh-ghost--wide', 'Multiplayer', () => sharedForm().focus({ preventScroll: true }));
-      const parkour = button('lh-ghost.lh-ghost--wide.lh-parkour', 'Parkour', () => go(modeHref(location.href, { mode: 'parkour' })));
+      const parkour = button('lh-ghost.lh-ghost--wide.lh-parkour', 'Parkour', () => parkourPick().focus({ preventScroll: true }));
       actions.replaceChildren(h('div.lh-stack', null, story, multi, parkour));
       say('Best with headphones. Click to begin, Esc to pause.');
       return story;
@@ -92,6 +108,14 @@ export function createMenus(game) {
       actions.replaceChildren(h('div.lh-stack', null, cont, fresh, h('div.lh-back', null, back(pick))));
       cont.focus({ preventScroll: true });
       return cont;
+    };
+
+    // Parkour: which climb.
+    const parkourPick = () => {
+      const levels = LEVELS.map(lv => levelButton(lv));
+      actions.replaceChildren(h('div.lh-stack.lh-levels', { role: 'group', 'aria-label': 'Parkour climbs' }, ...levels, h('div.lh-back', null, back(pick))));
+      say('Climbs against the clock. Each one keeps a leaderboard of everyone\'s times.');
+      return levels[0];
     };
 
     // Multiplayer: your name, then off to the shared world.
@@ -204,20 +228,36 @@ export function createMenus(game) {
     });
   }
 
-  // The first card of a ?mode=parkour page: what the climb is, your best, Begin.
+  // The first card of a ?mode=parkour page: the level, your best, its leaderboard, Begin, and the other climbs.
   function showParkour() {
+    const pk = game.parkour || {};
+    const level = pk.level || levelOf(game.launch && game.launch.level);
     const begin = button('lh-go', 'Begin the climb', () => game.start());
     const leave = button('lh-quiet', 'Back to the title', () => go(titleUrl()));
-    const best = game.parkour && game.parkour.run ? game.parkour.run.best : null;
-    const card = h('div.lh-card.lh-card--title.lh-card--launch.lh-card--parkour', { dataset: { launch: 'parkour' } },
-      h('h1.lh-title', { id: 'lh-title' }, 'Memory Game'),
-      h('p.lh-lede', null, 'Parkour'),
-      h('p.lh-parkour-what', null, 'A timed climb to the top of a painted island: seven checkpoints, and a prize at the top.'),
-      best != null ? h('p.lh-parkour-best', null, 'Your best: ', h('strong', null, formatTime(best))) : null,
-      h('div.lh-stack', null, begin),
-      h('p.lh-fine', null, 'The clock starts when you step off the start. R restarts, Esc pauses.'),
+    const best = pk.run ? pk.run.best : null;
+    const board = createBoardView();
+    const others = LEVELS.filter(lv => lv.key !== level.key).map(lv => levelButton(lv, 'lh-ghost.lh-level.lh-level--small'));
+    const card = h('div.lh-card.lh-card--title.lh-card--launch.lh-card--parkour.lh-card--level', { dataset: { launch: 'parkour', level: level.key } },
+      h('div.lh-level-main', null,
+        h('h1.lh-title', { id: 'lh-title' }, 'Memory Game'),
+        h('p.lh-lede', null, 'Parkour'),
+        h('h2.lh-level-title', null, level.name, ' ', h('span.lh-level-tag', { dataset: { difficulty: level.difficulty.toLowerCase() } }, level.difficulty)),
+        h('p.lh-parkour-what', null, level.line + ' ' + countWord(level.checkpoints) + ' checkpoints, and a prize at the top.'),
+        best != null ? h('p.lh-parkour-best', null, 'Your best: ', h('strong', null, formatTime(best))) : null,
+        h('div.lh-stack', null, begin),
+        h('p.lh-fine', null, 'The clock starts when you step off the start. R restarts, Esc pauses.')),
+      board.el,
+      h('div.lh-level-others', null, h('span.lh-label-text', null, 'Other climbs'), h('div.lh-level-row', null, ...others)),
       h('div.lh-back', null, leave));
-    show('title', card, 'Parkour', null);
+    show('title', card, 'Parkour: ' + level.name, null);
+    // the board: the copy this browser saw last straight away, then the server's
+    if (pk.board) {
+      const you = remembered() || null;
+      const seen = pk.board.seen(level.key, you);
+      if (seen) board.show(seen, { you });
+      board.loading();
+      pk.board.view(level.key, { name: you }).then(v => { if (board.el.isConnected) board.show(v, { you }); }).catch(() => {});
+    } else board.show(null);
   }
 
   // ---------------------------------------------------------------- pause

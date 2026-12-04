@@ -12,7 +12,9 @@
 //   {type: 'checkpoint', n, of}        you stood on checkpoint n (2..7) for the first time this climb
 //   {type: 'fall', n}                  well below checkpoint n, or down on the island once past section 1:
 //                                      the caller wipes and calls run.respawned() with you back on the pad
-//   {type: 'finish', time, best, newBest}   you touched the trophy: the clock stops, the best is kept
+//   {type: 'finish', time, best, newBest, assisted}   you touched the trophy: the clock stops, the best is kept
+// run.assisted: something other than your own feet moved you this climb (a debug teleport, parkour.js); such a
+// climb still counts here, but never goes on the leaderboard. restart() clears it.
 // The clock only runs while `playing` (the pause card stops it). Once finished, nothing more happens until
 // restart(): no falls (you may fly off anywhere with your wings), no second finish.
 export const STATES = ['ready', 'running', 'done'];
@@ -53,13 +55,13 @@ export function createRun(course, rules = {}, store = { load: () => null, save()
   try { const b = store.load(); best = Number.isFinite(b) && b > 0 ? b : null; } catch (e) { best = null; }
 
   const run = {
-    state: 'ready', time: 0, checkpoint: 1, best, newBest: false, falling: false,
+    state: 'ready', time: 0, checkpoint: 1, best, newBest: false, falling: false, assisted: false,
     finishes: 0,
     get of() { return cps.length; },
     get current() { return cps[run.checkpoint - 1]; },
 
     restart() {
-      run.state = 'ready'; run.time = 0; run.checkpoint = 1; run.newBest = false; run.falling = false;
+      run.state = 'ready'; run.time = 0; run.checkpoint = 1; run.newBest = false; run.falling = false; run.assisted = false;
     },
 
     // The wipe has put the body back on the current checkpoint's pad.
@@ -74,7 +76,7 @@ export function createRun(course, rules = {}, store = { load: () => null, save()
         run.best = run.time;
         try { store.save(run.time); } catch (e) { /* the best is kept for this page at least */ }
       }
-      return { type: 'finish', time: run.time, best: run.best, newBest: run.newBest };
+      return { type: 'finish', time: run.time, best: run.best, newBest: run.newBest, assisted: run.assisted };
     },
 
     step(dt, body, { playing = true, flying = false } = {}) {
