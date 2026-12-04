@@ -92,7 +92,8 @@ It has three kinds of room, all on `/relay`:
   The game no longer opens them; the node tests still play through them.
 - **Peer rooms** (below): everyone equal, for parkour's ghosts.
 
-`/relay/health` answers `{ok, rooms, peers, peerRooms, inPeerRooms, world: {players, creatures, day, t}}` (Render's health check).
+`/relay/health` answers `{ok, rooms, peers, peerRooms, inPeerRooms, board: {<level>: times}, world: {players, creatures, day, t}}` (Render's health check).
+The same server keeps the parkour leaderboard at `/relay/board` (plain HTTP, not a room: `server/board.js`, and README "The leaderboard").
 
 ## Peer rooms
 

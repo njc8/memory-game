@@ -3,7 +3,8 @@
 // needs updating when the game changes, and it runs the same on a laptop, on the LAN or on a small VM.
 //
 // From the command line it also runs the shared world (server/world.js), the one multiplayer world every
-// page that chooses Multiplayer joins, in this same process: room 'WORLD' (see "A host in this process").
+// page that chooses Multiplayer joins, in this same process: room 'WORLD' (see "A host in this process"), and
+// the parkour leaderboard (server/board.js) at /relay/board, saved next to the world.
 //
 //   npm run serve                          http://0.0.0.0:8080, rooms at ws://<host>:8080/relay
 //   node relay/server.js --port 8205 --host 127.0.0.1 [--root <dir>] [--data <dir>] [--no-pvp] [--no-world] [--quiet]
@@ -11,7 +12,8 @@
 // WebSockets are taken only from pages on this server, on localhost, on DEFAULT_ORIGINS, and on --origins
 // (ALLOWED_ORIGINS, comma separated); a page anywhere else is refused with 403 (see originAllowed).
 // --data (DATA_DIR) is where the world's save is written: every 30 s while anyone plays, when the last player
-// leaves, and on SIGTERM / SIGINT (default <root>/.data, which is never served). --no-pvp (PVP=off) stops players
+// leaves, and on SIGTERM / SIGINT (default <root>/.data, which is never served); the leaderboard is written
+// there too, a moment after each new time and on SIGTERM / SIGINT. --no-pvp (PVP=off) stops players
 // hurting each other in the shared world; fighting is on by default. --no-world: the relay
 // alone, as before.
 //
@@ -56,6 +58,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { boardHttp, BOARD_PATH } from '../server/board.js';
 
 export const RELAY_PATH = '/relay';
 // Every response this server sends carries this header (its value: where the relay is), so a page can ask
@@ -123,8 +126,10 @@ export function lanAddresses(port, host = '0.0.0.0', ifaces = os.networkInterfac
 const fromThisComputer = req => /^(127\.|::1$|::ffff:127\.)/.test(String((req.socket && req.socket.remoteAddress) || ''));
 
 // health: () => object, merged into /relay/health (the shared world's own numbers).
+// board: a parkour leaderboard (server/board.js createBoard), served at /relay/board to the pages this relay
+// takes WebSockets from (relay.board can be set after creating the relay, as the command line does).
 export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve(HERE, '..'), maxClients = 40, maxRooms = 500,
-  maxPayload = 16 * 1024 * 1024, heartbeatMs = 20000, maxPeerRooms = 200, health = null, origins = DEFAULT_ORIGINS, log = console.log } = {}) {
+  maxPayload = 16 * 1024 * 1024, heartbeatMs = 20000, maxPeerRooms = 200, health = null, board = null, origins = DEFAULT_ORIGINS, log = console.log } = {}) {
   root = path.resolve(root);
   const rooms = new Map();          // code -> { code, host: ws, peers: Map<peerId, ws>, next }
   const peerRooms = new Map();      // name -> { name, peers: Map<peerId, ws>, next }
@@ -144,7 +149,8 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
       // relay on a public machine never lists its private addresses to strangers.
       let more = {};
       try { more = (relay.health || health) ? (relay.health || health)() || {} : {}; } catch (e) { more = {}; }
-      const body = JSON.stringify({ ok: true, rooms: rooms.size, peers, peerRooms: peerRooms.size, inPeerRooms, ...more, ...(fromThisComputer(req) ? { lan: lanAddresses(relay.port, host) } : {}) });
+      const board = relay.board && relay.board.info ? { board: relay.board.info() } : {};
+      const body = JSON.stringify({ ok: true, rooms: rooms.size, peers, peerRooms: peerRooms.size, inPeerRooms, ...board, ...more, ...(fromThisComputer(req) ? { lan: lanAddresses(relay.port, host) } : {}) });
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(req.method === 'HEAD' ? undefined : body);
       return;
@@ -336,8 +342,21 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
     });
   }
 
+  // ------------------------------------------------------------------ the leaderboard
+  // /relay/board and below go to the board (made the first time it is asked for, so relay.board may be set late).
+  let boardOf = null, boardFn = null;
+  function serveBoard(req, res) {
+    if (relay.board !== boardOf) {
+      boardOf = relay.board;
+      boardFn = boardOf ? boardHttp(boardOf, { allow: (o, h) => originAllowed(o, h, origins), relayHeader: [RELAY_HEADER, RELAY_PATH] }) : null;
+    }
+    if (!boardFn) { res.writeHead(404, { [RELAY_HEADER]: RELAY_PATH, 'Content-Type': 'application/json' }); res.end('{"ok":false,"error":"no-board"}'); return; }
+    boardFn(req, res);
+  }
+  const isBoard = req => { try { const p = new URL(req.url, 'http://x').pathname; return p === BOARD_PATH || p === BOARD_PATH + '/'; } catch (e) { return false; } };
+
   // ------------------------------------------------------------------ server
-  const server = http.createServer(serveStatic);
+  const server = http.createServer((req, res) => (isBoard(req) ? serveBoard(req, res) : serveStatic(req, res)));
   const wss = new WebSocketServer({ noServer: true, maxPayload, perMessageDeflate: false });
   server.on('upgrade', (req, socket, head) => {
     let url;
@@ -376,6 +395,7 @@ export function createRelay({ port = 8080, host = '0.0.0.0', root = path.resolve
     server, wss, rooms, peerRooms, root,
     local: { connect: connectLocal },
     health: null,
+    board,
     get port() { const a = server.address(); return a && typeof a === 'object' ? a.port : port; },
     listen() {
       return new Promise((resolve, reject) => {
@@ -415,8 +435,10 @@ if (isMain) {
   const log = a.quiet ? null : console.log;
   const more = String(a.origins || process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
   const relay = createRelay({ port, host, root, log, origins: [...DEFAULT_ORIGINS, ...more] });
-  let world = null;
+  let world = null, board = null;
   try {
+    const [{ createBoard }, { fileStorage }] = await Promise.all([import('../server/board.js'), import('../server/node.js')]);
+    board = relay.board = createBoard({ storage: fileStorage(dir), log });
     if (!a['no-world']) {
       const { startWorld } = await import('../server/node.js');
       world = await startWorld({ relay, dir, pvp, log });
@@ -425,7 +447,7 @@ if (isMain) {
     }
     await relay.listen();
     const p = relay.port;
-    console.log(`Memory Game on http://${host === '0.0.0.0' ? 'localhost' : host}:${p}/  (relay at ${RELAY_PATH}${world ? ', the shared world in room WORLD' : ''})`);
+    console.log(`Memory Game on http://${host === '0.0.0.0' ? 'localhost' : host}:${p}/  (relay at ${RELAY_PATH}${world ? ', the shared world in room WORLD' : ''}, the leaderboard at ${BOARD_PATH})`);
     for (const url of lanAddresses(p, host)) console.log(`  on this network: ${url}`);
   } catch (e) { console.error('[relay] could not start:', e.message); process.exit(1); }
   let stopping = false;
@@ -433,6 +455,7 @@ if (isMain) {
     if (stopping) return;
     stopping = true;
     try { if (world) world.close(); } catch (e) { console.error('[world] could not close cleanly', e); }
+    try { if (board) board.close(); } catch (e) { console.error('[board] could not close cleanly', e); }
     relay.close().then(() => process.exit(0));
   };
   process.on('SIGINT', stop);
