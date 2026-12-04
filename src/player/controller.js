@@ -8,6 +8,9 @@
 // Feel (from prototypes/memory-walk.html): snappy acceleration on the ground, floaty in the air,
 // a slow swim. The camera bobs once per footstep (one footstep sound at the bottom of each dip),
 // widens a little while sprinting, tilts when hurt, and drifts on the title screen.
+// Parkour blocks: ice (a block with slip) has little grip, slow to speed up and slow to stop, and is faster
+// on top; a run off it keeps its speed through the air until you touch other ground (b.iceRun). The bouncy
+// castle (a block with bounce) springs you back up when you land on it, unless you hold Shift.
 // update(dt, {hold: true}) keeps the body under physics but takes no keys or looks: story mode's camera
 // moves and wipes (lane C) hold the player still while they run. Story mode's office layer never runs this:
 // the cinema seats the camera there, on your feet the office's own walker (src/office/walker.js) walks a
@@ -29,6 +32,12 @@ const LAND_SOUND = 9.5;         // landing speed (m/s) that makes a thud; a norm
 const ACCEL = { ground: 14, air: 4, water: 6, fly: 10 };
 const FLY_LIFT = 12;            // 1/s: how fast the climb or sink speed follows Space and Shift
 const SETTLE_RATE = 3;          // 1/s: how fast the view turns back from the title drift once play starts
+const ICE_BOOST = 1.5;          // walking speed on slippery ground, times the usual (a sprint on ice is ~9.3 m/s)
+const ICE_AIR_DRAG = 0.2;       // 1/s: how fast a run off ice loses its speed above a normal run, in the air
+const BOUNCE_MIN = 3;           // landing speed (m/s) on a bouncy block that springs you up; walking onto one does not
+const BOUNCE_KEEP = 0.92;       // share of the landing speed a bounce gives back
+const BOUNCE_LOW = 10.5;        // m/s up: the least a bounce launches you at (higher than a jump's 8.6)
+const BOUNCE_HIGH = 15;         // m/s up: the most
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // What the controller reads while held still: nothing pressed, nothing moved.
@@ -82,7 +91,7 @@ export function createController(game) {
       const side = d ? d.x * Math.cos(p.yaw) - d.z * Math.sin(p.yaw) : (Math.random() < 0.5 ? -1 : 1);
       hurtSide = side >= 0 ? -1 : 1;
     });
-    game.bus.on('player:respawned', e => { if (game.localPlayer && e.id === game.localPlayer.id) { deathAge = 0; settle = 0; setFlying(game.localPlayer, false); } });
+    game.bus.on('player:respawned', e => { if (game.localPlayer && e.id === game.localPlayer.id) { deathAge = 0; settle = 0; setFlying(game.localPlayer, false); game.localPlayer.body.iceRun = false; } });
     // The title screen drifts the view. When play starts the heading is kept (the camera never snaps),
     // then eased back over about a second, so the composed spawn view (the story's desk) comes back.
     game.bus.on('mode', ({ mode, prev }) => {
@@ -142,6 +151,12 @@ export function createController(game) {
     }
   }
 
+  // The grip of the ground under a standing body: 0 for ordinary ground, a block's slip for ice.
+  function slipUnder(b) {
+    const id = groundUnder(b);
+    return id >= 0 ? BLOCKS[id].slip : 0;
+  }
+
   function groundUnder(b) {
     const w = game.world, y = Math.floor(b.pos.y - 0.05);
     const id = w.get(Math.floor(b.pos.x), y, Math.floor(b.pos.z));
@@ -179,13 +194,25 @@ export function createController(game) {
     if (!forwardHeld || fwd <= 0 || (crouchKey && !flying)) sprinting = false;
     p.sprinting = sprinting;
 
+    // Ice: standing on a block with slip scales the grip by it and raises the speed.
+    const slip = b.onGround && !flying && !b.inWater ? slipUnder(b) : 0;
+
     let speed = flying ? (p.sprinting ? creative.flySprint : creative.fly)
       : b.sneak ? P.sneak : p.sprinting ? P.sprint : P.walk;
     if (b.inWater && !flying) speed *= 0.7;
+    if (slip > 0) speed *= ICE_BOOST;
     const wish = wishVelocity(p.yaw, fwd, str, speed);
-    const k = 1 - Math.exp(-(flying ? ACCEL.fly : b.inWater ? ACCEL.water : b.onGround ? ACCEL.ground : ACCEL.air) * dt);
+    const grip = flying ? ACCEL.fly : b.inWater ? ACCEL.water : b.onGround ? (slip > 0 ? ACCEL.ground * slip : ACCEL.ground) : ACCEL.air;
+    const k = 1 - Math.exp(-grip * dt);
+    const was = Math.hypot(b.vel.x, b.vel.z);
     b.vel.x += (wish.x - b.vel.x) * k;
     b.vel.z += (wish.z - b.vel.z) * k;
+    // In the air after an ice run, the speed above a normal run is kept (fading at ICE_AIR_DRAG) instead of
+    // being pulled back at the air's rate; steering still turns it.
+    if (b.iceRun && !b.onGround && !flying && !b.inWater && was > speed) {
+      const now = Math.hypot(b.vel.x, b.vel.z), keep = Math.max(speed, was * Math.exp(-ICE_AIR_DRAG * dt));
+      if (now < keep && now > 1e-6) { b.vel.x *= keep / now; b.vel.z *= keep / now; }
+    }
 
     if (flying) {
       const lift = (keys.Space ? 1 : 0) - (crouchKey ? 1 : 0);
@@ -201,7 +228,7 @@ export function createController(game) {
       }
     }
 
-    const wasInWater = b.inWater;
+    const wasInWater = b.inWater, wasFlying = flying;
     unstick(b);
     moveBody(game.world, b, dt, { gravity: P.gravity, fly: flying });
     // Sinking onto the ground ends a flight, and the body stands there.
@@ -210,16 +237,28 @@ export function createController(game) {
     // Running into a wall ends a sprint; sliding along one at a shallow angle does not.
     if (sprinting && b.hitWall && Math.hypot(b.vel.x, b.vel.z) < P.walk * 0.8) { sprinting = false; p.sprinting = false; }
 
-    if (b.landSpeed > LAND_SOUND) audio('land', { speed: b.landSpeed });
+    // An ice run: standing on ice starts one; standing on any other ground (the castle too), swimming or
+    // flying ends it. In the air it carries on, and keeps the speed it had (above).
+    if (flying || b.inWater) b.iceRun = false;
+    else if (b.onGround) b.iceRun = slipUnder(b) > 0;
+
+    // The bouncy castle: landing on it (a fall or a jump, not a step onto it) springs the body back up, a
+    // little less fast than it came down but never less than BOUNCE_LOW. Holding Shift lands softly.
+    const under = b.landSpeed >= BOUNCE_MIN && b.onGround && !wasFlying && !b.inWater && !crouchKey ? groundUnder(b) : -1;
+    if (under >= 0 && BLOCKS[under].bounce) {
+      b.vel.y = Math.min(BOUNCE_HIGH, Math.max(BOUNCE_LOW, b.landSpeed * BOUNCE_KEEP));
+      b.onGround = false;
+      audio('land', { speed: 3, block: under });             // a soft cushioned thump, not the hard landing
+    } else if (b.landSpeed > LAND_SOUND) audio('land', { speed: b.landSpeed });
     if (b.landSpeed > 4) motion.landKick = Math.max(motion.landKick, Math.min(1, b.landSpeed / 14));
     b.landSpeed = 0;
 
     if (b.inWater && !wasInWater && outOfWater > 0.5) audio('splash');
     outOfWater = b.inWater ? 0 : outOfWater + dt;
 
-    // One footstep per stride, at the bottom of the camera's bob.
+    // One footstep per stride, at the bottom of the camera's bob. Gliding on ice with no key held is no walk.
     const hs = Math.hypot(b.vel.x, b.vel.z);
-    const walking = b.onGround && !b.inWater && hs > 0.8;
+    const walking = b.onGround && !b.inWater && hs > 0.8 && (moving || slip === 0);
     motion.amount = walking ? Math.min(1.4, hs / P.walk) : motion.amount * Math.exp(-10 * dt);
     if (walking) {
       const before = Math.floor(motion.bobPhase / Math.PI);

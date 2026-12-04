@@ -31,8 +31,8 @@ test('every item has a name, a known category and a hint, with no em dash', () =
   }
 });
 
-test('block items are every breakable visible block except water, deep stone and paper', () => {
-  const expected = BLOCKS.filter(b => b.render !== 'none' && b.breakable && b.key !== 'water' && b.key !== 'deep_stone' && b.key !== 'paper').map(b => b.key);
+test('block items are every breakable visible block except water, deep stone, paper and the parkour blocks', () => {
+  const expected = BLOCKS.filter(b => b.render !== 'none' && b.breakable && !['water', 'deep_stone', 'paper', 'ice', 'bounce'].includes(b.key)).map(b => b.key);
   const got = items.ITEMS.filter(i => i.kind === 'block').map(i => i.key);
   assert.deepEqual(new Set(got), new Set(expected));
   for (const k of got) {

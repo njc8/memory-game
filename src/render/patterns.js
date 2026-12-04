@@ -13,6 +13,8 @@ float lineAt(float x, float c, float w, float f){ return 1.0 - smoothstep(w, w +
 float stroke(float d, float w, float f){ return 1.0 - smoothstep(w, w + f * 1.5 + 0.004, d); }
 float stipple(vec2 uv, float k, float thr, vec3 cell, float fwm){ vec2 g = uv * k; vec2 id = floor(g); vec2 c = fract(g) - 0.5 - (vec2(mHash(cell + vec3(id, 1.0)), mHash(cell + vec3(id, 2.0))) - 0.5) * 0.5; return (1.0 - smoothstep(0.07, 0.09 + fwm * k, length(c))) * step(thr, mHash(cell + vec3(id, 3.0))); }
 float segDist(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a; vec2 ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+// A stroke along a - b of half width w in the middle, tapering to a point at both ends (a brush lifted).
+float memTaper(vec2 p, vec2 a, vec2 b, float w, float f){ vec2 pa = p - a; vec2 ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); float t = 2.0 * h - 1.0; return stroke(length(pa - ba * h), w * sqrt(1.0 - t * t), f); }
 float boxSdf(vec2 p, vec2 lo, vec2 hi){ vec2 q = abs(p - (lo + hi) * 0.5) - (hi - lo) * 0.5; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
 float fillBox(vec2 p, vec2 lo, vec2 hi, float f){ return 1.0 - smoothstep(-f, f + 0.002, boxSdf(p, lo, hi)); }
 float sat3(vec3 c){ return max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); }
@@ -232,6 +234,53 @@ vec3 memPattern(int k, vec2 uv, vec3 wp, vec2 fw, vec3 cell, vec3 nrm, inout vec
     float sc = max(l1, l2 * 0.8) * step(0.3, mNoise(vec3(uv * 3.0, cell.x + cell.y)));
     return vec3(sc * 0.5, sc * 0.9, 0.0);
   }
+  if (k == 32) {  // ICE: a soft sheen, tapered diagonal glints (accent, near white), milky deeper blue, a hairline crack
+    vec3 fc = cell + nrm * 0.31;                                        // per face
+    float h1 = mHash(fc + vec3(91.0)); float h2 = mHash(fc + vec3(92.0));
+    vec2 dir = vec2(0.7071, 0.7071); vec2 perp = vec2(-0.7071, 0.7071);
+    float c = (h1 - 0.5) * 0.5;                                         // across the face: where the glints run
+    vec2 m1 = vec2(0.5) + perp * c + dir * (h2 - 0.5) * 0.25; float l1 = 0.26 + 0.12 * h2;
+    vec2 m2 = m1 + perp * 0.09 + dir * 0.1; float l2 = l1 * 0.45;
+    float on = step(0.3, mHash(fc + vec3(99.0)));                       // most faces catch the light
+    float glint = max(memTaper(uv, m1 - dir * l1, m1 + dir * l1, 0.026, fwm), memTaper(uv, m2 - dir * l2, m2 + dir * l2, 0.014, fwm) * 0.85) * on;
+    float halo = (1.0 - smoothstep(0.0, 0.12, segDist(uv, m1 - dir * l1, m1 + dir * l1))) * 0.25 * on;
+    float sheen = (1.0 - smoothstep(0.05, 0.32, abs(dot(uv - 0.5, perp) - c))) * 0.16;
+    float gl = max(glint, max(halo, sheen));
+    float cloud = smoothstep(0.48, 0.78, mNoise(wp * 1.4 + 7.0)) * 0.4;  // milky depths, a deeper blue
+    // on some faces one long hairline crack: a few straight pieces, each turning a little, and a short branch
+    vec2 cp = vec2(0.08 + 0.3 * mHash(fc + vec3(93.0)), 0.15 + 0.7 * mHash(fc + vec3(94.0)));
+    float ca = (mHash(fc + vec3(95.0)) - 0.5) * 1.4; float crack = 0.0; vec2 fork = cp;
+    for (int i = 0; i < 4; i++) {
+      float hi = mHash(fc + vec3(float(i), 96.0, 0.0));
+      ca += (hi - 0.5) * 1.2;
+      vec2 nx = cp + vec2(cos(ca), sin(ca)) * (0.14 + 0.12 * hi);
+      crack = max(crack, stroke(segDist(uv, cp, nx), 0.003, fwm));
+      if (i == 1) fork = nx;
+      cp = nx;
+    }
+    float fa = ca + (mHash(fc + vec3(97.0)) > 0.5 ? 1.0 : -1.0);
+    crack = max(crack, stroke(segDist(uv, fork, fork + vec2(cos(fa), sin(fa)) * 0.11), 0.0025, fwm) * 0.8);
+    crack *= step(0.6, mHash(fc + vec3(98.0))) * (1.0 - glint);
+    accCol = mix(vCol * vec3(0.74, 0.87, 1.0), accCol, gl / max(gl + cloud, 0.001));
+    float pencil = max(stroke(segDist(uv, m1 - dir * l1 * 0.8, m1 + dir * l1 * 0.8), 0.005, fwm), stroke(segDist(uv, m2 - dir * l2 * 0.8, m2 + dir * l2 * 0.8), 0.004, fwm)) * 0.55 * on;
+    return vec3(crack * 0.35, max(gl, cloud), pencil);   // the shine drawn as two thin strokes in pencil
+  }
+  if (k == 33) {  // BOUNCE: 2 x 2 puffy quilted cushions lit from the upper left, stitched, buttoned where they meet
+    vec2 q = fract(uv * 2.0) - 0.5;                           // -0.5..0.5 across one cushion
+    float sd = boxSdf(q, vec2(-0.16), vec2(0.16)) - 0.28;     // a rounded square, about 0 near the seams
+    float rim = 1.0 - clamp(-sd / 0.34, 0.0, 1.0);            // 0 on the crown, 1 in the seam
+    float hl = (1.0 - smoothstep(0.0, 0.26, length((q - vec2(-0.08, 0.1)) * vec2(1.0, 1.25)))) * 0.55;
+    float dark = rim * rim * (0.45 + 0.55 * smoothstep(-0.45, 0.45, q.x - q.y)) * 0.8;
+    float f2 = fwm * 2.0;                                     // q runs twice as fast as uv
+    vec2 e = 0.5 - abs(q);                                    // to the seams, in cushion units
+    float seam = 1.0 - smoothstep(0.012, 0.012 + f2 * 1.5 + 0.004, min(e.x, e.y));
+    float run = abs(q.x) > abs(q.y) ? q.y : q.x;              // along the stitch line around the cushion
+    float dash = 1.0 - smoothstep(0.2, 0.26 + f2 * 6.0, abs(fract(run * 6.0) - 0.5));
+    float stitch = stroke(abs(sd + 0.08), 0.008, f2) * dash;
+    float button = 1.0 - smoothstep(0.05, 0.05 + f2 * 1.5 + 0.004, length(e));
+    accCol = mix(vCol * 0.7, accCol, hl / max(hl + dark, 0.001));
+    return vec3(max(max(seam * 0.5, stitch * 0.45), button * 0.8), max(hl, dark), smoothstep(0.5, 1.0, rim) * 0.3);
+  }
   return vec3(0.0);
 }
 
@@ -242,6 +291,7 @@ float memAccAvg(int k){
   if (k == 19) return 0.3; if (k == 20) return 0.12; if (k == 21) return 0.3; if (k == 22) return 0.03;
   if (k == 23) return 0.55; if (k == 24) return 0.1; if (k == 25) return 0.15; if (k == 26) return 0.05;
   if (k == 27) return 0.03; if (k == 28) return 0.05; if (k == 31) return 0.3;
+  if (k == 32) return 0.15; if (k == 33) return 0.3;
   return 0.0;
 }
 `;
