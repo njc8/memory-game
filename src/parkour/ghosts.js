@@ -17,7 +17,9 @@
 // Cost: two draw calls for every ghost together (216 triangles a ghost); update() about 3 microseconds a ghost
 // plus about 15 for its name while it is on screen (a style write as it moves): ~0.2 ms a frame for ten.
 //
-// createGhosts(game, { ui, run, connect }) -> { update(dt), presence, finishers, count, close() }
+// createGhosts(game, { ui, run, connect, relay }) -> { update(dt), presence, finishers, count, close() }
+//   relay: a Promise of the relay's address when the caller has already found it (findRelay), so the page
+//   asks its server only once (parkour.js shares it with the leaderboard)
 import * as THREE from 'three';
 import { displayOut } from '../render/shared.js';
 import { BLOCKS } from '../world/blocks.js';
@@ -28,7 +30,7 @@ import { relayUrl, hasOwnRelay } from '../net/transport.js';
 import { goldStar } from './ui.js';
 import { GHOST, figureArrays, newGhost, stepGhost, nameAlpha, nameScale, createFinishers, linearRgb } from './ghost-model.js';
 
-export const ROOM = 'PARKOUR';
+export const ROOM = 'PARKOUR';                   // the island's room; every level has its own (config.parkour.room)
 export const NAME_KEY = 'memory-game-name';      // the name Multiplayer remembers (src/ui/menus.js)
 export const NO_NAME = 'A climber';
 let starSeq = 0;
@@ -155,7 +157,7 @@ function buildMeshes(scene, cap) {
   return { geo, anim, dye, depth, colour, triangles: F.idx.length / 3 };
 }
 
-export function createGhosts(game, { ui, run, connect, own } = {}) {
+export function createGhosts(game, { ui, run, connect, own, relay = null } = {}) {
   const scene = game.renderer && game.renderer.scene;
   const cap = GHOST.cap;
   const draw = scene ? buildMeshes(scene, cap) : null;
@@ -175,9 +177,9 @@ export function createGhosts(game, { ui, run, connect, own } = {}) {
   // the relay: found once, quietly (no relay, no socket, no errors). Leaving the page closes the connection,
   // so the others see you go at once; a page brought back from the browser's back-forward cache joins again.
   let url = null;
-  const join = () => { if (url && !closed) presence = createPresence({ url, room: ROOM, name, now: () => performance.now(), connect }); };
+  const join = () => { if (url && !closed) presence = createPresence({ url, room: (game.config.parkour && game.config.parkour.room) || ROOM, name, now: () => performance.now(), connect }); };
   (async () => {
-    url = await findRelay(game, own);
+    url = await (relay || findRelay(game, own));
     if (closed) return;
     if (!url) { console.warn('[parkour] no relay on this server: climbing alone, no ghosts'); return; }
     join();

@@ -4,7 +4,7 @@ A first-person block-building survival game that looks and feels like a memory.
 The world is painted in watercolour where you are and where you have been, a pencil sketch farther out, and blank paper at the edges.
 Punch trees, remember what you find, craft with one click, mine for coal, iron, gold and diamonds, and get through gentle nights.
 
-It has three modes: a wordless **Story** for one player, **Multiplayer**, one shared world for everybody who chooses it, and **Parkour**, a timed climb to the top of a painted island.
+It has three modes: a wordless **Story** for one player, **Multiplayer**, one shared world for everybody who chooses it, and **Parkour**, four timed climbs with a leaderboard for each.
 
 ## Play
 
@@ -85,18 +85,44 @@ How it works, the protocol and the relay's rooms are in `docs/MULTIPLAYER.md`.
 
 ## Parkour
 
-A climb against the clock, for one player, at `?mode=parkour` (or **Parkour** on the title card).
-A small island holds a course from the grass to a garden above the clouds, 45 blocks up, in seven sections: stepping stones across a garden pond, a spiral round the trunk of a huge oak, narrow plank beams, a water tower you swim up (hold Space), one-block sandstone pillars, wool platforms with gaps that want a sprint jump (double tap W and keep it held), and cloud steps to the summit.
-The course never changes, so times compare; every jump in it is proven makeable with the game's real movement by `tests/parkour-course.test.js`.
+Climbs against the clock, for one player, at `?mode=parkour&level=<key>` (or **Parkour** on the title card, which lists them).
+Each level is its own course and keeps its own best time and its own leaderboard:
+
+| Level | `level=` | Difficulty | The climb |
+|---|---|---|---|
+| The painted island | `island` (the default) | Easy | From a garden pond, round a huge oak and up a water tower to a garden above the clouds |
+| The snowy peak | `peak` | Medium | Up a snowy mountain from the pine wood: cliff ledges, a crevasse, a chimney and a knife-edge ridge |
+| The winter fair | `fair` | Hard | A fair on a frozen lake at dusk: ice, a bouncy castle, posts, piston jacks, a carousel, swing boats, and the big wheel to the top |
+
+The island is the first: 45 blocks up in seven sections, stepping stones across a garden pond, a spiral round the trunk of a huge oak, narrow plank beams, a water tower you swim up (hold Space), one-block sandstone pillars, wool platforms with gaps that want a sprint jump (double tap W and keep it held), and cloud steps to the summit.
+The courses never change, so times compare; every jump in every one is proven makeable with the game's real movement by `tests/parkour-levels.test.js` (and the island's own `tests/parkour-course.test.js`).
+
+The winter fair brings the hard mechanics of parkour maps:
+- **Ice** slides: you speed up and slow down slowly, a sprint on it runs faster, and that speed carries through a jump (an ice runway clears a gap no other run-up can). Hold Shift to stop at an edge.
+- **The bouncy castle** throws you up about three blocks when you land on it from a jump; Shift lands soft.
+- **Posts** too thin to be blocks, **neo** jumps that curve round the end of a wall, and **head-hitters** under a low beam that keep a jump flat.
+- **Moving parts** (`src/parkour/movers.js`): piston jacks that lift you, bridges that punch out of a wall and pull back, pushers that shove you off a walkway, the carousel, the swing boats and the big wheel. They run on the course's own clock (it stops while you pause), carry you when you stand on them and push you when they move into you. Every timed move is proven makeable from any moment of its window, and the practised bot climbs the whole course from five different clock settings.
 
 - The clock starts when you step off the start pad and stops at the golden trophy at the top.
 - The first block of each section is a checkpoint pad with a lantern on a post. Fall well below it and a paper wipe puts you back on it.
 - R restarts the climb. Esc pauses the clock (the pause card can restart the climb too).
 - There is no building, no hurt and no monsters, and the afternoon stays warm.
 - Touch the trophy for paint fireworks and your prize: wings. Double tap Space to fly for the rest of that climb.
-- Your best time is kept in this browser (`localStorage`, `memory-game-parkour-v1`).
+- Your best time on each level is kept in this browser (`localStorage`, the level's `bestKey` in `src/parkour/levels.js`; the island's is still `memory-game-parkour-v1`).
+- Anyone else climbing the same level at the same time shows as a see-through ghost.
 
-A first climb takes about three minutes; someone who knows the course gets under a minute and a half.
+A first climb of the island takes about three minutes; someone who knows the course gets under a minute and a half.
+
+### The leaderboard
+
+After every finish the prize card asks for your name (the last one you used is filled in: Enter is enough) and **Add my time** puts it on that level's leaderboard, beside the card with your row picked out.
+Each level's first card shows its board before you climb.
+A board keeps each name's best time (names match whatever their capitals), fastest first; a time quicker than the level's `floor` in `src/parkour/levels.js` is refused, and a climb a debug teleport helped never goes on.
+
+The boards live on the same server as the shared world (`relay/server.js`, at `/relay/board`; `server/board.js`), in memory and in `<data>/memory-game-board-v1.json`, written a moment after each new time and when the server stops.
+On Render's free tier that file goes when the server sleeps or is deployed again, so the pages carry the boards too: every page keeps a copy of the top of each board it has seen, and gives back any of those times a board has lost the next time it reads it.
+A time added while the server is out of reach waits in that browser and goes on the board with the next read.
+The HTTP endpoints, for scripts and tests: `GET /relay/board` (the top three of every level), `GET /relay/board?level=<key>&limit=10&name=Sam`, and `POST /relay/board` with `{"level", "name", "time"}`; other sites may use them only where they may open the relay's WebSocket.
 
 ## Controls
 
@@ -124,6 +150,8 @@ npm run smoke        # boot the game in headless Chrome
 npm run e2e          # play the first minutes of the story: tree, planks, pickaxe, stone, coal, torch, sign, night
 node tests/smoke.mjs --lane local --port 8130 --eval tests/e2e-modes.eval.js
                      # boot story, and the shared world on the page with two players (over the loopback)
+node tests/smoke.mjs --lane board --port 8164 --relay --query 'mode=parkour&level=rooftops' --eval tests/parkour-board.eval.js
+                     # a parkour finish, a name typed in, and the leaderboard through relay/server.js
 (sleep 25; node relay/server.js --port 8150 --host 127.0.0.1 --data /tmp/world) &
 node tests/smoke.mjs --lane local --port 8130 --eval tests/world-three-pages.eval.js
                      # three players in relay/server.js's world: waking, names, building, a reload, leaving

@@ -6,7 +6,8 @@
 //
 // --query adds URL parameters after ?debug (the launch mode, room, name, relay: src/config.js).
 // --relay serves the page through relay/server.js instead of the built-in static server, so the same origin
-// also has the multiplayer relay at /relay (a host page and joining iframes then talk over real WebSockets).
+// also has the multiplayer relay at /relay (a host page and joining iframes then talk over real WebSockets)
+// and a parkour leaderboard in memory at /relay/board.
 //
 // Takes a heavy slot (~/.claude/scripts/heavy-slot.sh) for the whole Chrome run and always gives it back.
 // The --eval file must contain the BODY of an async function; it receives `game` (window.__game),
@@ -46,7 +47,8 @@ const server = args.relay ? null : http.createServer((req, res) => {
 });
 if (args.relay) {
   const { createRelay } = await import('../relay/server.js');
-  relay = createRelay({ port, host: '127.0.0.1', root, log: null });
+  const { createBoard } = await import('../server/board.js');
+  relay = createRelay({ port, host: '127.0.0.1', root, log: null, board: createBoard({ log: null }) });
   await relay.listen();
 } else await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
 slot('wait');
@@ -84,6 +86,7 @@ try {
     // Trusted input (real CDP events: they take pointer capture, unlike a PointerEvent built in the page):
     //   await __input('move', x, y, steps?)   await __input('down' | 'up', button?)
     //   await __input('keydown' | 'keyup', code)   a real key, by its code ('KeyW', 'Space', 'Escape')
+    //   await __input('type', text)           real keys typed into whatever has focus
     //   await __input('blur')                 another tab takes focus (a real window blur)
     //   await __input('focus')                this tab takes it back
     let other = null;
@@ -93,6 +96,7 @@ try {
       else if (action === 'up') await page.mouse.up({ button: a || 'left' });
       else if (action === 'keydown') await page.keyboard.down(String(a));
       else if (action === 'keyup') await page.keyboard.up(String(a));
+      else if (action === 'type') await page.keyboard.type(String(a), { delay: 25 });
       else if (action === 'blur') { other = other || await browser.newPage(); await other.bringToFront(); }
       else if (action === 'focus') await page.bringToFront();
       else throw new Error('__input: no action ' + action);

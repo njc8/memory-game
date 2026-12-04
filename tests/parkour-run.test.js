@@ -109,6 +109,20 @@ test('the trophy: touching it stops the clock, keeps a new best, and nothing mor
   assert.deepEqual(store.saved, [ev[0].time]);
 });
 
+test('a helped climb: the finish says so (it stays off the leaderboard), and a restart forgets it', () => {
+  const run = createRun(C, CFG.parkour, memoryStore(null));
+  assert.equal(run.assisted, false);
+  run.step(0.1, body(CP[0].x, CP[0].y, CP[0].pad.z0 - 1));
+  run.assisted = true;                       // parkour.js teleport(n)
+  run.time = 70;
+  assert.equal(run.finish().assisted, true);
+  run.restart();
+  assert.equal(run.assisted, false);
+  run.step(0.1, body(CP[0].x, CP[0].y, CP[0].pad.z0 - 1));
+  run.time = 71;
+  assert.equal(run.finish().assisted, false);
+});
+
 test('a broken store never stops a climb', () => {
   const run = createRun(C, CFG.parkour, { load() { throw new Error('no storage'); }, save() { throw new Error('no storage'); } });
   assert.equal(run.best, null);

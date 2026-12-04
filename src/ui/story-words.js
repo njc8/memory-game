@@ -23,15 +23,16 @@ const cleanLine = (s, max) => String(s == null ? '' : s).replace(/[\u0000-\u001f
 export const cleanName = s => cleanLine(s, NAME_MAX);
 export const cleanEntityName = s => cleanLine(s, ENTITY_NAME_MAX);
 
-// The URL that boots a mode (docs/PHASE2.md): ?mode=story | host | join&room=ABCD&name=Sam.
+// The URL that boots a mode (docs/PHASE2.md): ?mode=story | host | join&room=ABCD&name=Sam | parkour&level=peak.
 // `relay` and `debug` ride along from the current address so a gallery link keeps its relay.
-export function modeHref(href, { mode = 'story', room, name } = {}) {
+export function modeHref(href, { mode = 'story', room, name, level } = {}) {
   const u = new URL(href);
   const parts = ['mode=' + encodeURIComponent(mode)];
   if (mode === 'join') {
     parts.push('room=' + encodeURIComponent(cleanRoom(room)));
     parts.push('name=' + encodeURIComponent(cleanName(name)));
   }
+  if (mode === 'parkour' && level) parts.push('level=' + encodeURIComponent(String(level).toLowerCase().replace(/[^a-z0-9_-]/g, '')));
   const relay = u.searchParams.get('relay');
   if (relay) parts.push('relay=' + encodeURIComponent(relay));
   if (u.searchParams.has('debug')) parts.push('debug');

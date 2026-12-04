@@ -100,10 +100,84 @@ body.is-parkour #ui > .lh-top { display: none !important; }    /* the survival g
 
 /* ---------------------------------------------------------------- the parkour cards in menus.js */
 .lh-card--parkour .lh-lede { font-size: 34px; opacity: 1; margin-top: -4px; }
-.lh-parkour-what { margin: 0; max-width: 30ch; font-size: 14.5px; line-height: 1.45; }
+.lh-parkour-what { margin: 0; max-width: 34ch; font-size: 14.5px; line-height: 1.45; }
 .lh-parkour-best { margin: 0; font: 700 25px/1 var(--font-hand); }
 
+/* ---------------------------------------------------------------- the leaderboard (board-ui.js) */
+/* rank, name, time in the handwriting; the first three get a crayon dot; your row sits on a soft wash */
+.pk-board { display: grid; gap: 6px; align-content: start; justify-self: stretch; min-width: 0; text-align: left; }
+.pk-board-title { margin: 0; font: 600 11px var(--font-body); letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.78; }
+.pk-board-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 2.6em minmax(0, 1fr) auto; column-gap: 10px; }
+.pk-board-list[hidden] { display: none; }
+.pk-board-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; font: 700 24px/1.18 var(--font-hand); padding: 1px 8px 1px 0; border-radius: 11px 9px 12px 8px / 9px 12px 8px 11px; }
+.pk-board-rank { display: flex; align-items: center; justify-content: flex-end; gap: 5px; font-variant-numeric: tabular-nums; opacity: 0.6; }
+.pk-board-medal { width: 10px; height: 10px; flex: none; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(var(--ink-rgb), 0.55); }
+.pk-board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-board-time { justify-self: end; font-variant-numeric: tabular-nums; }
+.pk-board-row.is-you { background: color-mix(in srgb, var(--glow) 42%, transparent); }
+.pk-board-row.is-you .pk-board-rank { opacity: 1; }
+.pk-board-gap > span { opacity: 0.45; line-height: 0.8; }
+.pk-board-line { margin: 0; font-size: 12.5px; line-height: 1.45; opacity: 0.74; }
+.pk-board-line[hidden] { display: none; }
+.pk-board[data-state="loading"] .pk-board-line { animation: breathe 2.4s ease-in-out infinite; }
+
+/* the prize card with its board: the words on the left, the board on the right (one column when narrow) */
+.pk-card.pk-card--board { width: min(800px, 100%); grid-template-columns: minmax(0, 1fr) minmax(0, 290px); align-items: start; column-gap: 30px; }
+.pk-card-main { display: grid; gap: 14px; justify-items: center; min-width: 0; }
+.pk-card--board .pk-board { padding-top: 8px; }
+@media (max-width: 760px) {
+  .pk-card.pk-card--board { grid-template-columns: minmax(0, 1fr); width: min(470px, 100%); }
+}
+
+/* your name for the board, and what came of it */
+.pk-entry { width: 100%; display: grid; gap: 5px; text-align: left; }
+.pk-entry-label { display: block; }
+.pk-entry-row { display: flex; gap: 8px; }
+.pk-entry-name { flex: 1; min-width: 0; }
+.pk-add {
+  -webkit-appearance: none; appearance: none; cursor: pointer; margin: 0; flex: none;
+  font: 700 22px/1 var(--font-hand); color: var(--paper); background: var(--ink); border: 0;
+  border-radius: 12px 9px 13px 10px / 10px 13px 9px 12px; padding: 8px 14px 7px;
+  transition: transform 0.16s cubic-bezier(0.3, 1.6, 0.5, 1), filter 0.2s;
+}
+.pk-add:hover:not(:disabled) { filter: brightness(1.18); transform: rotate(-0.6deg) translateY(-1px); }
+.pk-add:disabled { cursor: default; opacity: 0.6; }
+.pk-add:focus-visible { outline: 2px dashed var(--ink); outline-offset: 3px; }
+.pk-entry-msg { margin: 0; font: 600 13px/1.4 var(--font-body); }
+.pk-entry-msg:empty { display: none; }
+.pk-entry.is-done { text-align: center; }
+.pk-entry.is-done .pk-entry-label { display: none; }
+.pk-entry.is-done .pk-entry-msg { font: 700 23px/1.15 var(--font-hand); text-wrap: balance; }
+
+/* ---------------------------------------------------------------- the climbs on the title cards (menus.js) */
+.lh-levels { gap: 8px; }
+.lh-level { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; text-align: left; padding: 9px 14px 8px; }
+.lh-level-name { font: 700 23px/1 var(--font-hand); }
+.lh-level-meta { display: flex; align-items: baseline; gap: 8px; flex: none; font: 600 12px var(--font-body); }
+.lh-level-best { opacity: 0.74; font-variant-numeric: tabular-nums; }
+/* the difficulty: a word on a crayon-coloured wash (colour as a fill, never an edge) */
+.lh-level-tag { display: inline-block; padding: 2px 8px 2px; border-radius: 9px 7px 10px 6px; font: 600 11px var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; vertical-align: middle; }
+.lh-level-tag[data-difficulty="easy"] { background: color-mix(in srgb, #59a845 30%, transparent); }
+.lh-level-tag[data-difficulty="medium"] { background: color-mix(in srgb, #f3c63a 42%, transparent); }
+.lh-level-tag[data-difficulty="hard"] { background: color-mix(in srgb, #dc4a3d 32%, transparent); }
+
+/* a parkour page's first card: the level and Begin on the left, its leaderboard on the right */
+.lh-card--level { width: min(780px, 100%); grid-template-columns: minmax(0, 1fr) minmax(0, 290px); align-items: start; column-gap: 30px; row-gap: 14px; }
+.lh-level-main { display: grid; gap: 10px; justify-items: center; min-width: 0; }
+.lh-card--level .pk-board { padding-top: 10px; }
+.lh-level-title { margin: 2px 0 0; font: 700 34px/1 var(--font-hand); text-wrap: balance; }
+.lh-level-title .lh-level-tag { position: relative; top: -4px; margin-left: 4px; }
+.lh-level-others { grid-column: 1 / -1; display: grid; gap: 6px; justify-items: center; padding-top: 12px; border-top: 1.5px dashed rgba(var(--ink-rgb), 0.28); width: 100%; }
+.lh-level-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
+.lh-level--small { flex: 1 1 180px; padding: 7px 12px 6px; }
+.lh-level--small .lh-level-name { font-size: 20px; }
+.lh-card--level .lh-back { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+  .lh-card--level { grid-template-columns: minmax(0, 1fr); width: min(470px, 100%); }
+  .lh-level--small { flex-basis: 100%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .pk-note.is-in, .pk-note .pk-underline, .pk-star { animation: none !important; }
+  .pk-note.is-in, .pk-note .pk-underline, .pk-star, .pk-board-line { animation: none !important; }
   .pk-note .pk-underline { stroke-dashoffset: 0; }
 }

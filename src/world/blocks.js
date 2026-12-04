@@ -23,6 +23,9 @@
 //   replaceable placing a block into this cell overwrites it (air, water, tall grass)
 //   sound       material sound family for audio: soft sand wood stone clay leaf glass wool metal snow
 //   category    inventory catalog group: nature building ore light furniture wool
+//   slip        0 = ordinary grip; above 0 the ground is slippery: on it the ground acceleration is scaled
+//               by slip and the walking speed raised (ice: src/player/controller.js)
+//   bounce      landing on it (not crouched) springs the body back up (the bouncy castle)
 
 export const PATTERN = {
   NONE: 0,
@@ -57,6 +60,8 @@ export const PATTERN = {
   CLAY: 29,           // smooth, a few soft dots
   NEEDLES: 30,        // short diagonal needle strokes (pine leaves)
   COAL_BLOCK: 31,     // dense charcoal scribble
+  ICE: 32,            // smooth: a soft sheen, long diagonal glints in accent, faint hairline cracks
+  BOUNCE: 33,         // 2 x 2 puffy quilted cushions, stitched seams, a button where they meet
 };
 
 export const BLOCKS = [];
@@ -65,7 +70,7 @@ export const BLOCK = {};
 const DEFAULTS = {
   render: 'cube', opaque: true, solid: true, lightBlock: true, lightFilter: 0, emit: 0,
   colors: null, accent: null, kinds: null, hardness: 1, tool: null, tier: 0, drops: null,
-  replaceable: false, sound: 'stone', category: 'building', breakable: true,
+  replaceable: false, sound: 'stone', category: 'building', breakable: true, slip: 0, bounce: false,
 };
 
 function def(id, key, name, o) {
@@ -147,6 +152,11 @@ def(54, 'sign', 'Sign', { render: 'sign', solid: false, hardness: 1.0, tool: 'ax
 // The story's work: a ream of paper on the desk (docs/STORY.md). Breaking it remembers nothing.
 // Its sides reuse the sandstone strata as the edges of stacked sheets; the top is a blank sheet.
 def(55, 'paper', 'Paper Stack', { hardness: 0.2, tool: null, colors: { top: '#fbf9f3', side: '#f1ede4' }, accent: '#d9d2c3', kinds: { top: P.NONE, side: P.SANDSTONE, bottom: P.NONE }, drops: [], sound: 'leaf', category: 'furniture' });
+// Parkour course blocks (never items, see NOT_ITEMS in src/items/items.js). Ice is slippery: slow to speed
+// up, slow to stop, faster on top, and a run off it carries its speed through the air. The bouncy castle
+// springs you back up when you land on it (crouch to land softly).
+def(56, 'ice', 'Ice', { hardness: 0.5, colors: '#96c9e6', accent: '#f4fbfe', kinds: P.ICE, sound: 'glass', category: 'nature', slip: 0.1 });
+def(57, 'bounce', 'Bouncy Castle', { hardness: 0.6, colors: '#ee7d9a', accent: '#f8b7c8', kinds: P.BOUNCE, sound: 'wool', category: 'wool', bounce: true });
 
 export const AIR = 0;
 export const WATER = BLOCK.water.id;

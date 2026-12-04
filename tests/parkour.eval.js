@@ -1,5 +1,6 @@
 // The parkour mode end to end, for
-//   node tests/smoke.mjs --lane parkour5 --port 8146 --query 'mode=parkour' --eval tests/parkour.eval.js --out <dir>
+//   node tests/smoke.mjs --lane parkour5 --port 8146 --relay --query 'mode=parkour' --eval tests/parkour.eval.js --out <dir>
+// (--relay: this server's own relay and leaderboard, so the page never reaches for the shared server online)
 // Real input (__input: CDP keys and clicks) wherever a player would act: the title card's buttons, walking off
 // the start pad, a real fall and the wipe back, the swim up the water tower, the walk into the trophy, the
 // prize card's buttons, a double tap of Space to fly, R, Esc and the pause card. Debug teleports
@@ -37,7 +38,8 @@ check('parkour: the hearts and the hotbar are hidden, the clock shows', getCompu
   && getComputedStyle(document.querySelector('.lh-hotbar')).display === 'none' && !document.querySelector('.pk-hud').hidden && document.querySelector('.pk-time').textContent === '0:00.0');
 check('parkour: on the start pad facing the first stone', run.state === 'ready' && Math.abs(b.pos.y - CP[0].y) < 0.01 && Math.abs(me.yaw - CP[0].yaw) < 0.3, { at: where(), yaw: r1(me.yaw) });
 
-// ---- the title cards: the story title's third button leaves for ?mode=parkour; the parkour card's Begin plays
+// ---- the title cards: the story title's third button lists the climbs, each leaves for its ?mode=parkour&level=;
+// the parkour card's Begin plays
 {
   let went = null;
   const nav = g.menus.navigate;
@@ -49,11 +51,15 @@ check('parkour: on the start pad facing the first stone', run.state === 'ready' 
   await sleep(700);                                        // the card fades in
   await shot('parkour-00-story-title');
   await click(btn(menu, 'Parkour'));
-  check('title: the Parkour button loads ?mode=parkour', !!went && new URL(went).searchParams.get('mode') === 'parkour' && new URL(went).searchParams.has('debug'), went);
+  const levels = [...menu.querySelectorAll('.lh-levels .lh-level')].map(x => x.dataset.level);
+  check('title: the Parkour button lists the three climbs', JSON.stringify(levels) === JSON.stringify(['island', 'peak', 'fair']) && went === null, levels);
+  await shot('parkour-00-story-title-climbs');
+  await click(menu.querySelector('.lh-level[data-level="island"]'));
+  check('title: a climb loads ?mode=parkour&level=', !!went && new URL(went).searchParams.get('mode') === 'parkour' && new URL(went).searchParams.get('level') === 'island' && new URL(went).searchParams.has('debug'), went);
   g.menus.navigate = nav;
   g.menus.showTitle({ canContinue: false, launch: { mode: 'parkour' } });
   const card = document.querySelector('#ui > .lh-menu .lh-card--parkour');
-  check('title: a parkour page shows its own card with Begin the climb', !!card && !!btn(card, 'Begin the climb') && !!btn(card, 'Back to the title'));
+  check('title: a parkour page shows its own card with Begin the climb', !!card && !!btn(card, 'Begin the climb') && !!btn(card, 'Back to the title') && card.dataset.level === 'island');
   await click(btn(card, 'Begin the climb'));
   check('title: Begin plays', !!(await until(() => g.mode === 'play' && g.input.locked, 3000)) && document.querySelector('#ui > .lh-menu').hidden, { mode: g.mode, locked: g.input.locked });
 }
@@ -158,6 +164,7 @@ let finishTime = 0;
   const text = card ? card.textContent : '';
   check('prize card: the words, the time, the best with a gold star, the two buttons', !!card && text.includes('You made it to the top!') && text.includes('Your prize: wings. Double tap Space to fly.')
     && !!card.querySelector('.pk-star') && !!btn(card, 'Climb again') && !!btn(card, 'Fly around') && text.includes(document.querySelector('.pk-time').textContent), text);
+  check('prize card: a climb a teleport helped stays off the leaderboard', run.assisted && !card.querySelector('.pk-entry-name') && text.includes('A teleport helped this climb'), text);
   await shot('parkour-14-prize-card');
   await click(btn(card, 'Fly around'));
   check('prize card: Fly around goes back to play', !!(await until(() => g.mode === 'play', 2000)) && !pk.ui.prizeCard, { mode: g.mode });
