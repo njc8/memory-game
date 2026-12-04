@@ -245,7 +245,7 @@ export function createMenus(game) {
         h('p.lh-parkour-what', null, level.line + ' ' + countWord(level.checkpoints) + ' checkpoints, and a prize at the top.'),
         best != null ? h('p.lh-parkour-best', null, 'Your best: ', h('strong', null, formatTime(best))) : null,
         h('div.lh-stack', null, begin),
-        h('p.lh-fine', null, 'The clock starts when you step off the start. R restarts, Esc pauses.')),
+        h('p.lh-fine', null, 'The clock starts when you step off the start. R takes you back a checkpoint (on the start, it resets the clock). Esc pauses.')),
       board.el,
       h('div.lh-level-others', null, h('span.lh-label-text', null, 'Other climbs'), h('div.lh-level-row', null, ...others)),
       h('div.lh-back', null, leave));

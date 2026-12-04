@@ -123,6 +123,48 @@ test('a helped climb: the finish says so (it stays off the leaderboard), and a r
   assert.equal(run.finish().assisted, false);
 });
 
+test('R: back to the last checkpoint only while climbing, once at a time, with the clock running on', () => {
+  const run = createRun(C, CFG.parkour, memoryStore(null));
+  assert.equal(run.back(), null, 'not climbing yet: nothing to go back to');
+  run.step(0.1, body(CP[0].x, CP[0].y, CP[0].pad.z0 - 1));
+  run.step(1, at(CP[2]));
+  assert.equal(run.checkpoint, 3);
+  const t = run.time;
+  assert.deepEqual(run.back(), { type: 'back', n: 3 });
+  assert.equal(run.back(), null, 'already on the way back');
+  assert.deepEqual(run.step(0.5, body(0, 0, 0)), [], 'no fall and no checkpoint while the wipe runs');
+  assert.ok(run.time > t, 'the clock runs on');
+  run.respawned();
+  assert.equal(run.checkpoint, 3);
+  assert.equal(run.state, 'running');
+  run.finish();
+  assert.equal(run.back(), null, 'at the top: nothing to go back to');
+});
+
+test('R on your checkpoint goes to the one before, and on and on back; on the start pad it resets the clock', () => {
+  const run = createRun(C, CFG.parkour, memoryStore(null));
+  const standing = cp => ({ ...at(cp), onGround: true });
+  run.step(0.1, body(CP[0].x, CP[0].y, CP[0].pad.z0 - 1));
+  run.step(1, standing(CP[3]));
+  assert.equal(run.checkpoint, 4);
+  assert.deepEqual(run.back(standing(CP[3])), { type: 'back', n: 3 }, 'on pad 4: back to 3');
+  assert.equal(run.checkpoint, 3);
+  run.respawned();
+  assert.deepEqual(run.back(standing(CP[2])), { type: 'back', n: 2 }, 'on pad 3: back to 2');
+  run.respawned();
+  assert.deepEqual(run.back(standing(CP[1])), { type: 'back', n: 1 });
+  run.respawned();
+  const t = run.time;
+  assert.ok(t > 0 && run.state === 'running', 'the clock ran on all the way back');
+  assert.deepEqual(run.back(standing(CP[0])), { type: 'reset' }, 'on the start pad: start again');
+  assert.equal(run.checkpoint, 1);
+  assert.equal(run.falling, false, 'a reset is the caller\'s restart, not a wipe');
+  // off the pad (in the air over it, or beside it): back to the checkpoint itself
+  run.step(1, standing(CP[2]));
+  const air = { ...at(CP[2]), onGround: false };
+  assert.deepEqual(run.back(air), { type: 'back', n: 3 }, 'jumping over the pad is not standing on it');
+});
+
 test('a broken store never stops a climb', () => {
   const run = createRun(C, CFG.parkour, { load() { throw new Error('no storage'); }, save() { throw new Error('no storage'); } });
   assert.equal(run.best, null);

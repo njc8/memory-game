@@ -7,7 +7,10 @@
 //   - at the trophy: paint fireworks over the island, a few happy bars of the game's own tune, wings (flying
 //     with the multiplayer numbers: config.creative becomes config.js flyRules() until the next climb) and the
 //     prize card a moment later, with Climb again and Fly around.
-// R restarts the climb from the start pad (while playing); the pause card has Restart the climb too (menus.js).
+// R takes you back to your last checkpoint (the same paper wipe as a fall, the clock running on); pressed while
+// you stand on that checkpoint, to the one before it, and so on back; on the start pad it restarts the climb
+// and its clock, and once you are at the top it starts a new climb. The pause card's Restart the climb
+// (menus.js) starts again from the start pad too.
 // The whole island is painted from the first frame (the memory map, stamped once, for good), and the time of
 // day is held at config.parkour.time.
 //
@@ -24,7 +27,7 @@
 // before the player moves (main.js), so you ride a platform without the view lagging behind it; the clock
 // stops while the game is paused.
 //
-// API: { run, course, level, board, movers, update(dt), beforeMove(dt), restart(), finish(), teleport(n), wings,
+// API: { run, course, level, board, movers, update(dt), beforeMove(dt), restart(), backKey(), finish(), teleport(n), wings,
 //        ui, fireworks, ghosts }.
 import { flyRules } from '../config.js';
 import { createRun, rayBox } from './run.js';
@@ -161,7 +164,7 @@ export function createParkour(game) {
             if (id != null) fx.burst(Math.floor(cp.x - 0.5 + (k - 1) * 0.6), cp.y - 1, Math.floor(cp.z - 0.5), id, 14);
           }
         }
-      } else if (e.type === 'fall') {
+      } else if (e.type === 'fall' || e.type === 'back') {
         ui.startWipe(rules.wipe ?? 0.5);
         backIn = (rules.wipe ?? 0.5) * 0.5;
         sound('ui:close');
@@ -210,14 +213,22 @@ export function createParkour(game) {
     ui.update(dt, run, mode);
   }
 
+  // R: back to your last checkpoint while you climb, or the one before when you stand on it; on the start pad
+  // (or before the clock starts) a fresh climb with the clock at nought; at the top, a new climb.
+  function backKey() {
+    if (run.state === 'done' || run.state === 'ready') { if (!run.falling) restart(); return; }
+    const p = me(), ev = run.back(p && p.body);
+    if (ev && ev.type === 'reset') restart();
+    else if (ev) onEvents([ev]);
+  }
   document.addEventListener('keydown', e => {
     if (e.code !== 'KeyR' || e.repeat || game.mode !== 'play' || e.metaKey || e.ctrlKey) return;
     e.preventDefault();
-    restart();
+    backKey();
   });
 
   return {
-    run, course, level, board, movers, ui, fireworks, update, beforeMove, restart, finish, teleport,
+    run, course, level, board, movers, ui, fireworks, update, beforeMove, restart, finish, teleport, backKey,
     get ghosts() { return ghosts; },
     get wings() { return wings; },
   };

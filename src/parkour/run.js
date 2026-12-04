@@ -12,6 +12,11 @@
 //   {type: 'checkpoint', n, of}        you stood on checkpoint n (2..7) for the first time this climb
 //   {type: 'fall', n}                  well below checkpoint n, or down on the island once past section 1:
 //                                      the caller wipes and calls run.respawned() with you back on the pad
+// run.back(body) -> event or null: you asked to go back (R). Standing anywhere but on your checkpoint's pad:
+// {type: 'back', n}, back to checkpoint n. Standing on it: back to the one before (run.checkpoint goes down by
+// one, so R again goes further back). Standing on the start pad: {type: 'reset'}, the caller restarts the climb
+// and the clock. 'back' is the same wipe and the same way back as a fall, the clock running on. null when there
+// is nothing to go back to (not climbing yet, done, or already on the way back).
 //   {type: 'finish', time, best, newBest, assisted}   you touched the trophy: the clock stops, the best is kept
 // run.assisted: something other than your own feet moved you this climb (a debug teleport, parkour.js); such a
 // climb still counts here, but never goes on the leaderboard. restart() clears it.
@@ -66,6 +71,15 @@ export function createRun(course, rules = {}, store = { load: () => null, save()
 
     // The wipe has put the body back on the current checkpoint's pad.
     respawned() { run.falling = false; },
+
+    back(body = null) {
+      if (run.state !== 'running' || run.falling) return null;
+      const here = !!body && body.onGround && on(cps[run.checkpoint - 1].pad, body.pos, body.hw);
+      if (here && run.checkpoint === 1) return { type: 'reset' };
+      if (here) run.checkpoint--;
+      run.falling = true;
+      return { type: 'back', n: run.checkpoint };
+    },
 
     finish() {
       if (run.state === 'done') return null;

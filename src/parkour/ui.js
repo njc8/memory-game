@@ -46,7 +46,7 @@ export const KEYS = [
   { keys: ['W'], tag: 'twice', action: 'Sprint (keep W held)' },
   { keys: ['Space'], action: 'Jump, swim up' },
   { keys: ['Shift'], action: 'Crouch: never walk off an edge' },
-  { keys: ['R'], action: 'Restart the climb' },
+  { keys: ['R'], action: 'Back to your checkpoint; again for the one before' },
   { keys: ['Esc'], action: 'Pause' },
 ];
 // One crayon per checkpoint, for its note and its splash.

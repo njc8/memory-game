@@ -214,6 +214,36 @@ let finishTime = 0;
   check('pause: Restart the climb plays again from the start', !!(await until(() => g.mode === 'play', 2000)) && run.state === 'ready' && run.time === 0, { mode: g.mode, state: run.state });
 }
 
+// ---- R while climbing: away from your checkpoint, back onto it; on it, back one more; on the start pad, a fresh
+// climb with the clock at nought. The clock runs on all the way back.
+{
+  face(CP[0].x, CP[0].pad.z0 - 3);
+  await __input('keydown', 'KeyW');
+  await until(() => run.state === 'running', 3000);
+  await __input('keyup', 'KeyW');
+  pk.teleport(3);
+  await until(() => run.checkpoint === 3, 1500);
+  const next = C.path[CP[2].index + 1];
+  b.pos.x = (next.x0 + next.x1 + 1) / 2; b.pos.y = next.top; b.pos.z = (next.z0 + next.z1 + 1) / 2; b.vel.x = b.vel.y = b.vel.z = 0;
+  await sleep(300);
+  const onPad = n => Math.abs(b.pos.y - CP[n - 1].y) < 0.01 && Math.hypot(b.pos.x - CP[n - 1].x, b.pos.z - CP[n - 1].z) < 0.05 && Math.abs(me.yaw - CP[n - 1].yaw) < 1e-6;
+  const press = async () => { await tap('KeyR'); await until(() => pk.ui.wiping, 1000, 16); return until(() => !run.falling && !pk.ui.wiping, 3000); };
+  const t0 = run.time;
+  await press();
+  check('R: off the checkpoint, back onto it, the clock running on', onPad(3) && run.checkpoint === 3 && run.time > t0 && run.state === 'running', { at: where(), cp: run.checkpoint });
+  await sleep(250);
+  await press();
+  check('R: on the checkpoint, back to the one before', onPad(2) && run.checkpoint === 2 && run.state === 'running', { at: where(), cp: run.checkpoint });
+  await sleep(250);
+  await press();
+  check('R: and back again, onto the start pad, the clock still running', onPad(1) && run.checkpoint === 1 && run.state === 'running' && run.time > t0, { at: where(), time: r1(run.time) });
+  await sleep(250);
+  await tap('KeyR');
+  await sleep(200);
+  check('R: on the start pad, a fresh climb with the clock at nought', run.state === 'ready' && run.time === 0 && onPad(1) && document.querySelector('.pk-time').textContent === '0:00.0', { state: run.state, time: run.time });
+  check('R: the panel says what it does', [...document.querySelectorAll('.pk-panel li')].some(li => li.textContent.includes('again for the one before')));
+}
+
 // ---- performance on the course: the beams (the canopy, the posts, the tower and the pillars in view) against
 // the start pad on this same machine just before. A busy or battery-capped Mac (about 30) lowers both alike.
 {

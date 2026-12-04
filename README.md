@@ -105,7 +105,7 @@ The winter fair brings the hard mechanics of parkour maps:
 
 - The clock starts when you step off the start pad and stops at the golden trophy at the top.
 - The first block of each section is a checkpoint pad with a lantern on a post. Fall well below it and a paper wipe puts you back on it.
-- R restarts the climb. Esc pauses the clock (the pause card can restart the climb too).
+- R takes you back to your last checkpoint, the clock running on; pressed while you stand on that checkpoint, to the one before it, and so on back. On the start pad R resets the clock, and once you are at the top it starts a new climb. Esc pauses the clock; the pause card restarts the climb from the start.
 - There is no building, no hurt and no monsters, and the afternoon stays warm.
 - Touch the trophy for paint fireworks and your prize: wings. Double tap Space to fly for the rest of that climb.
 - Your best time on each level is kept in this browser (`localStorage`, the level's `bestKey` in `src/parkour/levels.js`; the island's is still `memory-game-parkour-v1`).
