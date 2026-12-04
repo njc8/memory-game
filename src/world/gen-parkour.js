@@ -1,6 +1,8 @@
-// The parkour course (phase 5, lane parkour): its own world for ?mode=parkour. docs/PHASE5.md "Lane parkour".
-// gen.js generate(world, seed, {mode: 'parkour'}) calls buildParkour(ctx, phase) with the same generation
-// context every phase gets and its phase timer, then recomputes the tops and finishes.
+// The painted island, the first parkour level (phase 5, lane parkour): its own world for ?mode=parkour.
+// docs/PHASE5.md "Lane parkour". gen.js generate(world, seed, {mode: 'parkour', level: 'island'}) calls
+// build(ctx, phase) (gen-parkour-levels.js lists every level) with the same generation context every phase
+// gets and its phase timer, then recomputes the tops and finishes. The course is laid with the course kit
+// (parkour-kit.js), as every level's is.
 //
 // A small painted island in a wide sea, and in the middle a climb from the grass to a garden above the
 // clouds, 45 blocks up. Seven sections, each with its own look and one idea, then the summit:
@@ -35,6 +37,7 @@
 //   }
 import { oak, birch, flowersAndGrass } from './gen-plants.js';
 import { hash2 } from './noise.js';
+import { createCourseKit, islandTerrain } from './parkour-kit.js';
 
 export const PARKOUR = {
   sea: 20,          // the water level (world.sea)
@@ -54,6 +57,10 @@ export const SECTIONS = [
   { n: 7, key: 'clouds', name: 'The clouds' },
 ];
 
+// What every level module exports (gen-parkour-levels.js): its water level, its sections, and its builder.
+export const SEA = PARKOUR.sea;
+export const build = (ctx, phase) => buildParkour(ctx, phase);
+
 export function buildParkour(ctx, phase) {
   let course = null;
   phase('island', shapeIsland);
@@ -67,25 +74,7 @@ export function buildParkour(ctx, phase) {
 // ---------------------------------------------------------------- the island
 // Grass at PARKOUR.ground over soil and stone, a sandy shore, the sea floor falling away to the edges.
 function shapeIsland(ctx) {
-  const { sx, sz, plane, data, B } = ctx, { cx, cz } = ctx.L, G = PARKOUR.ground, sea = PARKOUR.sea, R = PARKOUR.islandR;
-  const nShore = ctx.noise(301);
-  for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
-    const i = z * sx + x, dx = x + 0.5 - cx, dz = z + 0.5 - cz;
-    const r = Math.hypot(dx, dz) / (R * (1 + 0.12 * nShore.fbm2(x / 22, z / 22, 2)));
-    let top, cover;
-    if (r < 0.86) { top = G; cover = B.grass; }
-    else if (r < 0.93) { top = G; cover = B.sand; }
-    else if (r < 1) { top = sea; cover = B.sand; }
-    else { top = Math.max(9, Math.round(sea - 1 - (r - 1) * 9)); cover = r < 1.25 ? B.sand : r < 1.6 ? B.gravel : B.clay; }
-    data[i] = B.deep_stone;
-    for (let y = 1; y < top - 3; y++) data[y * plane + i] = B.stone;
-    for (let y = Math.max(1, top - 3); y < top; y++) data[y * plane + i] = cover === B.grass ? B.dirt : B.sand;
-    data[top * plane + i] = cover;
-    for (let y = top + 1; y <= sea; y++) data[y * plane + i] = B.water;
-    ctx.H[i] = top;
-    ctx.land[i] = top >= G ? 1 : 0;
-    ctx.meadow[i] = top >= G && cover === B.grass ? 0.35 : 0;
-  }
+  islandTerrain(ctx, { floor: PARKOUR.ground, sea: PARKOUR.sea, r: PARKOUR.islandR, salt: 301 });
 }
 
 // ---------------------------------------------------------------- the big oak
@@ -143,44 +132,14 @@ function plantIsland(ctx) {
 // ---------------------------------------------------------------- the course
 // Every stone in local coordinates round the middle of the world (x east, z south), then placed.
 function buildCourse(ctx) {
-  const { B, world } = ctx, { cx, cz } = ctx.L, G = PARKOUR.ground, sea = PARKOUR.sea;
-  const set = (x, y, z, id) => world.setRaw(cx + x, y, cz + z, id);
-  const get = (x, y, z) => world.get(cx + x, y, cz + z);
-  const path = [];
-  const later = [];        // blocks placed after the clearing (the stones themselves, posts, the tower)
-  const put = (x, y, z, id) => later.push([x, y, z, id]);
+  const { B } = ctx, { cx, cz } = ctx.L, G = PARKOUR.ground;
+  const kit = createCourseKit(ctx, { floor: G, sea: PARKOUR.sea, sky: PARKOUR.sky });
+  const { set, get, put, stone, pad, path } = kit;
   let section = 1;
-
-  // A stone: the top layer at top - 1 over x0..x1, z0..z1, and what holds it up:
-  //   'float' nothing; 'stack' the same block down to the ground; 'column' `base` down to the ground;
-  //   'pond' cobble down to the pond's floor
-  function stone(x0, z0, x1, z1, top, id, { move = 'jump', hold = 'float', base = id, cp = false, under = null } = {}) {
-    const s = { x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1), top, section, move };
-    for (let z = s.z0; z <= s.z1; z++) for (let x = s.x0; x <= s.x1; x++) {
-      put(x, top - 1, z, id);
-      if (hold === 'stack' || hold === 'column') for (let y = top - 2; y > G - 1; y--) put(x, y, z, hold === 'stack' ? id : base);
-      else if (hold === 'pond') for (let y = top - 2; y >= G - 2; y--) put(x, y, z, base);
-      if (under) put(x, top - 2, z, under);
-    }
-    if (cp) s.cp = true;
-    path.push(s);
-    return s;
-  }
-  // A checkpoint pad: stone bricks, with a lantern on a post beside it at `post` (local x, z).
-  function pad(x0, z0, x1, z1, top, post, opts = {}) {
-    const s = stone(x0, z0, x1, z1, top, B.stone_bricks, { ...opts, cp: true });
-    const [px, pz] = post;
-    put(px, top - 1, pz, B.stone_bricks);
-    if (opts.hold === 'column' || opts.hold === 'stack') for (let y = top - 2; y > G - 1; y--) put(px, y, pz, B.stone_bricks);
-    put(px, top, pz, B.pine_log);
-    put(px, top + 1, pz, B.pine_log);
-    put(px, top + 2, pz, B.lantern);
-    s.post = { x: px, z: pz };
-    return s;
-  }
+  const begin = n => { section = n; kit.section(n); };
 
   // ---- 1 the garden: across the pond on stepping stones, then up the garden stones to the tree
-  section = 1;
+  begin(1);
   pad(-1, 26, 1, 28, G + 1, [2, 28], { move: 'start' });
   // the pond under the first stones
   for (let z = 12; z <= 26; z++) for (let x = -7; x <= 6; x++) {
@@ -202,7 +161,7 @@ function buildCourse(ctx) {
 
   // ---- 2 the big tree: leaf clumps and branch ends hugging the trunk, round it clockwise seen from above
   // (south, west, north, east), one block up and one block across each time
-  section = 2;
+  begin(2);
   const ring = [[-1, 2], [-4, 2], [-4, -1], [-4, -4], [-1, -4], [2, -4], [2, -1], [2, 2], [-1, 2], [-4, 2], [-4, -1]];
   const T2 = G + 5;
   pad(-1, 2, 0, 3, T2, [1, 4], { hold: 'column' });
@@ -212,7 +171,7 @@ function buildCourse(ctx) {
   }
 
   // ---- 3 the beams: out of the canopy on plank beams held up by tall pine posts
-  section = 3;
+  begin(3);
   const T3 = T2 + 10;
   pad(-4, -1, -3, 0, T3, [-4, -2]);
   const beam = (cells, top, opts) => {
@@ -238,7 +197,7 @@ function buildCourse(ctx) {
 
   // ---- 4 the water tower: a brick tower with a glass column of water on top; in at a door at the bottom
   // (west), out over a notch at the top (east)
-  section = 4;
+  begin(4);
   const T4 = T3 + 5, W = { x0: -5, z0: -14, x1: -4, z1: -13, y0: T4, y1: T4 + 11 };
   pad(-8, -14, -7, -13, T4, [-8, -15], { hold: 'column' });
   for (let z = W.z0 - 1; z <= W.z1 + 1; z++) for (let x = W.x0 - 1; x <= W.x1 + 1; x++) {
@@ -250,10 +209,10 @@ function buildCourse(ctx) {
     put(W.x0 - 1, W.y0, z, 0); put(W.x0 - 1, W.y0 + 1, z, 0);
     put(W.x1 + 1, W.y1, z, 0);
   }
-  path.push({ x0: W.x0, z0: W.z0, x1: W.x1, z1: W.z1, top: W.y0, section, move: 'walk', water: true });
+  kit.raw({ x0: W.x0, z0: W.z0, x1: W.x1, z1: W.z1, top: W.y0, section, move: 'walk', water: true });
 
   // ---- 5 the pillars: sandstone, one block wide, from the ledge at the top of the tower
-  section = 5;
+  begin(5);
   const T5 = W.y1;
   pad(W.x1 + 2, W.z0, W.x1 + 3, W.z1, T5, [W.x1 + 3, W.z0 - 1], { move: 'swim' });
   for (let y = G + 1; y < T5 - 1; y++) for (let z = W.z0; z <= W.z1; z++) put(W.x1 + 2, y, z, B.stone_bricks);
@@ -261,7 +220,7 @@ function buildCourse(ctx) {
   for (const [x, z, h] of pillars) stone(x, z, x, z, T5 + h, B.sandstone, { hold: 'stack' });
 
   // ---- 6 the toy box: wool platforms with long gaps, south down the east of the island
-  section = 6;
+  begin(6);
   const T6 = T5 + 5;
   pad(17, -20, 18, -18, T6, [19, -20], { hold: 'column' });
   const toy = [
@@ -276,7 +235,7 @@ function buildCourse(ctx) {
   for (const [x0, z0, x1, z1, top, id, move] of toy) stone(x0, z0, x1, z1, top, id, { move, under: B.oak_planks });
 
   // ---- 7 the clouds, west and up to the summit
-  section = 7;
+  begin(7);
   const T7 = T6 + 3;
   pad(12, 15, 13, 17, T7, [13, 18], { move: 'sprint' });
   const clouds = [[8, 14, 10, 16], [7, 10, 9, 12], [3, 9, 5, 11], [-1, 10, 1, 12], [-5, 9, -3, 11], [-6, 5, -4, 7]];
@@ -291,33 +250,11 @@ function buildCourse(ctx) {
     if (d < SR - 2) put(x, TS - 3, z, B.dirt);
     if (d < 1.2) put(x, TS - 4, z, B.dirt);
   }
-  path.push({ x0: -3, z0: 1, x1: -1, z1: 3, top: TS, section: 8, move: 'jump', summit: true });
-  const trophy = { x: 0, z: 0 };
-  // a 3 x 3 pedestal right under the cup, so nothing overhangs: you touch its side, and can fly straight up
-  for (let z = -1; z <= 1; z++) for (let x = -1; x <= 1; x++) put(x, TS, z, B.stone_bricks);
-  put(0, TS + 1, 0, B.gold_block);
-  for (let z = -1; z <= 1; z++) for (let x = -1; x <= 1; x++) put(x, TS + 2, z, x || z ? B.gold_block : B.lantern);
+  kit.summit(-3, 1, -1, 3, TS);
+  const trophy = kit.trophy(0, 0, TS);
 
   // ---- clear the sky round the course, then place it
-  const clear = (x, y, z) => { if (y > G && y < ctx.sy) set(x, y, z, 0); };
-  for (const s of path) {
-    if (s.water || s.summit) continue;
-    for (let y = s.top; y < s.top + PARKOUR.sky; y++) for (let z = s.z0; z <= s.z1; z++) for (let x = s.x0; x <= s.x1; x++) clear(x, y, z);
-  }
-  for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1], b = path[i];
-    if (a.water || b.water || b.move === 'swim') continue;
-    const ax = (a.x0 + a.x1 + 1) / 2, az = (a.z0 + a.z1 + 1) / 2, bx = (b.x0 + b.x1 + 1) / 2, bz = (b.z0 + b.z1 + 1) / 2;
-    const n = Math.ceil(Math.hypot(bx - ax, bz - az) * 3) + 1, y0 = Math.max(a.top, b.top);
-    for (let k = 0; k <= n; k++) {
-      const t = k / n, px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
-      for (let y = y0; y < y0 + PARKOUR.sky; y++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-        if (Math.hypot(dx * 0.7, dz * 0.7) > 1) continue;
-        clear(Math.floor(px + dx * 0.7), y, Math.floor(pz + dz * 0.7));
-      }
-    }
-  }
-  for (const [x, y, z, id] of later) set(x, y, z, id);
+  kit.place();
 
   // flowers in the summit garden and round the start, a birch at the back of the summit
   const rand = ctx.rand(330), hs = ctx.hashSeed(331);
@@ -337,22 +274,5 @@ function buildCourse(ctx) {
   }
 
   // ---- what the game needs to know, in world coordinates
-  const W0 = s => ({ ...s, x0: s.x0 + cx, x1: s.x1 + cx, z0: s.z0 + cz, z1: s.z1 + cz, ...(s.post ? { post: { x: s.post.x + cx, z: s.post.z + cz } } : {}) });
-  const wpath = path.map(W0);
-  const mid = s => ({ x: (s.x0 + s.x1 + 1) / 2, z: (s.z0 + s.z1 + 1) / 2 });
-  const checkpoints = [];
-  wpath.forEach((s, i) => {
-    if (!s.cp) return;
-    const next = wpath[i + 1], m = mid(s), t = mid(next);
-    checkpoints.push({ n: checkpoints.length + 1, x: m.x, y: s.top, z: m.z, yaw: Math.atan2(-(t.x - m.x), -(t.z - m.z)), pad: s, index: i });
-  });
-  const tx = cx + trophy.x, tz = cz + trophy.z;
-  return {
-    ground: G + 1, sea,
-    sections: SECTIONS.map(s => ({ ...s })),
-    path: wpath, checkpoints,
-    trophy: { x0: tx - 1, y0: TS, z0: tz - 1, x1: tx + 2, y1: TS + 3, z1: tz + 2, x: tx + 0.5, y: TS + 1.5, z: tz + 0.5 },
-    summit: { x: tx + 0.5, y: TS, z: tz + 0.5, r: SR },
-    tube: { x0: W.x0 + cx, z0: W.z0 + cz, x1: W.x1 + cx, z1: W.z1 + cz, y0: W.y0, y1: W.y1 },
-  };
+  return kit.result({ sections: SECTIONS, trophy, summitR: SR, tube: W });
 }
